@@ -1,5 +1,7 @@
 package com.financeapp.data.repository
 
+import kotlinx.coroutines.flow.first
+
 import app.cash.turbine.test
 import com.financeapp.db.schema.Accounts
 import com.financeapp.domain.model.AccountType
@@ -34,6 +36,36 @@ class InvestmentRepositoryTest {
     @AfterTest
     fun tearDown() {
         database.clearAllTables()
+    }
+
+    @Test
+    fun `a second purchase of a held symbol adds a lot to the existing holding`() = runTest {
+        val accountId = insertAccount()
+        val first = repository.addHoldingPurchase(accountId, "vti", "Total Market", 1.0, 20_000, 1_000L, null, null)
+        // Before the fix the second buy failed on the (account, symbol) unique index.
+        val second = repository.addHoldingPurchase(accountId, "VTI", null, 2.0, 44_000, 2_000L, "Top-up", null)
+
+        assertEquals(first, second, "same holding")
+        val holding = requireNotNull(repository.getHoldingById(first))
+        assertEquals("VTI", holding.symbol)
+        assertEquals("Total Market", holding.name, "a blank name on a later buy keeps the existing one")
+        assertEquals(3.0, holding.shares, 1e-9)
+        assertEquals(64_000L, holding.costBasis)
+        assertEquals(2, repository.getLots(first).first().size)
+    }
+
+    @Test
+    fun `a purchase added to a legacy holding without lots keeps its existing shares`() = runTest {
+        val accountId = insertAccount()
+        val legacyId = repository.insertHolding(
+            Holding(accountId = accountId, symbol = "VOO", name = null, shares = 5.0, costBasis = 100_000)
+        )
+
+        repository.addHoldingPurchase(accountId, "VOO", null, 1.0, 25_000, 2_000L, null, null)
+
+        val holding = requireNotNull(repository.getHoldingById(legacyId))
+        assertEquals(6.0, holding.shares, 1e-9)
+        assertEquals(125_000L, holding.costBasis)
     }
 
     @Test

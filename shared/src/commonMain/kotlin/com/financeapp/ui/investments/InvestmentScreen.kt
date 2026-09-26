@@ -27,7 +27,8 @@ import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.parsePositiveCents
+import com.financeapp.ui.components.parsePositiveShares
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -564,8 +565,8 @@ private fun AddHoldingDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val sharesValue = shares.toDoubleOrNull() ?: 0.0
-                    val costValue = parseDecimalToCents(costBasis) ?: 0L
+                    val sharesValue = parsePositiveShares(shares) ?: return@TextButton
+                    val costValue = parsePositiveCents(costBasis) ?: return@TextButton
                     onConfirm(
                         selectedAccountId,
                         symbol,
@@ -577,7 +578,8 @@ private fun AddHoldingDialog(
                         notes.ifBlank { null }
                     )
                 },
-                enabled = accounts.isNotEmpty() && symbol.isNotBlank() && shares.isNotBlank() && costBasis.isNotBlank()
+                enabled = accounts.isNotEmpty() && symbol.isNotBlank() &&
+                    parsePositiveShares(shares) != null && parsePositiveCents(costBasis) != null
             ) {
                 Text("Add")
             }
@@ -694,10 +696,10 @@ private fun UpdatePriceDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val priceValue = parseDecimalToCents(price) ?: 0L
+                    val priceValue = parsePositiveCents(price) ?: return@TextButton
                     onConfirm(priceValue)
                 },
-                enabled = price.isNotBlank()
+                enabled = parsePositiveCents(price) != null
             ) {
                 Text("Update")
             }

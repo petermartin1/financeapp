@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.BudgetWithSpending
-import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.parsePositiveCents
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -324,10 +324,10 @@ private fun AddBudgetDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = parseDecimalToCents(amountText) ?: 0L
+                    val amount = parsePositiveCents(amountText) ?: return@Button
                     onConfirm(selectedCategoryId, amount)
                 },
-                enabled = amountText.isNotBlank() && selectedCategoryId != 0L
+                enabled = parsePositiveCents(amountText) != null && selectedCategoryId != 0L
             ) {
                 Text("Add")
             }

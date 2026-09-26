@@ -5,6 +5,7 @@ import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.model.Payee
+import com.financeapp.db.schema.DetectedSubscriptions
 import app.cash.turbine.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -350,6 +351,54 @@ class PayeeRepositoryTest {
     // ============================================
     // Merge Operations
     // ============================================
+
+    private fun insertSubscription(payeeId: Long, confidence: Int = 80) = transaction(database) {
+        DetectedSubscriptions.insert {
+            it[DetectedSubscriptions.payeeId] = payeeId.toInt()
+            it[matchKey] = "payee:$payeeId"
+            it[cadence] = "MONTHLY"
+            it[medianAmount] = 1_599
+            it[minAmount] = 1_599
+            it[maxAmount] = 1_599
+            it[occurrenceCount] = 3
+            it[firstSeen] = 0L
+            it[lastSeen] = 0L
+            it[nextExpectedDate] = 0L
+            it[DetectedSubscriptions.confidence] = confidence
+            it[createdAt] = 0L
+            it[updatedAt] = 0L
+        }
+    }
+
+    @Test
+    fun `mergePayees moves the source payee's detected subscription to the target`() = runTest {
+        val sourceId = payeeRepository.insertPayee(Payee(id = 0, name = "NETFLIX.COM", defaultCategoryId = null))
+        val targetId = payeeRepository.insertPayee(Payee(id = 0, name = "Netflix", defaultCategoryId = null))
+        insertSubscription(sourceId)
+
+        // Before the fix this throws a foreign-key violation on DetectedSubscription -> Payee.
+        payeeRepository.mergePayees(sourceId, targetId)
+
+        val rows = transaction(database) { DetectedSubscriptions.selectAll().toList() }
+        assertEquals(1, rows.size)
+        assertEquals(targetId, rows.single()[DetectedSubscriptions.payeeId]?.value?.toLong())
+        assertEquals("payee:$targetId", rows.single()[DetectedSubscriptions.matchKey])
+    }
+
+    @Test
+    fun `mergePayees keeps the target's subscription when both payees have one`() = runTest {
+        val sourceId = payeeRepository.insertPayee(Payee(id = 0, name = "NETFLIX.COM", defaultCategoryId = null))
+        val targetId = payeeRepository.insertPayee(Payee(id = 0, name = "Netflix", defaultCategoryId = null))
+        insertSubscription(sourceId, confidence = 40)
+        insertSubscription(targetId, confidence = 90)
+
+        payeeRepository.mergePayees(sourceId, targetId)
+
+        val rows = transaction(database) { DetectedSubscriptions.selectAll().toList() }
+        assertEquals(1, rows.size)
+        assertEquals(targetId, rows.single()[DetectedSubscriptions.payeeId]?.value?.toLong())
+        assertEquals(90, rows.single()[DetectedSubscriptions.confidence])
+    }
 
     @Test
     fun `mergePayees should move transactions from source to target`() = runTest {

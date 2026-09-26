@@ -139,6 +139,10 @@ class HoldingDetailViewModelTest {
         override suspend fun getHoldingById(id: Long): Holding? = null
         override suspend fun getAllHoldings(): List<Holding> = emptyList()
         override suspend fun insertHolding(holding: Holding): Long = 0L
+        override suspend fun addHoldingPurchase(
+            accountId: Long, symbol: String, name: String?, shares: Double, costBasis: Long,
+            acquiredDate: Long, purpose: String?, notes: String?
+        ): Long = 0L
         override suspend fun updateHolding(holding: Holding) {}
         override suspend fun deleteHolding(id: Long) {}
         override suspend fun getLatestPrice(symbol: String): SecurityPrice? = null

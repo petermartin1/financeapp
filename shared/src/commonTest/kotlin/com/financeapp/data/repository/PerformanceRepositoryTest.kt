@@ -1,5 +1,9 @@
 package com.financeapp.data.repository
 
+import kotlinx.datetime.atStartOfDayIn
+
+import kotlinx.datetime.toLocalDateTime
+
 import com.financeapp.data.quotes.HistoricalPrice
 import com.financeapp.data.quotes.StockQuote
 import com.financeapp.db.schema.Accounts
@@ -271,6 +275,63 @@ class PerformanceRepositoryTest {
             it[HoldingSnapshots.price] = price
         }
         Unit
+    }
+
+    private fun insertSnapshot(dateMs: Long, value: Long, costBasis: Long) = transaction(database) {
+        PortfolioSnapshots.insert {
+            it[date] = dateMs
+            it[totalValue] = value
+            it[totalCostBasis] = costBasis
+            it[totalGainLoss] = value - costBasis
+            it[snapshotType] = "DAILY"
+        }
+    }
+
+    private val dayMs = 24L * 60 * 60 * 1000
+
+    @Test
+    fun `performance return excludes new contributions`() = runTest {
+        val now = Clock.System.now().toEpochMilliseconds()
+        // Day 0: $1,000 invested. Day 1: another $1,000 bought, and the market adds $100.
+        insertSnapshot(now - 10 * dayMs, value = 100_000, costBasis = 100_000)
+        insertSnapshot(now - 9 * dayMs, value = 210_000, costBasis = 200_000)
+
+        val metrics = requireNotNull(performanceRepository.calculatePerformanceMetrics(TimeRange.ONE_MONTH))
+
+        assertEquals(10_000L, metrics.totalReturn, "only market movement, not the $1,000 deposit")
+        assertEquals(10.0, metrics.totalReturnPercent, 1e-9)
+        // Under a year, the period return is shown rather than extrapolated to a yearly rate.
+        assertEquals(10.0, metrics.timeWeightedReturn, 1e-9)
+    }
+
+    @Test
+    fun `day change compares against the last price from a previous day`() = runTest {
+        val accountId = insertInvestmentAccount()
+        val holdingId = investmentRepository.insertHolding(
+            Holding(accountId = accountId, symbol = "VOO", name = null, shares = 10.0, costBasis = 100_000)
+        )
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        val startOfToday = Clock.System.now().toLocalDateTime(tz).date.atStartOfDayIn(tz).toEpochMilliseconds()
+        investmentRepository.updatePrice("VOO", price = 100_00, date = startOfToday - 12 * 60 * 60 * 1000)
+        investmentRepository.updatePrice("VOO", price = 101_00, date = startOfToday + 60_000)
+        investmentRepository.updatePrice("VOO", price = 102_00, date = startOfToday + 120_000)
+
+        val perf = requireNotNull(performanceRepository.getHoldingPerformance(holdingId))
+
+        assertEquals(102_00L, perf.currentPrice)
+        assertEquals(10 * 2_00L, perf.dayChange, "vs yesterday's close, not the previous intraday refresh")
+    }
+
+    @Test
+    fun `repeated price refreshes on one day keep a single row per day`() = runTest {
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        val startOfToday = Clock.System.now().toLocalDateTime(tz).date.atStartOfDayIn(tz).toEpochMilliseconds()
+        repeat(4) { i -> investmentRepository.updatePrice("VOO", price = 100_00L + i, date = startOfToday + i * 15 * 60_000L) }
+
+        val history = investmentRepository.getPriceHistory("VOO", 10)
+
+        assertEquals(1, history.size)
+        assertEquals(100_03L, history.single().price)
     }
 
     private fun insertInvestmentAccount(): Long = transaction(database) {

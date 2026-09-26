@@ -12,9 +12,13 @@ import com.financeapp.domain.repository.TransactionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlinx.datetime.*
@@ -98,8 +102,13 @@ class ScheduledViewModel(
         }
     }
 
-    fun enterDueTransactions() {
-        scope.launch {
+    // Serializes catch-up runs: two overlapping runs (e.g. a double-click) would otherwise both read
+    // "nothing posted yet" before either inserts, posting every occurrence twice. The second run
+    // waits, then re-reads the schedules the first run already advanced.
+    private val enterDueMutex = Mutex()
+
+    fun enterDueTransactions(): Job =
+        scope.launch { enterDueMutex.withLock {
             val today = Clock.System.now()
                 .toLocalDateTime(TimeZone.currentSystemDefault()).date
             val todayMillis = today.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
@@ -118,10 +127,18 @@ class ScheduledViewModel(
                 .flatMap { (accountId, ids) -> transactionRepository.getExistingImportIds(accountId, ids) }
                 .toSet()
 
+            // Real (e.g. bank-imported) transactions per account, so an occurrence the import already
+            // recorded isn't posted a second time (H12).
+            val existingByAccount = dueTransactions.map { it.accountId }.distinct()
+                .associateWith { transactionRepository.getTransactionsByAccount(it).first() }
+
             var entered = 0
             for (scheduled in dueTransactions) {
                 val plan = plans.getValue(scheduled)
-                for (occurrence in plan.occurrences) {
+                val toPost = occurrencesNotYetRecorded(
+                    scheduled, plan.occurrences, existingByAccount[scheduled.accountId].orEmpty()
+                )
+                for (occurrence in toPost) {
                     if (occurrence.importId in existingImportIds) continue // already posted
 
                     val now = Clock.System.now()
@@ -152,8 +169,7 @@ class ScheduledViewModel(
                 accountRepository.notifyBalancesChanged()
             }
             _uiState.value = _uiState.value.copy(lastEnteredCount = entered)
-        }
-    }
+        } }
 
     fun clearEnteredCount() {
         _uiState.value = _uiState.value.copy(lastEnteredCount = null)

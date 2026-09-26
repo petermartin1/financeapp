@@ -42,6 +42,8 @@ class TransactionRepositoryImpl(
         transactionRefreshTrigger.value += 1
     }
 
+    override val transactionChanges: Flow<Long> get() = transactionRefreshTrigger
+
     override fun getTransactionsByAccount(accountId: Long): Flow<List<Transaction>> =
         transactionRefreshTrigger.map { _ ->
             withContext(ioDispatcher) {

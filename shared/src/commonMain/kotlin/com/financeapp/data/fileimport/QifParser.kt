@@ -4,7 +4,19 @@ import kotlinx.datetime.LocalDate
 
 class QifParser {
 
-    fun parse(content: String): Result<List<ImportedTransaction>> {
+    private companion object {
+        /** QIF `!Type:` sections that list things other than transactions. */
+        val NON_TRANSACTION_TYPES = setOf("cat", "class", "memorized", "prices", "security")
+    }
+
+    fun parse(content: String): Result<List<ImportedTransaction>> = parseDetailed(content).map { it.transactions }
+
+    /**
+     * Like [parse], but also reports how many transaction records couldn't be read (e.g. a bad date
+     * or a missing amount). Records in non-transaction sections (category/class lists, account
+     * headers) are not transactions, so they are never counted as skipped.
+     */
+    fun parseDetailed(content: String): Result<ParsedImport> {
         return try {
             val lines = content.lines()
                 .map { it.trim() }
@@ -15,27 +27,42 @@ class QifParser {
             }
 
             val rawTransactions = mutableListOf<RawImported>()
+            var skipped = 0
+            var inTransactionSection = true
             var currentTransaction = QifTransaction()
+
+            fun finishRecord() {
+                val raw = currentTransaction.toRawImported()
+                when {
+                    raw != null -> rawTransactions.add(raw)
+                    inTransactionSection && currentTransaction.hasTransactionFields -> skipped++
+                }
+                currentTransaction = QifTransaction()
+            }
 
             for (line in lines) {
                 when {
                     line.startsWith("!Type:") -> {
-                        // Account type header, skip
+                        // Section header: only some sections hold transactions.
+                        inTransactionSection = line.substringAfter("!Type:").trim().lowercase() !in NON_TRANSACTION_TYPES
                     }
-                    line == "^" -> {
-                        // End of transaction
-                        currentTransaction.toRawImported()?.let { rawTransactions.add(it) }
-                        currentTransaction = QifTransaction()
+                    line.startsWith("!") -> {
+                        // !Account, !Option:AutoSwitch, ... — account lists and options, not transactions.
+                        inTransactionSection = false
                     }
+                    line == "^" -> finishRecord()
                     line.startsWith("D") -> {
                         currentTransaction.date = parseQifDate(line.substring(1))
+                        currentTransaction.hasTransactionFields = true
                     }
                     line.startsWith("T") -> {
                         currentTransaction.amountT = parseQifAmount(line.substring(1))
+                        currentTransaction.hasTransactionFields = true
                     }
                     line.startsWith("U") -> {
                         // U field is typically higher precision, prefer it over T
                         currentTransaction.amountU = parseQifAmount(line.substring(1))
+                        currentTransaction.hasTransactionFields = true
                     }
                     line.startsWith("P") -> {
                         currentTransaction.payee = line.substring(1).trim()
@@ -55,12 +82,10 @@ class QifParser {
                 }
             }
 
-            // Handle last transaction if file doesn't end with ^
-            if (currentTransaction.date != null && (currentTransaction.amountT != null || currentTransaction.amountU != null)) {
-                currentTransaction.toRawImported()?.let { rawTransactions.add(it) }
-            }
+            // Handle last record if the file doesn't end with ^
+            if (currentTransaction.hasTransactionFields) finishRecord()
 
-            Result.success(rawTransactions.withStableFitIds("QIF"))
+            Result.success(ParsedImport(rawTransactions.withStableFitIds("QIF"), skipped))
         } catch (e: Exception) {
             Result.failure(ImportError.ParseError("Failed to parse QIF: ${e.message}"))
         }
@@ -79,9 +104,10 @@ class QifParser {
             val parts = normalized.split("/")
             if (parts.size < 3) return null
 
-            val month = parts[0].toInt()
-            val day = parts[1].toInt()
-            var year = parts[2].toInt()
+            // Quicken pads single-digit fields with spaces ("1/ 5'24"), so trim each part.
+            val month = parts[0].trim().toInt()
+            val day = parts[1].trim().toInt()
+            var year = parts[2].trim().toInt()
 
             // Handle 2-digit years
             if (year < 100) {
@@ -106,7 +132,9 @@ class QifParser {
         var memo: String? = null,
         var checkNumber: String? = null,
         var cleared: String? = null,
-        var category: String? = null
+        var category: String? = null,
+        // Saw a D/T/U line, i.e. this record is meant to be a transaction.
+        var hasTransactionFields: Boolean = false
     ) {
         fun toRawImported(): RawImported? {
             val d = date ?: return null

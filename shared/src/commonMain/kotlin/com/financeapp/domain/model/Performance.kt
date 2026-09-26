@@ -26,9 +26,12 @@ data class PerformanceMetrics(
     val timeRange: TimeRange,
     val startValue: Long,
     val endValue: Long,
+    /** Gain from market movement over the window, in cents — contributions/withdrawals excluded. */
     val totalReturn: Long,
+    /** Time-weighted (contribution-adjusted) return over the window, in percent. */
     val totalReturnPercent: Double,
-    val timeWeightedReturn: Double, // Annualized return (CAGR)
+    /** Time-weighted return (%): annualized when the window spans at least a year, else the period return. */
+    val timeWeightedReturn: Double,
     val highWaterMark: Long,
     val lowWaterMark: Long,
     val volatility: Double

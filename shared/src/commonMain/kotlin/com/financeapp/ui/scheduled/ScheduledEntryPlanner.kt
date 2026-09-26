@@ -1,11 +1,13 @@
 package com.financeapp.ui.scheduled
 
 import com.financeapp.domain.model.ScheduledTransaction
+import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.model.TransactionFrequency
 import com.financeapp.domain.recurrence.nextRecurrenceDate
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlin.math.abs
 
 /** A single occurrence to post when catching up a due scheduled transaction. */
 internal data class DueOccurrence(val date: LocalDate, val importId: String)
@@ -26,7 +28,9 @@ internal data class DueEntryPlan(
  * already-posted occurrences and skips them instead of double-posting (N4).
  */
 internal fun scheduledOccurrenceImportId(scheduledId: Long, dateMillis: Long): String =
-    "SCHEDULED_${scheduledId}_$dateMillis"
+    "$SCHEDULED_IMPORT_ID_PREFIX${scheduledId}_$dateMillis"
+
+internal const val SCHEDULED_IMPORT_ID_PREFIX = "SCHEDULED_"
 
 /**
  * Plans the missed-occurrence catch-up for [scheduled] up to and including [today]. Occurrences
@@ -74,3 +78,41 @@ internal fun nextScheduledDate(
     frequency: TransactionFrequency,
     anchorDay: Int = current.dayOfMonth
 ): LocalDate = nextRecurrenceDate(current, frequency, anchorDay)
+
+/** How far (days) a real transaction's date may be from an occurrence and still record it. */
+private const val MATCH_WINDOW_DAYS = 5
+
+/** Relative amount difference tolerated when matching (variable bills, small price changes). */
+private const val MATCH_AMOUNT_TOLERANCE = 0.15
+
+/**
+ * Drops occurrences that a real transaction already records, so a schedule doesn't double-count a
+ * charge that was also imported from the bank (e.g. a schedule created from a detected
+ * subscription — H12). A real transaction records an occurrence when it is in the same account,
+ * for the same payee, in the same direction with an amount within [MATCH_AMOUNT_TOLERANCE], and
+ * dated within [MATCH_WINDOW_DAYS] days. Each real transaction records at most one occurrence, and
+ * entries posted by schedules themselves never count. Schedules without a payee can't be matched
+ * reliably, so they are never skipped.
+ */
+internal fun occurrencesNotYetRecorded(
+    scheduled: ScheduledTransaction,
+    occurrences: List<DueOccurrence>,
+    existing: List<Transaction>
+): List<DueOccurrence> {
+    val payeeId = scheduled.payeeId ?: return occurrences
+    val candidates = existing.filter { txn ->
+        txn.accountId == scheduled.accountId &&
+            txn.payeeId == payeeId &&
+            txn.importId?.startsWith(SCHEDULED_IMPORT_ID_PREFIX) != true &&
+            (txn.amount < 0) == (scheduled.amount < 0) &&
+            abs(abs(txn.amount) - abs(scheduled.amount)) <= abs(scheduled.amount) * MATCH_AMOUNT_TOLERANCE
+    }.toMutableList()
+
+    return occurrences.filter { occurrence ->
+        val match = candidates
+            .filter { abs(it.date.toEpochDays() - occurrence.date.toEpochDays()) <= MATCH_WINDOW_DAYS }
+            .minByOrNull { abs(it.date.toEpochDays() - occurrence.date.toEpochDays()) }
+        if (match != null) candidates.remove(match)
+        match == null
+    }
+}

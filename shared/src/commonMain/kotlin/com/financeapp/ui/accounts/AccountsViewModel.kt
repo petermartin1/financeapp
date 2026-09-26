@@ -6,6 +6,10 @@ import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
 import com.financeapp.domain.repository.AccountRepository
+import com.financeapp.domain.repository.InvestmentRepository
+import com.financeapp.domain.reporting.computeNetWorth
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
@@ -24,17 +28,20 @@ data class AccountsUiState(
 )
 
 class AccountsViewModel(
-    private val accountRepository: AccountRepository
+    private val accountRepository: AccountRepository,
+    private val investmentRepository: InvestmentRepository? = null
 ) {
     private val scope = supervisedViewModelScope()
 
-    val uiState: StateFlow<AccountsUiState> = accountRepository.getAccountsWithBalances()
-        .map { accounts ->
-            val total = accounts.sumOf { it.balance }
+    // Net worth includes investment holdings, not just transaction balances (H8).
+    val uiState: StateFlow<AccountsUiState> = combine(
+        accountRepository.getAccountsWithBalances(),
+        investmentRepository?.getPortfolio() ?: flowOf(emptyList())
+    ) { accounts, holdings ->
             AccountsUiState(
                 accounts = accounts,
                 isLoading = false,
-                totalBalance = total
+                totalBalance = computeNetWorth(accounts, holdings)
             )
         }
         .stateIn(

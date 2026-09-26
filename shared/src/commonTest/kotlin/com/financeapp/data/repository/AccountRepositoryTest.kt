@@ -17,6 +17,11 @@ import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.PortfolioSnapshots
+import com.financeapp.db.schema.DetectedSubscriptions
+import com.financeapp.domain.model.ScheduledTransaction
+import com.financeapp.domain.model.TransactionFrequency
+import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
@@ -203,6 +208,45 @@ class AccountRepositoryTest {
 
         assertNull(accountRepository.getAccountById(accountId))
         assertEquals(0L, transaction(database) { HoldingSnapshots.selectAll().count() })
+    }
+
+    @Test
+    fun `deleteAccount unlinks a subscription bridged to a schedule in the account and keeps it`() = runTest {
+        val accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
+        val scheduledId = ScheduledTransactionRepositoryImpl(database, testDispatcher).insertScheduledTransaction(
+            ScheduledTransaction(
+                accountId = accountId, payeeId = null, categoryId = null, amount = -1_599,
+                memo = null, frequency = TransactionFrequency.MONTHLY,
+                nextDate = LocalDate(2026, 10, 1), endDate = null
+            )
+        )
+        val subscriptionId = transaction(database) {
+            DetectedSubscriptions.insertAndGetId {
+                it[matchKey] = "name:netflix"
+                it[cadence] = "MONTHLY"
+                it[medianAmount] = 1_599
+                it[minAmount] = 1_599
+                it[maxAmount] = 1_599
+                it[occurrenceCount] = 3
+                it[firstSeen] = 0L
+                it[lastSeen] = 0L
+                it[nextExpectedDate] = 0L
+                it[confidence] = 80
+                it[createdAt] = 0L
+                it[updatedAt] = 0L
+                it[scheduledTransactionId] = scheduledId.toInt()
+            }.value
+        }
+
+        // Before the fix this throws a foreign-key violation on the
+        // DetectedSubscription -> ScheduledTransaction bridge reference.
+        accountRepository.deleteAccount(accountId)
+
+        assertNull(accountRepository.getAccountById(accountId))
+        val subscription = transaction(database) {
+            DetectedSubscriptions.selectAll().where { DetectedSubscriptions.id eq subscriptionId }.single()
+        }
+        assertNull(subscription[DetectedSubscriptions.scheduledTransactionId])
     }
 
     // ============================================

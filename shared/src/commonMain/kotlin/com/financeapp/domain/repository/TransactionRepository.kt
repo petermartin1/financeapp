@@ -58,4 +58,10 @@ interface TransactionRepository {
      * Notify that transactions have changed, triggering UI refresh
      */
     fun notifyTransactionsChanged()
+
+    /**
+     * Emits whenever transactions change (every write here, plus [notifyTransactionsChanged]), so
+     * derived views such as budget spending can recompute instead of going stale.
+     */
+    val transactionChanges: Flow<Long>
 }

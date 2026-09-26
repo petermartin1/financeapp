@@ -1,6 +1,7 @@
 package com.financeapp.ui.investments
 
 import com.financeapp.ui.supervisedViewModelScope
+import com.financeapp.ui.launchReporting
 
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AssetAllocation
@@ -120,24 +121,18 @@ class InvestmentViewModel(
         purpose: String?,
         notes: String?
     ) {
-        scope.launch {
-            val holding = Holding(
+        scope.launchReporting("add the holding") {
+            // Adds a lot to an existing holding of this symbol, or creates it — atomically (H11).
+            investmentRepository.addHoldingPurchase(
                 accountId = accountId,
-                symbol = symbol.uppercase(),
-                name = name,
-                shares = shares,
-                costBasis = costBasis
-            )
-            val holdingId = investmentRepository.insertHolding(holding)
-            val lot = HoldingLot(
-                holdingId = holdingId,
-                acquiredDate = acquiredDate.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
-                purpose = purpose?.ifBlank { null },
+                symbol = symbol,
+                name = name?.ifBlank { null },
                 shares = shares,
                 costBasis = costBasis,
+                acquiredDate = acquiredDate.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
+                purpose = purpose?.ifBlank { null },
                 notes = notes?.ifBlank { null }
             )
-            investmentRepository.insertHoldingLot(lot)
         }
     }
 

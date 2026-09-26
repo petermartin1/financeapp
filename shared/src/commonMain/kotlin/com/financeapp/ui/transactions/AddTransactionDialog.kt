@@ -24,7 +24,7 @@ import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.Tag
 import com.financeapp.domain.model.TransactionWithDetails
 import kotlin.math.abs
-import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.parsePositiveCents
 import kotlin.math.roundToLong
 import com.financeapp.ui.categories.CategoriesViewModel
 import com.financeapp.ui.tags.TagsViewModel
@@ -328,7 +328,7 @@ fun AddTransactionDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val cents = parseDecimalToCents(amountText) ?: 0L
+                    val cents = parsePositiveCents(amountText) ?: return@TextButton
 
                     if (transactionType == 2 && onTransfer != null && selectedToAccount != null) {
                         // Transfer
@@ -354,7 +354,7 @@ fun AddTransactionDialog(
                         )
                     }
                 },
-                enabled = amountText.isNotBlank() && amountText.toDoubleOrNull() != null &&
+                enabled = parsePositiveCents(amountText) != null &&
                     (transactionType != 2 || selectedToAccount != null)
             ) {
                 Text("Add")

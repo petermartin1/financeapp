@@ -270,37 +270,40 @@ fun formatCentsToDecimal(amountCents: Long): String {
  * floating-point precision issues (e.g., "1.005" converting incorrectly).
  */
 fun parseDecimalToCents(decimalString: String): Long? {
-    return try {
-        val cleaned = decimalString.replace(",", "").trim()
-        if (cleaned.isEmpty()) return null
+    val cleaned = decimalString.replace(",", "").trim()
+    val negative = cleaned.startsWith("-")
+    val abs = if (negative) cleaned.substring(1) else cleaned
 
-        val negative = cleaned.startsWith("-")
-        val abs = if (negative) cleaned.substring(1) else cleaned
+    val parts = abs.split(".")
+    if (parts.size > 2) return null
+    val whole = parts[0]
+    val frac = parts.getOrElse(1) { "" }
+    // Digits only (so "1.-5" or "1.+5" can't sneak a sign into the fraction), and at least one
+    // digit overall (".50" is fine, "." and "-" are not).
+    if (!whole.all { it.isDigit() } || !frac.all { it.isDigit() }) return null
+    if (whole.isEmpty() && frac.isEmpty()) return null
 
-        val parts = abs.split(".")
-        if (parts.size > 2) return null
-
-        val wholePart = parts[0].toLongOrNull() ?: return null
-        val centsPart = if (parts.size == 2) {
-            val frac = parts[1]
-            when (frac.length) {
-                0 -> 0L
-                1 -> (frac.toLongOrNull() ?: return null) * 10
-                2 -> frac.toLongOrNull() ?: return null
-                else -> {
-                    // More than 2 decimal places: round the third digit
-                    val first2 = frac.substring(0, 2).toLongOrNull() ?: return null
-                    val third = frac[2].digitToIntOrNull() ?: return null
-                    if (third >= 5) first2 + 1 else first2
-                }
-            }
-        } else {
-            0L
-        }
-
-        val totalCents = wholePart * 100 + centsPart
-        if (negative) -totalCents else totalCents
-    } catch (e: Exception) {
-        null
+    val wholePart = if (whole.isEmpty()) 0L else whole.toLongOrNull() ?: return null
+    val centsPart = when (frac.length) {
+        0 -> 0L
+        1 -> frac.toLong() * 10
+        2 -> frac.toLong()
+        // More than 2 decimal places: round half-up on the third digit
+        else -> frac.substring(0, 2).toLong() + if (frac[2].digitToInt() >= 5) 1 else 0
     }
+
+    val totalCents = wholePart * 100 + centsPart
+    return if (negative) -totalCents else totalCents
 }
+
+/**
+ * Parses user-entered money for a confirm action: returns cents only when the text is a valid
+ * amount greater than zero, else null. Dialogs gate their confirm button on this so unparseable
+ * or zero input can never be posted as $0.00.
+ */
+fun parsePositiveCents(text: String): Long? =
+    parseDecimalToCents(text)?.takeIf { it > 0 }
+
+/** Parses a share quantity: a finite number greater than zero (commas allowed), else null. */
+fun parsePositiveShares(text: String): Double? =
+    text.replace(",", "").trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }

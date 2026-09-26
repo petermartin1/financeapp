@@ -376,7 +376,7 @@ fun PerformanceMetricsDisplay(metrics: PerformanceMetrics) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         MetricRow("Total Return", formatCurrency(metrics.totalReturn), "${if (metrics.totalReturnPercent >= 0) "+" else ""}${"%.2f".format(metrics.totalReturnPercent)}%")
-        MetricRow("Annualized Return", "", "${"%.2f".format(metrics.timeWeightedReturn)}%")
+        MetricRow("Time-Weighted Return", "", "${String.format(Locale.ROOT, "%.2f", metrics.timeWeightedReturn)}%")
         MetricRow("High Water Mark", formatCurrency(metrics.highWaterMark), "")
         MetricRow("Low Water Mark", formatCurrency(metrics.lowWaterMark), "")
         MetricRow("Volatility", "", "${"%.2f".format(metrics.volatility)}%")

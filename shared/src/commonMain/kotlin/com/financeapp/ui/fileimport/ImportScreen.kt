@@ -136,6 +136,15 @@ fun ImportScreen(
                 )
             }
 
+            // Rows the parser couldn't read are reported, never dropped silently.
+            if (uiState.previewSkippedRows > 0) {
+                Text(
+                    "${uiState.previewSkippedRows} row(s) in this file couldn't be read (bad date or amount) and will be skipped.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
             // Show preview or import button
             if (uiState.previewTransactions.isNotEmpty()) {
                 // Preview mode

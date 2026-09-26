@@ -18,14 +18,15 @@ class OfxParser {
                 parseBankAccount(normalized)
             }
 
-            val transactions = parseTransactions(normalized)
+            val (transactions, skipped) = parseTransactions(normalized)
             val (startDate, endDate) = parseDateRange(normalized)
 
             Result.success(ImportResult(
                 account = account,
                 transactions = transactions,
                 startDate = startDate,
-                endDate = endDate
+                endDate = endDate,
+                skippedTransactions = skipped
             ))
         } catch (e: Exception) {
             Result.failure(ImportError.ParseError("Failed to parse OFX: ${e.message}"))
@@ -96,8 +97,10 @@ class OfxParser {
         )
     }
 
-    private fun parseTransactions(content: String): List<ImportedTransaction> {
+    /** Returns the readable transactions and how many STMTTRN blocks had to be skipped. */
+    private fun parseTransactions(content: String): Pair<List<ImportedTransaction>, Int> {
         val transactions = mutableListOf<ImportedTransaction>()
+        var skipped = 0
 
         // Find all STMTTRN blocks (case-insensitive for compatibility)
         val stmtTrnRegex = Regex("<STMTTRN>(.*?)</STMTTRN>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
@@ -106,9 +109,9 @@ class OfxParser {
         for (match in matches) {
             val block = match.groupValues[1]
 
-            val fitId = extractTag(block, "FITID") ?: continue
-            val dateStr = extractTag(block, "DTPOSTED") ?: continue
-            val amountStr = extractTag(block, "TRNAMT") ?: continue
+            val fitId = extractTag(block, "FITID") ?: run { skipped++; continue }
+            val dateStr = extractTag(block, "DTPOSTED") ?: run { skipped++; continue }
+            val amountStr = extractTag(block, "TRNAMT") ?: run { skipped++; continue }
             val name = extractTag(block, "NAME") ?: extractTag(block, "MEMO") ?: "Unknown"
             val memo = extractTag(block, "MEMO")
             val checkNum = extractTag(block, "CHECKNUM")
@@ -117,7 +120,7 @@ class OfxParser {
 
             val date = parseOfxDate(dateStr)
             // Skip the transaction when the amount can't be parsed rather than importing $0.00.
-            val amount = parseAmount(amountStr) ?: continue
+            val amount = parseAmount(amountStr) ?: run { skipped++; continue }
             val type = parseTransactionType(typeStr)
 
             transactions.add(ImportedTransaction(
@@ -132,7 +135,7 @@ class OfxParser {
             ))
         }
 
-        return transactions
+        return transactions to skipped
     }
 
     private fun parseDateRange(content: String): Pair<LocalDate?, LocalDate?> {

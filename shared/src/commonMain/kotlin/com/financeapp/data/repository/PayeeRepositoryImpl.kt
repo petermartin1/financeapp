@@ -181,6 +181,20 @@ class PayeeRepositoryImpl(
             PayeeAliases.update({ PayeeAliases.canonicalPayeeId eq sourceId.toInt() }) {
                 it[canonicalPayeeId] = targetId.toInt()
             }
+            // Detected subscriptions FK-reference the payee and are keyed "payee:<id>". If the target
+            // already has one, it wins and the source's row is dropped; otherwise the source's row is
+            // re-keyed onto the target so the user's confirm/dismiss/bridge state survives the merge.
+            val targetHasSubscription = DetectedSubscriptions
+                .selectAll().where { DetectedSubscriptions.payeeId eq targetId.toInt() }
+                .any()
+            if (targetHasSubscription) {
+                DetectedSubscriptions.deleteWhere { DetectedSubscriptions.payeeId eq sourceId.toInt() }
+            } else {
+                DetectedSubscriptions.update({ DetectedSubscriptions.payeeId eq sourceId.toInt() }) {
+                    it[payeeId] = targetId.toInt()
+                    it[matchKey] = "payee:$targetId"
+                }
+            }
             // Delete source payee
             Payees.deleteWhere { Payees.id eq sourceId.toInt() }
         }

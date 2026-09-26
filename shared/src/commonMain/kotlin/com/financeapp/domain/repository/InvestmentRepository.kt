@@ -12,6 +12,21 @@ interface InvestmentRepository {
     suspend fun getHoldingById(id: Long): Holding?
     suspend fun getAllHoldings(): List<Holding>
     suspend fun insertHolding(holding: Holding): Long
+
+    /**
+     * Records a purchase: adds it as a lot to the account's existing holding of [symbol] (symbols are
+     * upper-cased), or creates the holding first. Atomic. Returns the holding id.
+     */
+    suspend fun addHoldingPurchase(
+        accountId: Long,
+        symbol: String,
+        name: String?,
+        shares: Double,
+        costBasis: Long,
+        acquiredDate: Long,
+        purpose: String?,
+        notes: String?
+    ): Long
     suspend fun updateHolding(holding: Holding)
     suspend fun deleteHolding(id: Long)
     fun getLots(holdingId: Long): Flow<List<HoldingLot>>

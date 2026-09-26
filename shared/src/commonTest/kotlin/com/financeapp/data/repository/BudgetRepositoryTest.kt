@@ -34,9 +34,9 @@ class BudgetRepositoryTest {
     @BeforeTest
     fun setup() {
         database = createTestDatabase()
-        budgetRepository = BudgetRepositoryImpl(database, testDispatcher)
-        categoryRepository = CategoryRepositoryImpl(database, testDispatcher)
         transactionRepository = TransactionRepositoryImpl(database, testDispatcher)
+        budgetRepository = BudgetRepositoryImpl(database, testDispatcher, transactionRepository.transactionChanges)
+        categoryRepository = CategoryRepositoryImpl(database, testDispatcher)
         accountRepository = AccountRepositoryImpl(database, testDispatcher)
         tagRepository = TagRepositoryImpl(database, testDispatcher)
 
@@ -223,6 +223,27 @@ class BudgetRepositoryTest {
             val updated = awaitItem()
             assertEquals(1, updated.size)
 
+            cancelAndConsumeRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `budget spending updates when a transaction is added, without any budget change`() = runTest {
+        budgetRepository.insertOrUpdateBudget(Budget(0, testCategoryId, 50_000, 2024, 7))
+
+        budgetRepository.getBudgetsWithSpendingByMonth(2024, 7).test(timeout = 5.seconds) {
+            assertEquals(0L, awaitItem().single().spent)
+
+            transactionRepository.insertTransaction(
+                TestDataFactory.createTestTransaction(
+                    accountId = testAccountId,
+                    date = kotlinx.datetime.LocalDate(2024, 7, 10),
+                    amount = -2_500,
+                    categoryId = testCategoryId
+                )
+            )
+
+            assertEquals(2_500L, awaitItem().single().spent)
             cancelAndConsumeRemainingEvents()
         }
     }

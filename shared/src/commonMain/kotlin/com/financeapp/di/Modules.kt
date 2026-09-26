@@ -93,7 +93,9 @@ val sharedModule = module {
     single<TagRepository> { TagRepositoryImpl(get()) }
     single<PreferencesRepository> { PreferencesRepositoryImpl(get()) }
     single<TemplateRepository> { TemplateRepositoryImpl(get()) }
-    single<BudgetRepository> { BudgetRepositoryImpl(get()) }
+    single<BudgetRepository> {
+        BudgetRepositoryImpl(get(), transactionChanges = get<TransactionRepository>().transactionChanges)
+    }
     single<ScheduledTransactionRepository> { ScheduledTransactionRepositoryImpl(get()) }
     single { PayeeMatcher() }
     single<PayeeMatchingRepository> { PayeeMatchingRepositoryImpl(get(), get()) }
@@ -145,7 +147,7 @@ val sharedModule = module {
 
     single { AppViewModel(get(), get(), get(), get(), get()) }
     single { VaultViewModel(get(), get(), get()) }
-    single { AccountsViewModel(get()) }
+    single { AccountsViewModel(get(), get<InvestmentRepository>()) }
     single { TransactionsViewModel(get(), get(), get(), get(), get()) }
     single { CategoriesViewModel(get()) }
     single { ImportViewModel(get(), get(), get(), get(), get(), get(), get()) }
@@ -153,7 +155,7 @@ val sharedModule = module {
     factory { ReconcileViewModel(get<TransactionRepository>(), get<AccountRepository>()) }
     single { ScheduledViewModel(get<ScheduledTransactionRepository>(), get<TransactionRepository>(), get<AccountRepository>()) }
     factory { BudgetViewModel(get()) }
-    single { ReportsViewModel(get<TransactionRepository>(), get<AccountRepository>(), get<CategoryRepository>(), get<TagRepository>()) }
+    single { ReportsViewModel(get<TransactionRepository>(), get<AccountRepository>(), get<CategoryRepository>(), get<TagRepository>(), get<InvestmentRepository>()) }
     single { BackupViewModel(get()) }
     factory { PayeeManagementViewModel(get(), get(), get(), get(), get()) }
     single { InvestmentViewModel(get(), get(), get()) }
@@ -161,7 +163,7 @@ val sharedModule = module {
     single { TagsViewModel(get()) }
     single { com.financeapp.ui.subscriptions.SubscriptionViewModel(get(), get()) }
     single { com.financeapp.ui.goals.GoalsViewModel(get(), get()) }
-    single { DashboardViewModel(get(), get(), get(), get()) }
+    single { DashboardViewModel(get(), get(), get(), get(), get<InvestmentRepository>()) }
     single { TemplatesViewModel(get(), get(), get(), get()) }
     factory { SearchViewModel(get(), get(), get()) }
 }

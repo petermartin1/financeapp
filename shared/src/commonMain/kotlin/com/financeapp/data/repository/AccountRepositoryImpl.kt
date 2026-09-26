@@ -2,6 +2,7 @@ package com.financeapp.data.repository
 
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.ConnectedAccounts
+import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.HoldingLots
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
 import kotlinx.datetime.*
 import org.jetbrains.exposed.v1.core.*
@@ -42,6 +45,10 @@ class AccountRepositoryImpl(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val accountsFlow = MutableStateFlow<List<Account>>(emptyList())
     private val balanceRefreshTrigger = MutableStateFlow(0L)
+    // Serializes read+publish so an older refresh (e.g. the one launched from init) can't read the
+    // table before a write and publish after the write's own refresh, leaving the flow stale.
+    // Declared before init {} so the init-launched refresh never sees it uninitialized.
+    private val refreshMutex = Mutex()
 
     init {
         scope.launch {
@@ -49,7 +56,7 @@ class AccountRepositoryImpl(
         }
     }
 
-    private suspend fun refreshAccounts() {
+    private suspend fun refreshAccounts() = refreshMutex.withLock {
         val accounts = withContext(ioDispatcher) {
             transaction(database) {
                 Accounts.selectAll().where { Accounts.isActive eq true }
@@ -189,7 +196,18 @@ class AccountRepositoryImpl(
             // Delete holdings for this account
             Holdings.deleteWhere { Holdings.accountId eq id.toInt() }
 
-            // Delete scheduled transactions for this account
+            // Delete scheduled transactions for this account. A detected subscription bridged to one
+            // of them FK-references it, so unlink the bridge first (the subscription itself survives,
+            // mirroring ScheduledTransactionRepository.deleteScheduledTransaction).
+            val scheduledIds = ScheduledTransactions
+                .select(ScheduledTransactions.id)
+                .where { ScheduledTransactions.accountId eq id.toInt() }
+                .map { it[ScheduledTransactions.id].value }
+            if (scheduledIds.isNotEmpty()) {
+                DetectedSubscriptions.update({ DetectedSubscriptions.scheduledTransactionId inList scheduledIds }) {
+                    it[scheduledTransactionId] = null
+                }
+            }
             ScheduledTransactions.deleteWhere { ScheduledTransactions.accountId eq id.toInt() }
 
             // Nullify account references in templates (don't delete templates entirely)

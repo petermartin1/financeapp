@@ -116,6 +116,27 @@ class AccountsViewModelTest {
     }
 
     @Test
+    fun `net worth includes investment holdings at market value`() = runTest(timeout = 10.seconds) {
+        val investments = InvestmentRepositoryImpl(database, testDispatcher)
+        viewModel.cleanup()
+        viewModel = AccountsViewModel(accountRepository, investments)
+
+        val checking = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+        val brokerage = accountRepository.insertAccount(
+            TestDataFactory.createTestAccount(name = "Brokerage", type = AccountType.INVESTMENT)
+        )
+        transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = checking, amount = 100_000))
+        investments.insertHolding(
+            com.financeapp.domain.model.Holding(accountId = brokerage, symbol = "VTI", name = null, shares = 10.0, costBasis = 200_000)
+        )
+        investments.updatePrice("VTI", 25_000, date = 1L)
+
+        // $1,000 cash + 10 × $250 of VTI
+        val state = waitForState(timeout = 10.seconds) { it.accounts.size == 2 && it.totalBalance != 100_000L }
+        assertEquals(350_000L, state.totalBalance)
+    }
+
+    @Test
     fun `totalBalance sums all account balances correctly`() = runTest(timeout = 10.seconds) {
         // Add accounts with transactions
         val account1 = accountRepository.insertAccount(

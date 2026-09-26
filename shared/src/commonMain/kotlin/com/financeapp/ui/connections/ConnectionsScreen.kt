@@ -87,7 +87,7 @@ fun ConnectionsScreen(
                     ) {
                         Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            "Synced: ${summary.imported} imported, ${summary.duplicates} duplicates",
+                            summary.message(),
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = { viewModel.clearSyncSummary() }) {

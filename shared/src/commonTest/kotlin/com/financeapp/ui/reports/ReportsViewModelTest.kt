@@ -4,6 +4,8 @@ import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.PayeeRepositoryImpl
 import com.financeapp.data.repository.TagRepositoryImpl
+import com.financeapp.data.repository.InvestmentRepositoryImpl
+import com.financeapp.domain.model.ReportType
 import com.financeapp.data.repository.TransactionRepositoryImpl
 import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.ReportPeriod
@@ -300,4 +302,59 @@ class ReportsViewModelTest {
 
         assertNull(viewModel.uiState.value.selectedSpendingCategoryId)
     }
+
+    @Test
+    fun `net worth report includes investment holdings`() = runTest(timeout = 10.seconds) {
+        val investments = InvestmentRepositoryImpl(database, testDispatcher)
+        val checking = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+        val brokerage = accountRepository.insertAccount(
+            TestDataFactory.createTestAccount(name = "Brokerage", type = com.financeapp.domain.model.AccountType.INVESTMENT)
+        )
+        transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = checking, amount = 100_000))
+        investments.insertHolding(
+            com.financeapp.domain.model.Holding(accountId = brokerage, symbol = "VTI", name = null, shares = 10.0, costBasis = 200_000)
+        )
+        investments.updatePrice("VTI", 25_000, date = 1L)
+
+        viewModel = ReportsViewModel(transactionRepository, accountRepository, categoryRepository, tagRepository, investments)
+        viewModel.setReportType(ReportType.NET_WORTH)
+
+        var netWorth: Long? = null
+        viewModel.uiState.test(timeout = 10.seconds) {
+            while (true) {
+                val s = awaitItem()
+                if (!s.isLoading && s.selectedType == ReportType.NET_WORTH && s.netWorthReport.history.isNotEmpty()) {
+                    netWorth = s.netWorthReport.currentNetWorth
+                    break
+                }
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(350_000L, netWorth)
+    }
+
+    @Test
+    fun `income vs expenses excludes transfer-categorized movements`() = runTest(timeout = 10.seconds) {
+        accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
+        val salary = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Salary", type = CategoryType.INCOME))
+        val payment = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "CC Payment", type = CategoryType.TRANSFER))
+        transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = accountId, amount = 500_000, categoryId = salary))
+        transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = accountId, amount = -120_000, categoryId = payment))
+        transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = accountId, amount = 120_000, categoryId = payment))
+
+        viewModel = ReportsViewModel(transactionRepository, accountRepository, categoryRepository, tagRepository)
+        viewModel.setPeriod(ReportPeriod.ALL_TIME)
+        viewModel.setReportType(ReportType.INCOME_VS_EXPENSES)
+
+        viewModel.uiState.test(timeout = 10.seconds) {
+            var s = awaitItem()
+            while (s.isLoading || s.selectedType != ReportType.INCOME_VS_EXPENSES || s.incomeExpenseReport.monthlyTrends.isEmpty()) {
+                s = awaitItem()
+            }
+            assertEquals(500_000L, s.incomeExpenseReport.totalIncome)
+            assertEquals(0L, s.incomeExpenseReport.totalExpenses)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
+

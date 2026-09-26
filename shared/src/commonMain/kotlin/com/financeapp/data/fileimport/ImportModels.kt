@@ -94,7 +94,15 @@ data class ImportResult(
     val account: ImportedAccount,
     val transactions: List<ImportedTransaction>,
     val startDate: LocalDate?,
-    val endDate: LocalDate?
+    val endDate: LocalDate?,
+    /** STMTTRN blocks that couldn't be read (missing FITID/date/amount, or an unparseable amount). */
+    val skippedTransactions: Int = 0
+)
+
+/** Parsed file contents plus how many records were present but couldn't be read (never silently lost). */
+data class ParsedImport(
+    val transactions: List<ImportedTransaction>,
+    val skippedRows: Int
 )
 
 sealed class ImportError : Exception() {

@@ -17,6 +17,8 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
@@ -29,7 +31,8 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
 class BudgetRepositoryImpl(
     private val database: Database,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val transactionChanges: Flow<Long> = flowOf(0L)
 ) : BudgetRepository {
 
     // Trigger for reactive budget updates
@@ -50,8 +53,10 @@ class BudgetRepositoryImpl(
             }
         }
 
+    // Spending is derived from transactions, so it must recompute on transaction changes too —
+    // not only on budget edits — or the Budget screen/dashboard widget show stale "spent" (H7).
     override fun getBudgetsWithSpendingByMonth(year: Int, month: Int): Flow<List<BudgetWithSpending>> =
-        budgetRefreshTrigger.map { _ ->
+        combine(budgetRefreshTrigger, transactionChanges) { _, _ -> }.map { _ ->
             withContext(ioDispatcher) {
                 transaction(database) {
                 // Get all budgets for the month

@@ -8,6 +8,9 @@ import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.TagRepository
+import com.financeapp.domain.repository.InvestmentRepository
+import com.financeapp.domain.reporting.computeNetWorth
+import com.financeapp.domain.reporting.incomeExpenseByMonth
 import com.financeapp.ui.launchReporting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -29,7 +32,8 @@ class ReportsViewModel(
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
-    private val tagRepository: TagRepository
+    private val tagRepository: TagRepository,
+    private val investmentRepository: InvestmentRepository? = null
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -151,24 +155,12 @@ class ReportsViewModel(
 
     private suspend fun loadIncomeExpenseReport(startDate: LocalDate, endDate: LocalDate): IncomeExpenseReport {
         val transactions = transactionRepository.getTransactionsByDateRange(startDate, endDate).first()
+        val splitsByTransactionId = transactionRepository.getSplitsByTransactionIds(transactions.map { it.id })
+        val categoryTypes = categoryRepository.getAllCategories().first().associate { it.id to it.type }
 
-        // Exclude transfers, then group by year-month
-        val nonTransferTransactions = transactions.filter { it.transferId == null }
-        val byMonth = nonTransferTransactions.groupBy { Pair(it.date.year, it.date.monthNumber) }
-
-        val monthlyTrends = byMonth.map { (yearMonth, txns) ->
-            val (year, month) = yearMonth
-            val income = txns.filter { it.amount > 0 }.sumOf { it.amount }
-            val expenses = kotlin.math.abs(txns.filter { it.amount < 0 }.sumOf { it.amount })
-
-            MonthlyTrend(
-                year = year,
-                month = month,
-                income = income,
-                expenses = expenses,
-                net = income - expenses
-            )
-        }.sortedWith(compareBy({ it.year }, { it.month }))
+        // Classified by category type with splits expanded, so transfer-categorized movements
+        // (e.g. unlinked credit-card payments) and refunds don't inflate income/expenses (H9).
+        val monthlyTrends = incomeExpenseByMonth(transactions, splitsByTransactionId, categoryTypes)
 
         val totalIncome = monthlyTrends.sumOf { it.income }
         val totalExpenses = monthlyTrends.sumOf { it.expenses }
@@ -232,7 +224,9 @@ class ReportsViewModel(
     private suspend fun loadNetWorthReport(): NetWorthReport {
         // Get current net worth from all accounts
         val accounts = accountRepository.getAccountsWithBalances().first()
-        val currentNetWorth = accounts.sumOf { it.balance }
+        val holdings = investmentRepository?.getPortfolio()?.first().orEmpty()
+        // Includes investment holdings, not just transaction balances (H8).
+        val currentNetWorth = computeNetWorth(accounts, holdings)
 
         // For historical data, we'd need snapshots which aren't currently tracked
         // For now, return current value only

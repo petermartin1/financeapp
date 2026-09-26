@@ -315,21 +315,8 @@ NEWFILEUID:NONE
      * Check if OFX response contains an authentication error.
      * Common auth error codes: 2000, 15500, 15000, 2002
      */
-    private fun isAuthenticationError(ofxResponse: String): Boolean {
-        if (!ofxResponse.contains("<CODE>")) return false
-
-        // Extract error code
-        val codeMatch = Regex("<CODE>(\\d+)</CODE>").find(ofxResponse)
-        val code = codeMatch?.groupValues?.get(1) ?: return false
-
-        // Authentication-related error codes
-        return code in setOf(
-            "2000",  // General authentication error
-            "2002",  // Account locked
-            "15500", // Signon invalid
-            "15000"  // Must change password
-        )
-    }
+    private fun isAuthenticationError(ofxResponse: String): Boolean =
+        OfxStatus.isAuthenticationError(ofxResponse)
 }
 
 data class BankConfig(

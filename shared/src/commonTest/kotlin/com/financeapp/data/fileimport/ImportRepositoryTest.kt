@@ -330,4 +330,17 @@ class ImportRepositoryTest {
         assertTrue(payeeRepository.getAllPayees().first().none { it.name == "Acme Corp" }, "payee must be rolled back")
         assertNull(transactionRepository.getTransactionByImportId("F2"), "transaction must be rolled back")
     }
+
+    @Test
+    fun `direct CSV import reports unreadable rows as errors`() = runTest {
+        val accountId = insertAccount()
+        val content = "Date,Amount,Description\n" +
+            "01/05/2024,-10.00,COFFEE\n" +
+            "01/06/2024,abc,BAD AMOUNT\n"
+
+        val summary = importRepository.importCsvFile(content, accountId, CsvPresets.GENERIC).getOrThrow()
+
+        assertEquals(1, summary.imported)
+        assertEquals(1, summary.errors)
+    }
 }

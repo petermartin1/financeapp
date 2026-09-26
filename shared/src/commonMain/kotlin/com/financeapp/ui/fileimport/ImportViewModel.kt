@@ -114,9 +114,11 @@ class ImportViewModel(
             }
 
             if (result.isSuccess) {
+                val parsed = result.getOrThrow()
                 _uiState.value = _uiState.value.copy(
                     isImporting = false,
-                    previewTransactions = result.getOrThrow()
+                    previewTransactions = parsed.transactions,
+                    previewSkippedRows = parsed.skippedRows
                 )
             } else {
                 _uiState.value = _uiState.value.copy(
@@ -439,8 +441,11 @@ class ImportViewModel(
                 _uiState.value = _uiState.value.copy(
                     payeeMappingStep = PayeeMappingStep.None,
                     isImporting = false,
-                    lastImportSummary = result.getOrNull(),
+                    lastImportSummary = result.getOrNull()?.let {
+                        it.copy(totalInFile = it.totalInFile + state.previewSkippedRows, errors = it.errors + state.previewSkippedRows)
+                    },
                     previewTransactions = emptyList(),
+                    previewSkippedRows = 0,
                     fileContent = null,
                     unresolvedPayees = emptyList(),
                     currentPayeeIndex = 0,
@@ -507,6 +512,7 @@ class ImportViewModel(
     fun cancelPreview() {
         _uiState.value = _uiState.value.copy(
             previewTransactions = emptyList(),
+            previewSkippedRows = 0,
             fileContent = null
         )
     }
@@ -527,6 +533,9 @@ data class ImportUiState(
     val lastImportSummary: ImportSummary? = null,
     val error: String? = null,
     val previewTransactions: List<ImportedTransaction> = emptyList(),
+    // Records in the previewed file that couldn't be read; shown before import and counted as
+    // errors in the resulting summary so nothing is dropped silently.
+    val previewSkippedRows: Int = 0,
     val fileContent: String? = null,
     val csvConfig: CsvImportConfig = CsvImportConfig(
         headerRows = 1,

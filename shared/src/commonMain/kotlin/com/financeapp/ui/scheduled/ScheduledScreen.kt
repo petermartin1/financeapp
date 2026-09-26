@@ -20,7 +20,7 @@ import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.parsePositiveCents
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -343,7 +343,7 @@ private fun AddScheduledDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = parseDecimalToCents(amountText) ?: 0L
+                    val amount = parsePositiveCents(amountText) ?: return@Button
                     val signedAmount = if (isExpense) -amount else amount
                     onConfirm(
                         selectedAccountId,
@@ -355,7 +355,7 @@ private fun AddScheduledDialog(
                         nextDate
                     )
                 },
-                enabled = amountText.isNotBlank() && selectedAccountId != 0L
+                enabled = parsePositiveCents(amountText) != null && selectedAccountId != 0L
             ) {
                 Text("Add")
             }

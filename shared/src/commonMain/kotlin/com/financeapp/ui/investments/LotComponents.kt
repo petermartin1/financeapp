@@ -26,7 +26,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
-import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.parsePositiveCents
+import com.financeapp.ui.components.parsePositiveShares
 import kotlin.math.roundToLong
 
 @Composable
@@ -283,11 +284,11 @@ fun LotEditorDialog(
             }
         },
         confirmButton = {
-            val isValid = shares.isNotBlank() && costBasis.isNotBlank()
+            val isValid = parsePositiveShares(shares) != null && parsePositiveCents(costBasis) != null
             TextButton(
                 onClick = {
-                    val shareValue = shares.toDoubleOrNull() ?: 0.0
-                    val costValue = parseDecimalToCents(costBasis) ?: 0L
+                    val shareValue = parsePositiveShares(shares) ?: return@TextButton
+                    val costValue = parsePositiveCents(costBasis) ?: return@TextButton
                     onConfirm(
                         date,
                         purpose.ifBlank { null },

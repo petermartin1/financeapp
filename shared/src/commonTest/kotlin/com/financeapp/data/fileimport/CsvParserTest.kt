@@ -113,4 +113,45 @@ class CsvParserTest {
         assertEquals(1, txns.size)
         assertEquals(2024, txns[0].date.year)
     }
+
+    @Test
+    fun `Citi preset imports both debits and credits from separate columns`() {
+        // Citi exports: Status,Date,Description,Debit,Credit — a row fills exactly one of the two.
+        // Payments/refunds live in Credit (often written negative); both must import as inflows.
+        val content = "Status,Date,Description,Debit,Credit\n" +
+            "Cleared,01/05/2024,PAYMENT THANK YOU,,-100.00\n" +
+            "Cleared,01/06/2024,REFUND,,25.00\n" +
+            "Cleared,01/07/2024,COFFEE,4.50,\n"
+
+        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+
+        assertEquals(
+            listOf("PAYMENT THANK YOU" to 10_000L, "REFUND" to 2_500L, "COFFEE" to -450L),
+            txns.map { it.name to it.amount }
+        )
+    }
+
+    @Test
+    fun `a debit-credit config skips a row with neither amount`() {
+        val content = "Status,Date,Description,Debit,Credit\n" +
+            "Pending,01/05/2024,HOLD,,\n" +
+            "Cleared,01/07/2024,COFFEE,4.50,\n"
+
+        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+
+        assertEquals(listOf("COFFEE"), txns.map { it.name })
+    }
+
+    @Test
+    fun `parseDetailed counts data rows it could not read`() {
+        val content = "Date,Amount,Description\n" +
+            "01/05/2024,-10.00,COFFEE\n" +
+            "not-a-date,-5.00,BAD DATE\n" +
+            "01/07/2024,abc,BAD AMOUNT\n"
+
+        val parsed = parser.parseDetailed(content, CsvPresets.GENERIC).getOrThrow()
+
+        assertEquals(listOf("COFFEE"), parsed.transactions.map { it.name })
+        assertEquals(2, parsed.skippedRows)
+    }
 }

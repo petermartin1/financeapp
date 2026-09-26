@@ -8,6 +8,9 @@ import com.financeapp.domain.model.DashboardWidgetType
 import com.financeapp.domain.model.defaultWidgets
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.BudgetRepository
+import com.financeapp.domain.repository.InvestmentRepository
+import com.financeapp.domain.reporting.computeNetWorth
+import kotlinx.coroutines.flow.flowOf
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.PreferencesRepository
 import com.financeapp.domain.model.AccountWithBalance
@@ -43,7 +46,8 @@ class DashboardViewModel(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val budgetRepository: BudgetRepository
+    private val budgetRepository: BudgetRepository,
+    private val investmentRepository: InvestmentRepository? = null
 ) {
     private val scope = supervisedViewModelScope()
     private val json = Json { ignoreUnknownKeys = true }
@@ -80,9 +84,11 @@ class DashboardViewModel(
             combine(
                 accountRepository.getAccountsWithBalances(),
                 transactionRepository.getAllTransactionsWithDetails(),
-                budgetRepository.getBudgetsWithSpendingByMonth(now.year, now.monthNumber)
-            ) { accounts, allTransactions, budgetsWithSpending ->
-                val totalBalance = accounts.sumOf { it.balance }
+                budgetRepository.getBudgetsWithSpendingByMonth(now.year, now.monthNumber),
+                investmentRepository?.getPortfolio() ?: flowOf(emptyList())
+            ) { accounts, allTransactions, budgetsWithSpending, holdings ->
+                // Net worth includes investment holdings, not just transaction balances (H8).
+                val totalBalance = computeNetWorth(accounts, holdings)
                 val recentTransactions = allTransactions
                     .sortedByDescending { it.transaction.date }
                     .take(5)

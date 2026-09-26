@@ -1,5 +1,7 @@
 package com.financeapp.data.fileimport
 
+import kotlinx.datetime.LocalDate
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -45,5 +47,44 @@ class QifParserTest {
 
         assertEquals(2, txns.size)
         assertNotEquals(txns[0].fitId, txns[1].fitId)
+    }
+
+    @Test
+    fun `parses Quicken space-padded dates with an apostrophe year`() {
+        // Quicken pads single-digit months/days with a space: "D1/ 5'24", "D 3/15'24".
+        val content = "!Type:Bank\n" +
+            "D1/ 5'24\nT-10.00\nPCoffee\n^\n" +
+            "D 3/15'24\nT-20.00\nPGas\n^\n"
+
+        val txns = parser.parse(content).getOrThrow()
+
+        assertEquals(
+            listOf(LocalDate(2024, 1, 5), LocalDate(2024, 3, 15)),
+            txns.map { it.date }
+        )
+    }
+
+    @Test
+    fun `parseDetailed counts transaction records it could not read`() {
+        val content = "!Type:Bank\n" +
+            "D01/15/2024\nT-5.00\nPCoffee\n^\n" +
+            "D13/45/2024\nT-6.00\nPBad date\n^\n" +
+            "D01/16/2024\nPNo amount\n^\n"
+
+        val parsed = parser.parseDetailed(content).getOrThrow()
+
+        assertEquals(listOf("Coffee"), parsed.transactions.map { it.name })
+        assertEquals(2, parsed.skippedRows)
+    }
+
+    @Test
+    fun `parseDetailed does not count category-list records as skipped`() {
+        val content = "!Type:Cat\nNGroceries\nDFood shopping\nE\n^\n" +
+            "!Type:Bank\nD01/15/2024\nT-5.00\nPCoffee\n^\n"
+
+        val parsed = parser.parseDetailed(content).getOrThrow()
+
+        assertEquals(1, parsed.transactions.size)
+        assertEquals(0, parsed.skippedRows)
     }
 }

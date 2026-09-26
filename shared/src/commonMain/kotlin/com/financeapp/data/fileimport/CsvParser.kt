@@ -7,7 +7,10 @@ class CsvParser {
     fun parse(
         content: String,
         config: CsvImportConfig
-    ): Result<List<ImportedTransaction>> {
+    ): Result<List<ImportedTransaction>> = parseDetailed(content, config).map { it.transactions }
+
+    /** Like [parse], but also reports how many data rows couldn't be read (bad date/amount, too few columns). */
+    fun parseDetailed(content: String, config: CsvImportConfig): Result<ParsedImport> {
         return try {
             // Tokenize the whole document so quoted fields may contain commas and newlines
             // (RFC 4180), rather than splitting on physical lines first.
@@ -22,7 +25,7 @@ class CsvParser {
 
             val raw = dataRows.mapNotNull { columns -> parseRow(columns, config) }
 
-            Result.success(raw.withStableFitIds("CSV"))
+            Result.success(ParsedImport(raw.withStableFitIds("CSV"), skippedRows = dataRows.size - raw.size))
         } catch (e: Exception) {
             Result.failure(ImportError.ParseError("Failed to parse CSV: ${e.message}"))
         }
@@ -45,7 +48,11 @@ class CsvParser {
 
         val date = parseDate(dateStr, config.dateFormat) ?: return null
         // Drop the row when the amount can't be parsed rather than silently importing $0.00.
-        val amount = parseAmount(amountStr, config) ?: return null
+        val amount = if (config.creditColumn != null) {
+            parseDebitCredit(amountStr, columns.getOrNull(config.creditColumn)) ?: return null
+        } else {
+            parseAmount(amountStr, config) ?: return null
+        }
 
         val type = if (amount >= 0) TransactionType.CREDIT else TransactionType.DEBIT
 
@@ -143,6 +150,15 @@ class CsvParser {
         }
     }
 
+    /**
+     * Separate Debit/Credit columns: exactly one is filled per row. The column decides the sign
+     * (debit = outflow, credit = inflow) regardless of how the bank signs the number itself.
+     */
+    private fun parseDebitCredit(debitStr: String, creditStr: String?): Long? {
+        AmountParser.parseToCents(debitStr)?.let { return -kotlin.math.abs(it) }
+        return creditStr?.let { AmountParser.parseToCents(it) }?.let { kotlin.math.abs(it) }
+    }
+
     private fun parseAmount(amountStr: String, config: CsvImportConfig): Long? {
         val amount = AmountParser.parseToCents(amountStr) ?: return null
 
@@ -158,7 +174,10 @@ data class CsvImportConfig(
     val descriptionColumn: Int,
     val memoColumn: Int? = null,
     val dateFormat: DateFormat = DateFormat.MM_DD_YYYY,
-    val invertAmount: Boolean = false  // Some banks show debits as positive
+    val invertAmount: Boolean = false,  // Some banks show debits as positive
+    // When set, [amountColumn] is the Debit (outflow) column and this is the Credit (inflow)
+    // column; [invertAmount] is ignored because each column fixes its own sign.
+    val creditColumn: Int? = null
 )
 
 enum class DateFormat {
@@ -183,8 +202,8 @@ object CsvPresets {
         dateColumn = 1,
         descriptionColumn = 2,
         amountColumn = 3,  // Debit column
-        dateFormat = DateFormat.MM_DD_YYYY,
-        invertAmount = true
+        creditColumn = 4,  // Credit column (payments/refunds)
+        dateFormat = DateFormat.MM_DD_YYYY
     )
 
     val GENERIC = CsvImportConfig(

@@ -45,20 +45,18 @@ class ImportRepository(
 ) {
 
     // Preview functions - parse without importing
-    suspend fun previewOfxFile(content: String): Result<List<ImportedTransaction>> = withContext(Dispatchers.IO) {
-        val parseResult = ofxParser.parse(content)
-        if (parseResult.isFailure) {
-            return@withContext Result.failure(parseResult.exceptionOrNull()!!)
-        }
-        Result.success(parseResult.getOrThrow().transactions)
+    // Preview results carry the count of records that couldn't be read, so the user is told
+    // before importing instead of rows vanishing silently.
+    suspend fun previewOfxFile(content: String): Result<ParsedImport> = withContext(Dispatchers.IO) {
+        ofxParser.parse(content).map { ParsedImport(it.transactions, it.skippedTransactions) }
     }
 
-    suspend fun previewCsvFile(content: String, config: CsvImportConfig): Result<List<ImportedTransaction>> = withContext(Dispatchers.IO) {
-        csvParser.parse(content, config)
+    suspend fun previewCsvFile(content: String, config: CsvImportConfig): Result<ParsedImport> = withContext(Dispatchers.IO) {
+        csvParser.parseDetailed(content, config)
     }
 
-    suspend fun previewQifFile(content: String): Result<List<ImportedTransaction>> = withContext(Dispatchers.IO) {
-        qifParser.parse(content)
+    suspend fun previewQifFile(content: String): Result<ParsedImport> = withContext(Dispatchers.IO) {
+        qifParser.parseDetailed(content)
     }
 
     // Import with preview data
@@ -74,14 +72,8 @@ class ImportRepository(
         content: String,
         accountId: Long
     ): Result<ImportSummary> = withContext(Dispatchers.IO) {
-        val parseResult = qifParser.parse(content)
-
-        if (parseResult.isFailure) {
-            return@withContext Result.failure(parseResult.exceptionOrNull()!!)
-        }
-
-        val transactions = parseResult.getOrThrow()
-        importTransactions(transactions, accountId)
+        val parsed = qifParser.parseDetailed(content).getOrElse { return@withContext Result.failure(it) }
+        importTransactions(parsed.transactions, accountId, skippedRows = parsed.skippedRows)
     }
 
 
@@ -96,7 +88,7 @@ class ImportRepository(
         }
 
         val importResult = parseResult.getOrThrow()
-        importTransactions(importResult.transactions, accountId)
+        importTransactions(importResult.transactions, accountId, skippedRows = importResult.skippedTransactions)
     }
 
     suspend fun importCsvFile(
@@ -104,14 +96,8 @@ class ImportRepository(
         accountId: Long,
         config: CsvImportConfig
     ): Result<ImportSummary> = withContext(Dispatchers.IO) {
-        val parseResult = csvParser.parse(content, config)
-
-        if (parseResult.isFailure) {
-            return@withContext Result.failure(parseResult.exceptionOrNull()!!)
-        }
-
-        val transactions = parseResult.getOrThrow()
-        importTransactions(transactions, accountId)
+        val parsed = csvParser.parseDetailed(content, config).getOrElse { return@withContext Result.failure(it) }
+        importTransactions(parsed.transactions, accountId, skippedRows = parsed.skippedRows)
     }
 
     /**
@@ -302,12 +288,14 @@ class ImportRepository(
         }
     }
 
+    /** [skippedRows] = records in the file that couldn't be read; reported as [ImportSummary.errors]. */
     private suspend fun importTransactions(
         transactions: List<ImportedTransaction>,
-        accountId: Long
+        accountId: Long,
+        skippedRows: Int = 0
     ): Result<ImportSummary> {
         if (transactions.isEmpty()) {
-            return Result.success(ImportSummary(0, 0, 0, 0))
+            return Result.success(ImportSummary(skippedRows, 0, 0, skippedRows))
         }
 
         try {
@@ -323,10 +311,10 @@ class ImportRepository(
 
             if (newTransactions.isEmpty()) {
                 return Result.success(ImportSummary(
-                    totalInFile = transactions.size,
+                    totalInFile = transactions.size + skippedRows,
                     imported = 0,
                     duplicates = duplicates,
-                    errors = 0
+                    errors = skippedRows
                 ))
             }
 
@@ -378,10 +366,10 @@ class ImportRepository(
             subscriptionScanService.scanAfterImport()
 
             return Result.success(ImportSummary(
-                totalInFile = transactions.size,
+                totalInFile = transactions.size + skippedRows,
                 imported = newTransactions.size,
                 duplicates = duplicates,
-                errors = 0
+                errors = skippedRows
             ))
         } catch (e: Exception) {
             return Result.failure(e)

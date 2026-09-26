@@ -20,7 +20,7 @@ import com.financeapp.domain.model.TransactionTemplateWithDetails
 import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.Payee
-import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.parsePositiveCents
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -399,7 +399,7 @@ private fun TemplateDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val amount = parseDecimalToCents(amountText)?.let { cents ->
+                    val amount = parsePositiveCents(amountText)?.let { cents ->
                         if (isExpense) -cents else cents
                     }
                     onConfirm(
@@ -411,7 +411,8 @@ private fun TemplateDialog(
                         memo.ifBlank { null }
                     )
                 },
-                enabled = name.isNotBlank()
+                // Amount is optional, but text that doesn't parse must not silently save as "no amount".
+                enabled = name.isNotBlank() && (amountText.isBlank() || parsePositiveCents(amountText) != null)
             ) {
                 Text(if (template == null) "Add" else "Save")
             }

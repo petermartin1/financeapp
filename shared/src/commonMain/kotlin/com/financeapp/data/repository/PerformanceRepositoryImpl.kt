@@ -220,39 +220,41 @@ class PerformanceRepositoryImpl(
             val startSnapshot = snapshots.first()
             val endSnapshot = snapshots.last()
 
-            val totalReturn = endSnapshot.totalValue - startSnapshot.totalValue
-            val totalReturnPercent = if (startSnapshot.totalValue > 0) {
-                (totalReturn.toDouble() / startSnapshot.totalValue.toDouble()) * 100.0
-            } else {
-                0.0
+            // Each snapshot-to-snapshot period's return with new money removed: the change in cost
+            // basis is a contribution (or withdrawal), not performance. Chaining these gives a
+            // time-weighted return; a plain end-minus-start value would report deposits as gains (H10).
+            val periodReturns = snapshots.zipWithNext { a, b ->
+                if (a.totalValue > 0) {
+                    val marketChange = (b.totalValue - a.totalValue) - (b.totalCostBasis - a.totalCostBasis)
+                    marketChange.toDouble() / a.totalValue.toDouble()
+                } else {
+                    0.0
+                }
             }
+            val timeWeighted = periodReturns.fold(1.0) { acc, r -> acc * (1.0 + r) } - 1.0
 
-            // Calculate annualized return (CAGR)
-            val days = ((endSnapshot.date - startSnapshot.date) / (24 * 60 * 60 * 1000L)).toInt()
-            val timeWeightedReturn = if (days > 0 && startSnapshot.totalValue > 0) {
-                val dailyReturn = totalReturnPercent / 100.0
-                val annualizationFactor = 365.0 / days.toDouble()
-                ((1.0 + dailyReturn).pow(annualizationFactor) - 1.0) * 100.0
+            // Gain from market movement over the window, in cents (contributions excluded).
+            val totalReturn = (endSnapshot.totalValue - startSnapshot.totalValue) -
+                (endSnapshot.totalCostBasis - startSnapshot.totalCostBasis)
+            val totalReturnPercent = timeWeighted * 100.0
+
+            // Annualize only over at least a year; extrapolating a few days to a yearly rate
+            // produces absurd figures, so shorter windows show the period return.
+            val days = (endSnapshot.date - startSnapshot.date) / (24 * 60 * 60 * 1000L)
+            val timeWeightedReturn = if (days >= 365 && 1.0 + timeWeighted > 0) {
+                ((1.0 + timeWeighted).pow(365.0 / days) - 1.0) * 100.0
             } else {
-                0.0
+                totalReturnPercent
             }
 
             // Calculate high and low water marks
             val highWaterMark = snapshots.maxOf { it.totalValue }
             val lowWaterMark = snapshots.minOf { it.totalValue }
 
-            // Calculate volatility (standard deviation of returns)
-            val returns = snapshots.zipWithNext { a, b ->
-                if (a.totalValue > 0) {
-                    (b.totalValue.toDouble() - a.totalValue.toDouble()) / a.totalValue.toDouble()
-                } else {
-                    0.0
-                }
-            }
-
-            val volatility = if (returns.isNotEmpty()) {
-                val mean = returns.average()
-                val variance = returns.map { (it - mean).pow(2) }.average()
+            // Volatility: standard deviation of the flow-adjusted period returns
+            val volatility = if (periodReturns.isNotEmpty()) {
+                val mean = periodReturns.average()
+                val variance = periodReturns.map { (it - mean).pow(2) }.average()
                 sqrt(variance) * 100.0
             } else {
                 0.0

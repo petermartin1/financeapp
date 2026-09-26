@@ -75,10 +75,9 @@ class OfxRepository(
 
             // Check for OFX error in response
             val response = testResult.getOrThrow()
-            if (response.contains("<CODE>") && !response.contains("<CODE>0</CODE>")) {
-                // Don't expose raw bank error messages - they might contain sensitive info
-                val errorMatch = Regex("<CODE>(\\d+)</CODE>").find(response)
-                val errorCode = errorMatch?.groupValues?.get(1) ?: "unknown"
+            // Don't expose raw bank error messages - they might contain sensitive info
+            val errorCode = OfxStatus.firstErrorCode(response)
+            if (errorCode != null) {
                 return@withContext Result.failure(Exception(
                     when (errorCode) {
                         "2000", "15500", "15000" -> "Invalid credentials"
@@ -176,20 +175,14 @@ class OfxRepository(
                         endDate = endDate
                     )
 
-                    if (result.isSuccess) {
-                        val ofxContent = result.getOrThrow()
-                        val importResult = importRepository.importOfxFile(
-                            ofxContent,
-                            localAccountId
-                        )
-
-                        if (importResult.isSuccess) {
-                            val summary = importResult.getOrThrow()
-                            totalImported += summary.imported
-                            totalDuplicates += summary.duplicates
+                    // A bank error status or a failed import counts as a failed account rather
+                    // than a silent zero-transaction "success".
+                    when (val outcome = syncStatementForAccount(result) { importRepository.importOfxFile(it, localAccountId) }) {
+                        is AccountSyncOutcome.Imported -> {
+                            totalImported += outcome.summary.imported
+                            totalDuplicates += outcome.summary.duplicates
                         }
-                    } else {
-                        syncErrors++
+                        is AccountSyncOutcome.Failed -> syncErrors++
                     }
                 } catch (e: Exception) {
                     // Log error internally but continue with other accounts
@@ -210,7 +203,8 @@ class OfxRepository(
 
             Result.success(SyncSummary(
                 imported = totalImported,
-                duplicates = totalDuplicates
+                duplicates = totalDuplicates,
+                failedAccounts = syncErrors
             ))
         } catch (e: Exception) {
             // Return generic error - don't expose internal details
@@ -272,5 +266,14 @@ data class BankConnectionInfo(
 
 data class SyncSummary(
     val imported: Int,
-    val duplicates: Int
-)
+    val duplicates: Int,
+    /** Connected accounts that failed (fetch error, bank error status, or import failure). */
+    val failedAccounts: Int = 0
+) {
+    fun message(): String {
+        val base = "Synced: $imported imported, $duplicates duplicates"
+        if (failedAccounts == 0) return base
+        val noun = if (failedAccounts == 1) "account" else "accounts"
+        return "$base — $failedAccounts $noun failed to sync"
+    }
+}

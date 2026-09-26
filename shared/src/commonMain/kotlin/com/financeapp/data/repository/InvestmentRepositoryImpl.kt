@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -127,6 +131,49 @@ class InvestmentRepositoryImpl(
         id
     }
 
+    override suspend fun addHoldingPurchase(
+        accountId: Long, symbol: String, name: String?, shares: Double, costBasis: Long,
+        acquiredDate: Long, purpose: String?, notes: String?
+    ): Long = withContext(ioDispatcher) {
+        val normalizedSymbol = symbol.trim().uppercase()
+        val holdingId = transaction(database) {
+            val existing = Holdings.selectAll()
+                .where { (Holdings.accountId eq accountId.toInt()) and (Holdings.symbol eq normalizedSymbol) }
+                .singleOrNull()
+            val id = if (existing != null) {
+                val id = existing[Holdings.id].value
+                // A legacy holding may carry shares with no lots yet; materialize them as a lot
+                // first, or recalculating totals from lots would drop them.
+                ensureLotsExist(id)
+                if (existing[Holdings.name] == null && !name.isNullOrBlank()) {
+                    Holdings.update({ Holdings.id eq id }) { it[Holdings.name] = name }
+                }
+                id
+            } else {
+                Holdings.insert {
+                    it[Holdings.accountId] = accountId.toInt()
+                    it[Holdings.symbol] = normalizedSymbol
+                    it[Holdings.name] = name?.ifBlank { null }
+                    it[Holdings.shares] = 0.0
+                    it[Holdings.costBasis] = 0L
+                }[Holdings.id].value
+            }
+            HoldingLots.insert {
+                it[HoldingLots.holdingId] = id
+                it[HoldingLots.acquiredDate] = acquiredDate
+                it[HoldingLots.purpose] = purpose
+                it[HoldingLots.shares] = shares
+                it[HoldingLots.costBasis] = costBasis
+                it[HoldingLots.notes] = notes
+            }
+            recalculateHoldingTotals(id)
+            id.toLong()
+        }
+        notifyLotsChanged()
+        notifyHoldingsChanged()
+        holdingId
+    }
+
     override suspend fun updateHolding(holding: Holding): Unit = withContext(ioDispatcher) {
         transaction(database) {
             Holdings.update({ Holdings.id eq holding.id.toInt() }) {
@@ -213,22 +260,27 @@ class InvestmentRepositoryImpl(
     }
 
     override suspend fun updatePrice(symbol: String, price: Long, date: Long): Unit = withContext(ioDispatcher) {
+        // One row per symbol per local day: the 15-minute auto-refresh overwrites today's price
+        // instead of adding ~96 rows/day, and the previous row is then the prior day's close,
+        // which is what "day change" compares against (H10).
+        val tz = TimeZone.currentSystemDefault()
+        val dayStart = Instant.fromEpochMilliseconds(date).toLocalDateTime(tz).date.atStartOfDayIn(tz).toEpochMilliseconds()
         transaction(database) {
             // Insert or update security price
             val existing = SecurityPrices
-                .selectAll().where { (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq date) }
+                .selectAll().where { (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq dayStart) }
                 .singleOrNull()
 
             if (existing != null) {
                 SecurityPrices.update({
-                    (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq date)
+                    (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq dayStart)
                 }) {
                     it[SecurityPrices.price] = price
                 }
             } else {
                 SecurityPrices.insert {
                     it[SecurityPrices.symbol] = symbol
-                    it[SecurityPrices.date] = date
+                    it[SecurityPrices.date] = dayStart
                     it[SecurityPrices.price] = price
                 }
             }
