@@ -27,7 +27,9 @@ data class SpendingReport(
     val categorySpending: List<CategorySpending>,
     val totalSpent: Long,
     /** Drill-down lines per category, keyed by `categoryId ?: 0L` (0L = Uncategorized). */
-    val detailLinesByCategory: Map<Long, List<SpendingDetailLine>> = emptyMap()
+    val detailLinesByCategory: Map<Long, List<SpendingDetailLine>> = emptyMap(),
+    /** Names of every category, so drill-down lines can show the subcategory they rolled up from. */
+    val categoryNames: Map<Long, String> = emptyMap()
 )
 
 data class IncomeExpenseReport(

@@ -4,6 +4,7 @@ import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.*
 import com.financeapp.domain.reporting.expandSpendingDetailLines
+import com.financeapp.domain.reporting.rootCategoryId
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.AccountRepository
@@ -144,9 +145,11 @@ class ReportsViewModel(
             }
 
         // The pie below is aggregated from these same lines, so a slice always sums to its
-        // drill-down list.
+        // drill-down list. Subcategory lines roll up under their top-level category (M21); each
+        // line keeps its own categoryId so the drill-down can name the subcategory.
+        val parentIdOf = { id: Long -> categoriesById[id]?.parentId?.takeIf { it in categoriesById } }
         val detailLinesByCategory = spendingLines
-            .groupBy { it.categoryId ?: 0L }
+            .groupBy { line -> line.categoryId?.let { rootCategoryId(it, parentIdOf) } ?: 0L }
             .mapValues { (_, lines) -> lines.sortedByDescending { it.source.transaction.date } }
 
         val totalSpent = spendingLines.sumOf { kotlin.math.abs(it.lineAmountCents) }
@@ -166,7 +169,8 @@ class ReportsViewModel(
         return SpendingReport(
             categorySpending = categorySpending,
             totalSpent = totalSpent,
-            detailLinesByCategory = detailLinesByCategory
+            detailLinesByCategory = detailLinesByCategory,
+            categoryNames = categoryNames
         )
     }
 

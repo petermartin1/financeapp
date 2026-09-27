@@ -86,3 +86,18 @@ fun expandSpendingDetailLines(
                 }
             }
         }
+
+/**
+ * The top-level ancestor of [categoryId] (itself when it has no parent), so reports can roll
+ * subcategory spending into its parent (M21). A missing parent or a parent cycle stops the walk
+ * at the last category reached.
+ */
+fun rootCategoryId(categoryId: Long, parentIdOf: (Long) -> Long?): Long {
+    var current = categoryId
+    val seen = mutableSetOf(current)
+    while (true) {
+        val parent = parentIdOf(current) ?: return current
+        if (!seen.add(parent)) return current
+        current = parent
+    }
+}

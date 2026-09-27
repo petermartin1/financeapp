@@ -197,6 +197,10 @@ private fun SpendingByCategoryReport(
             items(selectedLines) { line ->
                 SpendingDetailRow(
                     line = line,
+                    // Name the subcategory a line rolled up from; lines in the parent itself need none.
+                    subcategoryName = line.categoryId
+                        ?.takeIf { it != selectedCategoryKey }
+                        ?.let { report.categoryNames[it] },
                     onClick = {
                         coroutineScope.launch {
                             editTagIds = viewModel.getTagsForTransaction(line.source.transaction.id)
@@ -293,6 +297,7 @@ private fun DrillDownHeader(
 @Composable
 private fun SpendingDetailRow(
     line: SpendingDetailLine,
+    subcategoryName: String?,
     onClick: () -> Unit
 ) {
     val txn = line.source.transaction
@@ -309,7 +314,8 @@ private fun SpendingDetailRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${txn.date.monthNumber}/${txn.date.dayOfMonth}/${txn.date.year} · ${line.source.accountName}",
+                    "${txn.date.monthNumber}/${txn.date.dayOfMonth}/${txn.date.year} · ${line.source.accountName}" +
+                        subcategoryName?.let { " · $it" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

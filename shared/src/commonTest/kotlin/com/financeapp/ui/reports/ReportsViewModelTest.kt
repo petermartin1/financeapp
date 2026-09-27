@@ -204,7 +204,53 @@ class ReportsViewModelTest {
     }
 
     @Test
-    fun `uncategorized outflows drill down under the 0 sentinel key`() = runTest(timeout = 10.seconds) {
+    fun `subcategory spending rolls up into its top-level category`() = runTest(timeout = 10.seconds) {
+        accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
+        val food = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(name = "Food", type = CategoryType.EXPENSE)
+        )
+        val dining = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(name = "Dining", type = CategoryType.EXPENSE, parentId = food)
+        )
+        val coffee = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(name = "Coffee", type = CategoryType.EXPENSE, parentId = dining)
+        )
+        val rent = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(name = "Rent", type = CategoryType.EXPENSE)
+        )
+        transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, amount = -1000, categoryId = food)
+        )
+        transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, amount = -2000, categoryId = dining)
+        )
+        val splitTxnId = transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, amount = -10000, categoryId = rent)
+        )
+        tagRepository.setSplitsForTransaction(
+            splitTxnId,
+            listOf(
+                SplitItem(transactionId = splitTxnId, categoryId = rent, amount = -9500),
+                SplitItem(transactionId = splitTxnId, categoryId = coffee, amount = -500)
+            )
+        )
+
+        viewModel = ReportsViewModel(transactionRepository, accountRepository, categoryRepository, tagRepository)
+        viewModel.setPeriod(ReportPeriod.ALL_TIME)
+        val report = awaitLoadedSpendingState().spendingReport
+
+        val byName = report.categorySpending.associate { it.categoryName to it.amount }
+        assertEquals(mapOf("Rent" to 9500L, "Food" to 3500L), byName)
+        assertEquals(13000L, report.totalSpent)
+        // Drill-down under the parent lists the child lines, each keeping its own category.
+        val foodLines = report.detailLinesByCategory[food]!!
+        assertEquals(setOf(food, dining, coffee), foodLines.map { it.categoryId }.toSet())
+        assertEquals(3500L, foodLines.sumOf { abs(it.lineAmountCents) })
+        assertEquals("Coffee", report.categoryNames[coffee])
+    }
+
+    @Test
+    fun `uncategorized outflows drill down under the 0 sentinel key`()= runTest(timeout = 10.seconds) {
         accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
         transactionRepository.insertTransaction(
             TestDataFactory.createTestTransaction(accountId = accountId, amount = -3000, categoryId = null)
