@@ -572,4 +572,18 @@ class PayeeRepositoryTest {
             assertTrue(id > 0)
         }
     }
+
+    @Test
+    fun `deletePayee and mergePayees notify transaction observers`() = runTest {
+        var notified = 0
+        val repo = PayeeRepositoryImpl(database, testDispatcher, onTransactionsChanged = { notified++ })
+        val a = repo.insertPayee(Payee(id = 0, name = "A", defaultCategoryId = null))
+        val b = repo.insertPayee(Payee(id = 0, name = "B", defaultCategoryId = null))
+        val c = repo.insertPayee(Payee(id = 0, name = "C", defaultCategoryId = null))
+
+        repo.mergePayees(a, b)
+        repo.deletePayee(c)
+
+        assertEquals(2, notified)
+    }
 }

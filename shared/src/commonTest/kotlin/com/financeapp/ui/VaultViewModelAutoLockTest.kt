@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.flow.first
 import kotlin.test.*
 
 /**
@@ -119,4 +120,27 @@ class VaultViewModelAutoLockTest {
         vm.checkAutoLock()
         assertEquals(VaultGate.Locked, vm.gate.value)
     }
+
+    @Test
+    fun `unlocking with the recovery key starts a fresh idle period and clears failed attempts`() = runTest {
+        val cheap = Argon2Params(1024, 1, 1)
+        val store = InMemoryVaultStore()
+        val recovery = requireNotNull(KeyVault(store, cheap).setUp(password.toCharArray()).recoveryKey)
+        var t = 0L
+        val lock = AppLockRepositoryImpl(MapPrefs()) { t }
+        val vm = VaultViewModel(KeyVault(store, cheap), noMigration(store, cheap), lock, idleTimeoutMs = 1000L, now = { t })
+        assertFalse(vm.attemptUnlock("wrong password".toCharArray()))
+
+        // Long after the view model last saw activity, the user recovers with their key.
+        t = 60_000L
+        vm.unlockWithRecovery(recovery.display, "a brand new passphrase here".toCharArray())
+        // The unlock finishes asynchronously (lockout reset runs on the IO dispatcher).
+        kotlinx.coroutines.withTimeout(5_000) { vm.gate.first { it == VaultGate.Unlocked } }
+
+        t = 60_001L
+        vm.checkAutoLock()
+        assertEquals(VaultGate.Unlocked, vm.gate.value, "must not re-lock immediately after a recovery unlock")
+        assertEquals(0, lock.getLockoutState().failedAttempts)
+    }
 }
+

@@ -134,6 +134,11 @@ class VaultViewModel(
     fun unlockWithRecovery(code: String, newPassword: CharArray) {
         scope.launch {
             if (keyVault.resetPasswordWithRecovery(code, newPassword)) {
+                // Same as a password unlock: clear the failed-attempt counter and start a fresh idle
+                // period, or the stale activity timestamp re-locks the vault on the next tick (M14).
+                appLock.resetFailedAttempts()
+                _error.value = null
+                noteActivity()
                 _gate.value = VaultGate.Unlocked
             } else {
                 _error.value = "That recovery key was not recognized."

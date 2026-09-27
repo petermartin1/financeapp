@@ -5,6 +5,7 @@ import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.Transactions
+import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.ExportFormat
 import com.financeapp.domain.model.ExportOptions
 import kotlin.time.Instant
@@ -85,9 +86,10 @@ class ExportRepository(
         sb.appendLine("NEWFILEUID:NONE")
         sb.appendLine()
         sb.appendLine("<OFX>")
-        sb.appendLine("<BANKMSGSRSV1>")
 
         var totalCount = 0
+        val bankStatements = StringBuilder()
+        val cardStatements = StringBuilder()
 
         // Group transactions by account
         val txByAccount = transactions.groupBy { it[Transactions.accountId].value.toLong() }
@@ -95,45 +97,71 @@ class ExportRepository(
         accounts.forEach { account ->
             val accountId = account[Accounts.id].value.toLong()
             val accountTxs = txByAccount[accountId] ?: return@forEach
+            val isCard = account[Accounts.type] == AccountType.CREDIT_CARD.name
 
-            sb.appendLine("<STMTTRNRS>")
-            sb.appendLine("<STMTRS>")
-            sb.appendLine("<CURDEF>${account[Accounts.currency]}</CURDEF>")
-            sb.appendLine("<BANKACCTFROM>")
-            sb.appendLine("<BANKID>000000000</BANKID>")
-            sb.appendLine("<ACCTID>$accountId</ACCTID>")
-            sb.appendLine("<ACCTTYPE>${account[Accounts.type]}</ACCTTYPE>")
-            sb.appendLine("</BANKACCTFROM>")
-            sb.appendLine("<BANKTRANLIST>")
-
+            val stmt = StringBuilder()
             accountTxs.forEach { tx ->
                 if (!options.includeCleared && tx[Transactions.isCleared]) return@forEach
                 if (!options.includeReconciled && tx[Transactions.isReconciled]) return@forEach
 
-                val dateStr = formatOfxDate(tx[Transactions.date])
                 val amount = tx[Transactions.amount]
-                val trnType = if (amount >= 0) "CREDIT" else "DEBIT"
                 val payeeName = escapeXml(tx[Transactions.payeeId]?.value?.toLong()?.let { payees[it] } ?: "Unknown")
+                // Keep the bank's own FITID for imported rows, so re-importing this export into the
+                // same account deduplicates against them; locally-entered rows get a local id.
+                val fitId = tx[Transactions.importId] ?: "LOCAL-${tx[Transactions.id].value}"
 
-                sb.appendLine("<STMTTRN>")
-                sb.appendLine("<TRNTYPE>$trnType</TRNTYPE>")
-                sb.appendLine("<DTPOSTED>$dateStr</DTPOSTED>")
-                sb.appendLine("<TRNAMT>${formatAmountFromCents(amount)}</TRNAMT>")
-                sb.appendLine("<FITID>${tx[Transactions.id].value}</FITID>")
-                sb.appendLine("<NAME>$payeeName</NAME>")
-                tx[Transactions.memo]?.let {
-                    sb.appendLine("<MEMO>${escapeXml(it)}</MEMO>")
-                }
-                sb.appendLine("</STMTTRN>")
+                stmt.appendLine("<STMTTRN>")
+                stmt.appendLine("<TRNTYPE>${if (amount >= 0) "CREDIT" else "DEBIT"}</TRNTYPE>")
+                stmt.appendLine("<DTPOSTED>${formatOfxDate(tx[Transactions.date])}</DTPOSTED>")
+                stmt.appendLine("<TRNAMT>${formatAmountFromCents(amount)}</TRNAMT>")
+                stmt.appendLine("<FITID>${escapeXml(fitId)}</FITID>")
+                stmt.appendLine("<NAME>$payeeName</NAME>")
+                tx[Transactions.memo]?.let { stmt.appendLine("<MEMO>${escapeXml(it)}</MEMO>") }
+                stmt.appendLine("</STMTTRN>")
                 totalCount++
             }
 
-            sb.appendLine("</BANKTRANLIST>")
-            sb.appendLine("</STMTRS>")
-            sb.appendLine("</STMTTRNRS>")
+            // Credit cards use OFX's credit-card statement (CCSTMTRS/CCACCTFROM); bank ACCTTYPE only
+            // allows CHECKING/SAVINGS/MONEYMRKT/CREDITLINE, so other local types are mapped (M21).
+            if (isCard) {
+                cardStatements.appendLine("<CCSTMTTRNRS>")
+                cardStatements.appendLine("<CCSTMTRS>")
+                cardStatements.appendLine("<CURDEF>${account[Accounts.currency]}</CURDEF>")
+                cardStatements.appendLine("<CCACCTFROM>")
+                cardStatements.appendLine("<ACCTID>$accountId</ACCTID>")
+                cardStatements.appendLine("</CCACCTFROM>")
+                cardStatements.appendLine("<BANKTRANLIST>")
+                cardStatements.append(stmt)
+                cardStatements.appendLine("</BANKTRANLIST>")
+                cardStatements.appendLine("</CCSTMTRS>")
+                cardStatements.appendLine("</CCSTMTTRNRS>")
+            } else {
+                bankStatements.appendLine("<STMTTRNRS>")
+                bankStatements.appendLine("<STMTRS>")
+                bankStatements.appendLine("<CURDEF>${account[Accounts.currency]}</CURDEF>")
+                bankStatements.appendLine("<BANKACCTFROM>")
+                bankStatements.appendLine("<BANKID>000000000</BANKID>")
+                bankStatements.appendLine("<ACCTID>$accountId</ACCTID>")
+                bankStatements.appendLine("<ACCTTYPE>${ofxBankAccountType(account[Accounts.type])}</ACCTTYPE>")
+                bankStatements.appendLine("</BANKACCTFROM>")
+                bankStatements.appendLine("<BANKTRANLIST>")
+                bankStatements.append(stmt)
+                bankStatements.appendLine("</BANKTRANLIST>")
+                bankStatements.appendLine("</STMTRS>")
+                bankStatements.appendLine("</STMTTRNRS>")
+            }
         }
 
-        sb.appendLine("</BANKMSGSRSV1>")
+        if (bankStatements.isNotEmpty()) {
+            sb.appendLine("<BANKMSGSRSV1>")
+            sb.append(bankStatements)
+            sb.appendLine("</BANKMSGSRSV1>")
+        }
+        if (cardStatements.isNotEmpty()) {
+            sb.appendLine("<CREDITCARDMSGSRSV1>")
+            sb.append(cardStatements)
+            sb.appendLine("</CREDITCARDMSGSRSV1>")
+        }
         sb.appendLine("</OFX>")
 
         sb.toString() to totalCount
@@ -194,6 +222,12 @@ class ExportRepository(
         }
 
         sb.toString() to allBudgets.size
+    }
+
+    private fun ofxBankAccountType(localType: String): String = when (localType) {
+        AccountType.SAVINGS.name -> "SAVINGS"
+        AccountType.INVESTMENT.name -> "MONEYMRKT"   // the account's cash side
+        else -> "CHECKING"                           // CHECKING, CASH
     }
 
     private fun formatDate(millis: Long): String {

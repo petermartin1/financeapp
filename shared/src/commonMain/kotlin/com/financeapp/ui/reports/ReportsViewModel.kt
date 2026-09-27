@@ -12,12 +12,16 @@ import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.reporting.computeNetWorth
 import com.financeapp.domain.reporting.incomeExpenseByMonth
 import com.financeapp.ui.launchReporting
+import com.financeapp.ui.error.AppErrorBus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -42,6 +46,11 @@ class ReportsViewModel(
 
     init {
         loadReport()
+        // The VM lives for the whole session, so rebuild the report whenever transactions change
+        // elsewhere (M18); drop(1) skips the current value, which the load above already covers.
+        scope.launch {
+            transactionRepository.transactionChanges.drop(1).collect { loadReport() }
+        }
     }
 
     fun setReportType(type: ReportType) {
@@ -54,11 +63,16 @@ class ReportsViewModel(
         loadReport()
     }
 
+    // The in-flight load. A newer load cancels it, so a slow load for an old period/type can't
+    // finish last and overwrite the current report (M17).
+    private var loadJob: Job? = null
+
     private fun loadReport() {
         val state = _uiState.value
         _uiState.value = state.copy(isLoading = true)
 
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
             try {
                 val (startDate, endDate) = calculateDateRange(state.selectedPeriod)
 
@@ -87,8 +101,11 @@ class ReportsViewModel(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isLoading = false)
+                AppErrorBus.report("Couldn't load the report. ${e.message.orEmpty()}".trim(), e)
             }
         }
     }

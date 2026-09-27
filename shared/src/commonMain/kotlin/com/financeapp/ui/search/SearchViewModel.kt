@@ -1,5 +1,8 @@
 package com.financeapp.ui.search
 
+import com.financeapp.ui.launchReporting
+import com.financeapp.ui.supervisedViewModelScope
+
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -9,7 +12,6 @@ import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.TagRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,8 +32,8 @@ class SearchViewModel(
     private val tagRepository: TagRepository,
     private val accountRepository: AccountRepository
 ) {
-    private val supervisorJob = SupervisorJob()
-    private val viewModelScope = CoroutineScope(supervisorJob + Dispatchers.Main)
+    // Supervised like every other VM (N6): failures surface via AppErrorBus instead of vanishing.
+    private val viewModelScope = supervisedViewModelScope()
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
@@ -93,7 +95,7 @@ class SearchViewModel(
     }
 
     fun deleteTransaction(id: Long) {
-        viewModelScope.launch {
+        viewModelScope.launchReporting("delete the transaction") {
             transactionRepository.deleteTransaction(id)
             accountRepository.notifyBalancesChanged()
         }
@@ -107,7 +109,7 @@ class SearchViewModel(
         isCleared: Boolean,
         tagIds: List<Long>
     ) {
-        viewModelScope.launch {
+        viewModelScope.launchReporting("save the transaction") {
             val updated = txn.copy(
                 categoryId = categoryId,
                 memo = memo?.ifBlank { null },
@@ -129,6 +131,6 @@ class SearchViewModel(
     }
 
     fun dispose() {
-        supervisorJob.cancel()
+        viewModelScope.cancel()
     }
 }

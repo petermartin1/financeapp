@@ -137,18 +137,7 @@ class CsvParser {
         }
     }
 
-    /**
-     * Resolves a year token to a four-digit year. A two-digit year is expanded with the common
-     * pivot (00–68 -> 2000–2068, 69–99 -> 1969–1999) so "12/31/24" is 2024, not the year 24.
-     */
-    private fun normalizeYear(token: String): Int {
-        val year = token.toInt()
-        return if (token.length <= 2) {
-            if (year < 69) 2000 + year else 1900 + year
-        } else {
-            year
-        }
-    }
+    private fun normalizeYear(token: String): Int = expandYear(token)
 
     /**
      * Separate Debit/Credit columns: exactly one is filled per row. The column decides the sign

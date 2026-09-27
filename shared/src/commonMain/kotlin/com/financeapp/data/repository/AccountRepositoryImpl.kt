@@ -40,7 +40,11 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
 class AccountRepositoryImpl(
     private val database: Database,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // Called after writes that rewrite transaction rows (delete/merge), so transaction-derived
+    // views refresh instead of showing stale names/categories (M18). Wired to
+    // TransactionRepository.notifyTransactionsChanged in Koin.
+    private val onTransactionsChanged: () -> Unit = {}
 ) : AccountRepository {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val accountsFlow = MutableStateFlow<List<Account>>(emptyList())
@@ -232,6 +236,7 @@ class AccountRepositoryImpl(
         }
         refreshAccounts()
         notifyBalancesChanged()
+        onTransactionsChanged()
     }
 
     override suspend fun getAccountBalance(id: Long): Long = withContext(ioDispatcher) {

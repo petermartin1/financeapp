@@ -810,4 +810,15 @@ class AccountRepositoryTest {
             assertTrue(txn.isCleared)
         }
     }
+
+    @Test
+    fun `deleteAccount notifies transaction observers`() = runTest {
+        var notified = 0
+        val repo = AccountRepositoryImpl(database, testDispatcher, onTransactionsChanged = { notified++ })
+        val id = repo.insertAccount(TestDataFactory.createTestAccount())
+
+        repo.deleteAccount(id)
+
+        assertEquals(1, notified)
+    }
 }

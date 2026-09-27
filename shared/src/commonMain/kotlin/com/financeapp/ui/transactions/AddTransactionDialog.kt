@@ -650,7 +650,12 @@ fun EditTransactionDialog(
         AlertDialog(
             onDismissRequest = { showDeleteConfirmation = false },
             title = { Text("Delete Transaction") },
-            text = { Text("Are you sure you want to delete this transaction? This action cannot be undone.") },
+            text = {
+                Text(listOfNotNull(
+                    "Are you sure you want to delete this transaction? This action cannot be undone.",
+                    reconciledDeleteWarning(listOf(txn))
+                ).joinToString("\n\n"))
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

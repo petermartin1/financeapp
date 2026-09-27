@@ -24,7 +24,11 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
 class PayeeRepositoryImpl(
     private val database: Database,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // Called after writes that rewrite transaction rows (delete/merge), so transaction-derived
+    // views refresh instead of showing stale names/categories (M18). Wired to
+    // TransactionRepository.notifyTransactionsChanged in Koin.
+    private val onTransactionsChanged: () -> Unit = {}
 ) : PayeeRepository {
 
     // Trigger for reactive payee updates
@@ -159,6 +163,7 @@ class PayeeRepositoryImpl(
             Payees.deleteWhere { Payees.id eq id.toInt() }
         }
         notifyPayeesChanged()
+        onTransactionsChanged()
     }
 
     override suspend fun mergePayees(sourceId: Long, targetId: Long): Unit = withContext(ioDispatcher) {
@@ -199,6 +204,7 @@ class PayeeRepositoryImpl(
             Payees.deleteWhere { Payees.id eq sourceId.toInt() }
         }
         notifyPayeesChanged()
+        onTransactionsChanged()
     }
 
     private fun ResultRow.toDomain(): Payee {

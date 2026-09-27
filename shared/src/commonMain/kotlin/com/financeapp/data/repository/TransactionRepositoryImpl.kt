@@ -273,12 +273,22 @@ class TransactionRepositoryImpl(
                 it[checkNumber] = transaction.checkNumber
                 it[importedName] = transaction.importedName
                 it[isCleared] = transaction.isCleared
-                it[isReconciled] = transaction.isReconciled
+                // Reconciled implies cleared (N8): un-clearing a reconciled transaction is an
+                // explicit un-reconcile, never a reconciled-but-uncleared row (M13).
+                it[isReconciled] = transaction.isReconciled && transaction.isCleared
                 it[transferId] = transaction.transferId?.toInt()
                 it[importId] = transaction.importId
                 it[transactionType] = transaction.transactionType
                 it[sic] = transaction.sic
                 it[updatedAt] = now
+            }
+
+            // A transfer is one movement of money: keep the counterpart leg on the same date (M21).
+            transaction.transferId?.let { counterpartId ->
+                Transactions.update({ Transactions.id eq counterpartId.toInt() }) {
+                    it[date] = dateMillis
+                    it[updatedAt] = now
+                }
             }
         }
         notifyTransactionsChanged()

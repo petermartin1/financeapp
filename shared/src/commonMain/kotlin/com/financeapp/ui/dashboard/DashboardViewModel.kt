@@ -23,8 +23,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
@@ -42,12 +48,16 @@ data class DashboardUiState(
     val spendingByCategory: Map<String, Long> = emptyMap()
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     private val preferencesRepository: PreferencesRepository,
     private val budgetRepository: BudgetRepository,
-    private val investmentRepository: InvestmentRepository? = null
+    private val investmentRepository: InvestmentRepository? = null,
+    private val today: () -> LocalDate = {
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    }
 ) {
     private val scope = supervisedViewModelScope()
     private val json = Json { ignoreUnknownKeys = true }
@@ -80,11 +90,19 @@ class DashboardViewModel(
         // Start reactive observation of data (cancel any previous)
         observeJob?.cancel()
         observeJob = scope.launch {
-            val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            // The budget widget shows the *current* month; re-check it periodically so an app left
+            // open across midnight at month end doesn't keep showing last month (M18).
+            val currentMonth = flow {
+                while (true) {
+                    val date = today()
+                    emit(date.year to date.monthNumber)
+                    delay(MONTH_CHECK_INTERVAL_MS)
+                }
+            }.distinctUntilChanged()
             combine(
                 accountRepository.getAccountsWithBalances(),
                 transactionRepository.getAllTransactionsWithDetails(),
-                budgetRepository.getBudgetsWithSpendingByMonth(now.year, now.monthNumber),
+                currentMonth.flatMapLatest { (year, month) -> budgetRepository.getBudgetsWithSpendingByMonth(year, month) },
                 investmentRepository?.getPortfolio() ?: flowOf(emptyList())
             ) { accounts, allTransactions, budgetsWithSpending, holdings ->
                 // Net worth includes investment holdings, not just transaction balances (H8).
@@ -135,6 +153,10 @@ class DashboardViewModel(
     fun cleanup() {
         observeJob?.cancel()
         scope.cancel()
+    }
+
+    private companion object {
+        const val MONTH_CHECK_INTERVAL_MS = 60_000L
     }
 
     fun resetToDefaults() {

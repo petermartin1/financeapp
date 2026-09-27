@@ -1,5 +1,7 @@
 package com.financeapp.ui.animations
 
+import java.util.Locale
+
 import androidx.compose.animation.core.*
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -145,7 +147,7 @@ fun AnimatedPercentage(
         label = "percentage_animation"
     )
 
-    val formattedPercentage = "%.${decimals}f%%".format(animatedPercentage)
+    val formattedPercentage = String.format(Locale.ROOT, "%.${decimals}f%%", animatedPercentage)
 
     Text(
         text = formattedPercentage,

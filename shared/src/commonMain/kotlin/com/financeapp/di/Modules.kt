@@ -85,10 +85,16 @@ val sharedModule = module {
     }
 
     single<AppLockRepository> { AppLockRepositoryImpl(get()) }
-    single<AccountRepository> { AccountRepositoryImpl(get()) }
+    single<AccountRepository> {
+        AccountRepositoryImpl(get(), onTransactionsChanged = { get<TransactionRepository>().notifyTransactionsChanged() })
+    }
     single<TransactionRepository> { TransactionRepositoryImpl(get()) }
-    single<CategoryRepository> { CategoryRepositoryImpl(get()) }
-    single<PayeeRepository> { PayeeRepositoryImpl(get()) }
+    single<CategoryRepository> {
+        CategoryRepositoryImpl(get(), onTransactionsChanged = { get<TransactionRepository>().notifyTransactionsChanged() })
+    }
+    single<PayeeRepository> {
+        PayeeRepositoryImpl(get(), onTransactionsChanged = { get<TransactionRepository>().notifyTransactionsChanged() })
+    }
     single<InvestmentRepository> { InvestmentRepositoryImpl(get()) }
     single<TagRepository> { TagRepositoryImpl(get()) }
     single<PreferencesRepository> { PreferencesRepositoryImpl(get()) }

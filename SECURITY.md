@@ -32,7 +32,10 @@ Implementation: `com.financeapp.security.vault.KeyVault` and the `security.vault
 
 ### Known limitations (inherent to a local desktop app)
 - **Malware running as you while the app is unlocked** can read the DEK/plaintext from process
-  memory. Auto-lock shrinks this window but cannot eliminate it (the JVM cannot truly `mlock`).
+  memory (the JVM cannot truly `mlock`). Note that locking (manual or idle auto-lock) currently
+  only gates the UI and forgets the vault's copy of the DEK: the open database connection, cached
+  screen data, and background services (price refresh, snapshots) stay live until the app exits.
+  Quit the app — don't just lock it — when you step away from an untrusted machine.
 - **A weak master password** caps the real strength — Argon2id raises per-guess cost but cannot
   rescue low entropy. A strength policy enforces a minimum (12 chars or a 4-word passphrase).
 - **No hardware-bound keys** (Secure Enclave/TPM) on desktop JVM.

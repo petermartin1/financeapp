@@ -299,7 +299,7 @@ fun PerformanceSummaryCard(summary: PerformanceSummary) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${if (summary.totalGainLossPercent >= 0) "+" else ""}${"%.2f".format(summary.totalGainLossPercent)}%",
+                        text = "${if (summary.totalGainLossPercent >= 0) "+" else ""}${String.format(Locale.ROOT, "%.2f", summary.totalGainLossPercent)}%",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (summary.totalGainLoss >= 0) MaterialTheme.colorScheme.income else MaterialTheme.colorScheme.expense
                     )
@@ -317,7 +317,7 @@ fun PerformanceSummaryCard(summary: PerformanceSummary) {
                 SummaryMetric("Day Change", formatCurrency(summary.dayChange), Modifier.weight(1f), summary.dayChange >= 0)
                 SummaryMetric(
                     "Day %",
-                    "${if (summary.dayChangePercent >= 0) "+" else ""}${"%.2f".format(summary.dayChangePercent)}%",
+                    "${if (summary.dayChangePercent >= 0) "+" else ""}${String.format(Locale.ROOT, "%.2f", summary.dayChangePercent)}%",
                     Modifier.weight(1f),
                     summary.dayChange >= 0
                 )
@@ -375,11 +375,11 @@ fun PerformanceMetricsDisplay(metrics: PerformanceMetrics) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        MetricRow("Total Return", formatCurrency(metrics.totalReturn), "${if (metrics.totalReturnPercent >= 0) "+" else ""}${"%.2f".format(metrics.totalReturnPercent)}%")
+        MetricRow("Total Return", formatCurrency(metrics.totalReturn), "${if (metrics.totalReturnPercent >= 0) "+" else ""}${String.format(Locale.ROOT, "%.2f", metrics.totalReturnPercent)}%")
         MetricRow("Time-Weighted Return", "", "${String.format(Locale.ROOT, "%.2f", metrics.timeWeightedReturn)}%")
         MetricRow("High Water Mark", formatCurrency(metrics.highWaterMark), "")
         MetricRow("Low Water Mark", formatCurrency(metrics.lowWaterMark), "")
-        MetricRow("Volatility", "", "${"%.2f".format(metrics.volatility)}%")
+        MetricRow("Volatility", "", "${String.format(Locale.ROOT, "%.2f", metrics.volatility)}%")
     }
 }
 
@@ -554,7 +554,7 @@ fun PerformerItem(
                 color = if (holding.gainLoss >= 0) MaterialTheme.colorScheme.income else MaterialTheme.colorScheme.expense
             )
             Text(
-                text = "${if (holding.gainLossPercent >= 0) "+" else ""}${"%.2f".format(holding.gainLossPercent)}%",
+                text = "${if (holding.gainLossPercent >= 0) "+" else ""}${String.format(Locale.ROOT, "%.2f", holding.gainLossPercent)}%",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (holding.gainLoss >= 0) MaterialTheme.colorScheme.income else MaterialTheme.colorScheme.expense
             )
@@ -604,7 +604,7 @@ fun HoldingPerformanceItem(holding: HoldingPerformance) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "${"%.1f".format(holding.allocation)}% of portfolio",
+                text = "${String.format(Locale.ROOT, "%.1f", holding.allocation)}% of portfolio",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -622,7 +622,7 @@ fun HoldingPerformanceItem(holding: HoldingPerformance) {
                 color = if (holding.gainLoss >= 0) MaterialTheme.colorScheme.income else MaterialTheme.colorScheme.expense
             )
             Text(
-                text = "${if (holding.gainLossPercent >= 0) "+" else ""}${"%.2f".format(holding.gainLossPercent)}%",
+                text = "${if (holding.gainLossPercent >= 0) "+" else ""}${String.format(Locale.ROOT, "%.2f", holding.gainLossPercent)}%",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (holding.gainLoss >= 0) MaterialTheme.colorScheme.income else MaterialTheme.colorScheme.expense
             )
@@ -639,7 +639,7 @@ private fun formatCurrency(cents: Long): String {
 }
 
 private fun formatShares(shares: Double): String {
-    return "%,.4f".format(shares)
+    return String.format(Locale.ROOT, "%,.4f", shares)
 }
 
 private fun formatRefreshTime(timestamp: Long): String {

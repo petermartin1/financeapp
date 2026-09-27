@@ -58,6 +58,13 @@ fun TransactionsScreen(
 
     LaunchedEffect(accountId) {
         viewModel.loadTransactions(accountId)
+        selectedTransactionIds = emptySet()
+    }
+    // Keep the selection to visible rows: a filter change must not leave hidden rows selected for
+    // bulk delete while the other bulk actions only touch visible ones (M16).
+    LaunchedEffect(uiState.filteredTransactions) {
+        val pruned = visibleSelection(selectedTransactionIds, uiState.filteredTransactions.map { it.transaction.id })
+        if (pruned != selectedTransactionIds) selectedTransactionIds = pruned
     }
 
     // Keyboard shortcut handler
@@ -408,7 +415,11 @@ fun TransactionsScreen(
             onDismissRequest = { showBulkDeleteConfirm = false },
             title = { Text("Delete Transactions") },
             text = {
-                Text("Are you sure you want to delete ${selectedTransactionIds.size} transaction(s)? This action cannot be undone.")
+                val selected = uiState.transactions.map { it.transaction }.filter { it.id in selectedTransactionIds }
+                Text(listOfNotNull(
+                    "Are you sure you want to delete ${selectedTransactionIds.size} transaction(s)? This action cannot be undone.",
+                    reconciledDeleteWarning(selected)
+                ).joinToString("\n\n"))
             },
             confirmButton = {
                 Button(
@@ -589,6 +600,11 @@ private fun TransactionCard(
 ) {
     var showContextMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showUnreconcileConfirm by remember { mutableStateOf(false) }
+    // Un-clearing a reconciled transaction un-reconciles it (M13), so confirm first.
+    val requestToggleCleared = {
+        if (transaction.transaction.isReconciled) showUnreconcileConfirm = true else onToggleCleared()
+    }
 
     Card(
         modifier = Modifier
@@ -634,10 +650,16 @@ private fun TransactionCard(
 
             // Cleared checkbox
             IconButton(
-                onClick = onToggleCleared,
+                onClick = requestToggleCleared,
                 modifier = Modifier.size(32.dp)
             ) {
-                if (transaction.transaction.isCleared) {
+                if (transaction.transaction.isReconciled) {
+                    Icon(
+                        Icons.Default.Lock,
+                        contentDescription = "Reconciled",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                } else if (transaction.transaction.isCleared) {
                     Icon(
                         Icons.Default.Check,
                         contentDescription = "Cleared",
@@ -781,7 +803,7 @@ private fun TransactionCard(
                 text = { Text(if (transaction.transaction.isCleared) "Mark as Uncleared" else "Mark as Cleared") },
                 onClick = {
                     showContextMenu = false
-                    onToggleCleared()
+                    requestToggleCleared()
                 },
                 leadingIcon = { Icon(Icons.Default.Check, contentDescription = null) }
             )
@@ -800,12 +822,38 @@ private fun TransactionCard(
             )
         }
 
+        if (showUnreconcileConfirm) {
+            AlertDialog(
+                onDismissRequest = { showUnreconcileConfirm = false },
+                title = { Text("Un-reconcile Transaction?") },
+                text = { Text("This transaction is reconciled. Marking it uncleared also un-reconciles it and changes your reconciled balance.") },
+                confirmButton = {
+                    Button(onClick = {
+                        showUnreconcileConfirm = false
+                        onToggleCleared()
+                    }) {
+                        Text("Un-reconcile")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showUnreconcileConfirm = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
         // Delete Confirmation Dialog
         if (showDeleteConfirm) {
             AlertDialog(
                 onDismissRequest = { showDeleteConfirm = false },
                 title = { Text("Delete Transaction") },
-                text = { Text("Are you sure you want to delete this transaction? This action cannot be undone.") },
+                text = {
+                    Text(listOfNotNull(
+                        "Are you sure you want to delete this transaction? This action cannot be undone.",
+                        reconciledDeleteWarning(listOf(transaction.transaction))
+                    ).joinToString("\n\n"))
+                },
                 confirmButton = {
                     Button(
                         onClick = {

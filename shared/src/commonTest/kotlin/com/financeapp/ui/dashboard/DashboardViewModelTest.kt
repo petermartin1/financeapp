@@ -1,5 +1,13 @@
 package com.financeapp.ui.dashboard
 
+import kotlinx.datetime.LocalDate
+
+import com.financeapp.domain.model.CategoryType
+
+import com.financeapp.domain.model.Budget
+
+import com.financeapp.data.repository.CategoryRepositoryImpl
+
 import app.cash.turbine.test
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.BudgetRepositoryImpl
@@ -74,5 +82,35 @@ class DashboardViewModelTest {
             assertEquals(350_000L, state.totalBalance)
             cancelAndIgnoreRemainingEvents()
         }
+        // The VM re-checks the month on a timer; stop it before runTest drains virtual time.
+        vm.cleanup()
+    }
+
+    @Test
+    fun `budget widget follows the calendar month while the app stays open`() = runTest(testDispatcher, timeout = 10.seconds) {
+        val accounts = AccountRepositoryImpl(database, testDispatcher)
+        val transactions = TransactionRepositoryImpl(database, testDispatcher)
+        val budgets = BudgetRepositoryImpl(database, testDispatcher)
+        val categoryId = CategoryRepositoryImpl(database, testDispatcher)
+            .insertCategory(TestDataFactory.createTestCategory(name = "Food", type = CategoryType.EXPENSE))
+        budgets.insertOrUpdateBudget(Budget(0, categoryId, 50_000, 2026, 9))
+        budgets.insertOrUpdateBudget(Budget(0, categoryId, 70_000, 2026, 10))
+
+        var today = LocalDate(2026, 9, 30)
+        val vm = DashboardViewModel(
+            accounts, transactions, PreferencesRepositoryImpl(InMemoryPrefs()), budgets,
+            today = { today }
+        )
+        viewModel = vm
+        testScheduler.runCurrent()
+        assertEquals(50_000L, vm.uiState.value.monthlyBudgetTotal)
+
+        today = LocalDate(2026, 10, 1) // midnight passes with the app open
+        testScheduler.advanceTimeBy(61_000)
+        testScheduler.runCurrent()
+
+        assertEquals(70_000L, vm.uiState.value.monthlyBudgetTotal)
+        vm.cleanup()
     }
 }
+

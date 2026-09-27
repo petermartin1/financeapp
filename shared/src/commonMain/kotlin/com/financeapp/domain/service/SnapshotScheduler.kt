@@ -23,8 +23,23 @@ import kotlinx.datetime.toLocalDateTime
  */
 class SnapshotScheduler(
     private val performanceRepository: PerformanceRepository,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+    private val now: () -> kotlin.time.Instant = { Clock.System.now() }
 ) {
+    /**
+     * Takes a snapshot now if none exists for today yet. The 4 PM job only fires while the app is
+     * open, so without this a desktop app used in the mornings would never accumulate history (M19).
+     */
+    suspend fun ensureTodaySnapshot() {
+        val tz = TimeZone.currentSystemDefault()
+        val today = now().toLocalDateTime(tz).date
+        val latestDay = performanceRepository.getLatestPortfolioSnapshot()
+            ?.let { kotlin.time.Instant.fromEpochMilliseconds(it.date).toLocalDateTime(tz).date }
+        if (latestDay == null || latestDay < today) {
+            createSnapshot(SnapshotType.DAILY)
+        }
+    }
+
     private var dailySnapshotJob: Job? = null
     private var weeklySnapshotJob: Job? = null
     private var monthlySnapshotJob: Job? = null
@@ -44,6 +59,7 @@ class SnapshotScheduler(
         stopDailySnapshots()
 
         dailySnapshotJob = scope.launch {
+            ensureTodaySnapshot()
             while (isActive) {
                 val delayUntilNextSnapshot = calculateDelayUntilTime(hourOfDay)
                 delay(delayUntilNextSnapshot)

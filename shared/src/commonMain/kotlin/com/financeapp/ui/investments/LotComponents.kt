@@ -100,8 +100,7 @@ fun ManageLotsDialog(
         val initialDate = editingLot?.acquiredDate?.toLocalDate()
             ?: Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
         val initialPurpose = editingLot?.purpose ?: ""
-        val initialShares = editingLot?.shares?.let { "%.4f".format(it) } ?: ""
-        val initialCost = editingLot?.costBasis?.let { "%.2f".format(it / 100.0) } ?: ""
+        val (initialShares, initialCost) = editingLot?.let { lotEditorPrefill(it) } ?: ("" to "")
         val initialNotes = editingLot?.notes ?: ""
         LotEditorDialog(
             title = if (editingLot == null) "Add Lot" else "Edit Lot",
@@ -313,7 +312,7 @@ fun LotEditorDialog(
 private fun buildGainLossLabel(gainLoss: Long, percent: Double?): String {
     val sign = if (gainLoss >= 0) "+" else "-"
     val absValue = formatHoldingCurrency(kotlin.math.abs(gainLoss))
-    val pct = percent?.let { " ${if (it >= 0) "+" else "-"}${"%.2f".format(kotlin.math.abs(it))}%" } ?: ""
+    val pct = percent?.let { " ${if (it >= 0) "+" else "-"}${String.format(Locale.ROOT, "%.2f", kotlin.math.abs(it))}%" } ?: ""
     return "$sign$absValue$pct"
 }
 
@@ -340,3 +339,7 @@ internal fun Long.toLocalDate(): LocalDate =
 
 internal fun LocalDate.toEpochMillis(): Long =
     this.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+
+/** Text pre-filled into the lot editor for [lot]: (shares, cost basis in dollars). */
+internal fun lotEditorPrefill(lot: HoldingLot): Pair<String, String> =
+    String.format(Locale.ROOT, "%.4f", lot.shares) to String.format(Locale.ROOT, "%.2f", lot.costBasis / 100.0)

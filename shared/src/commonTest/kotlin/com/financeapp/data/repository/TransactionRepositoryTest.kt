@@ -662,6 +662,35 @@ class TransactionRepositoryTest {
     // ========================================
 
     @Test
+    fun `changing a transfer leg's date moves the other leg too`() = runTest {
+        val otherAccount = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Savings"))
+        val (outId, inId) = repository.createTransfer(
+            testAccountId, otherAccount, 10_000, kotlinx.datetime.LocalDate(2026, 9, 1), null, "Checking", "Savings"
+        )
+        val out = requireNotNull(repository.getTransactionById(outId))
+
+        repository.updateTransaction(out.copy(date = kotlinx.datetime.LocalDate(2026, 9, 3)))
+
+        assertEquals(kotlinx.datetime.LocalDate(2026, 9, 3), repository.getTransactionById(inId)?.date,
+            "a transfer is one movement of money; its legs must stay on the same date")
+    }
+
+    @Test
+    fun `un-clearing a reconciled transaction also un-reconciles it`() = runTest {
+        val id = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(id = 0, accountId = testAccountId, isCleared = true, isReconciled = true)
+        )
+        val reconciled = requireNotNull(repository.getTransactionById(id))
+
+        // e.g. toggling the cleared checkmark on a reconciled row
+        repository.updateTransaction(reconciled.copy(isCleared = false))
+
+        val saved = requireNotNull(repository.getTransactionById(id))
+        assertFalse(saved.isCleared)
+        assertFalse(saved.isReconciled, "reconciled must imply cleared (N8)")
+    }
+
+    @Test
     fun `markTransactionReconciled also marks the transaction cleared`() = runTest {
         val id = repository.insertTransaction(
             TestDataFactory.createTestTransaction(

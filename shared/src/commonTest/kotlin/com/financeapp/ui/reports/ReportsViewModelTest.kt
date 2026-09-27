@@ -1,5 +1,7 @@
 package com.financeapp.ui.reports
 
+import kotlinx.coroutines.flow.first
+
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.PayeeRepositoryImpl
@@ -355,6 +357,56 @@ class ReportsViewModelTest {
             assertEquals(0L, s.incomeExpenseReport.totalExpenses)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    /** Makes date-range queries that don't start in 1970 (i.e. not ALL_TIME) slow. */
+    private class SlowRecentRangeRepository(private val real: TransactionRepositoryImpl) :
+        com.financeapp.domain.repository.TransactionRepository by real {
+        override fun getTransactionsWithDetailsByDateRange(
+            startDate: LocalDate,
+            endDate: LocalDate
+        ): kotlinx.coroutines.flow.Flow<List<com.financeapp.domain.model.TransactionWithDetails>> =
+            kotlinx.coroutines.flow.flow {
+                if (startDate.year > 1970) kotlinx.coroutines.delay(5_000)
+                emit(real.getTransactionsWithDetailsByDateRange(startDate, endDate).first())
+            }
+    }
+
+    @Test
+    fun `a slow earlier report load cannot overwrite the report for a newer period`() = runTest(testDispatcher, timeout = 10.seconds) {
+        accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
+        val groceries = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Groceries", type = CategoryType.EXPENSE))
+        // Only visible in ALL_TIME.
+        transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, amount = -5000, categoryId = groceries, date = LocalDate(2015, 1, 1))
+        )
+
+        // init starts the (slow) default ONE_MONTH load; switch period before it finishes.
+        viewModel = ReportsViewModel(SlowRecentRangeRepository(transactionRepository), accountRepository, categoryRepository, tagRepository)
+        viewModel.setPeriod(ReportPeriod.ALL_TIME)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(ReportPeriod.ALL_TIME, state.selectedPeriod)
+        assertEquals(5000L, state.spendingReport.totalSpent, "the stale ONE_MONTH load must not win")
+    }
+
+    @Test
+    fun `the report refreshes when transactions change elsewhere`() = runTest(testDispatcher, timeout = 10.seconds) {
+        accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
+        val groceries = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Groceries", type = CategoryType.EXPENSE))
+        viewModel = ReportsViewModel(transactionRepository, accountRepository, categoryRepository, tagRepository)
+        viewModel.setPeriod(ReportPeriod.ALL_TIME)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0L, viewModel.uiState.value.spendingReport.totalSpent)
+
+        // e.g. a transaction added on the Transactions screen while Reports stays in memory
+        transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, amount = -4_200, categoryId = groceries)
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(4_200L, viewModel.uiState.value.spendingReport.totalSpent)
     }
 }
 

@@ -304,7 +304,7 @@ private fun PerformanceSummaryCard(performance: HoldingPerformance) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${if (performance.gainLossPercent >= 0) "+" else ""}${"%.2f".format(performance.gainLossPercent)}%",
+                        text = "${if (performance.gainLossPercent >= 0) "+" else ""}${String.format(Locale.ROOT, "%.2f", performance.gainLossPercent)}%",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (performance.gainLoss >= 0)
                             MaterialTheme.colorScheme.primary
@@ -349,7 +349,7 @@ private fun PerformanceSummaryCard(performance: HoldingPerformance) {
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "(${if (performance.dayChangePercent >= 0) "+" else ""}${"%.2f".format(performance.dayChangePercent)}%)",
+                        text = "(${if (performance.dayChangePercent >= 0) "+" else ""}${String.format(Locale.ROOT, "%.2f", performance.dayChangePercent)}%)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (performance.dayChange >= 0)
                             MaterialTheme.colorScheme.primary
@@ -591,7 +591,7 @@ private fun formatCurrency(cents: Long): String {
 }
 
 private fun formatShares(shares: Double): String {
-    return "%,.4f".format(shares)
+    return String.format(Locale.ROOT, "%,.4f", shares)
 }
 
 private fun formatDate(timestamp: Long): String {

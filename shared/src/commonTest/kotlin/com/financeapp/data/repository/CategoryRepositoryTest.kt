@@ -539,4 +539,15 @@ class CategoryRepositoryTest {
             cancelAndConsumeRemainingEvents()
         }
     }
+
+    @Test
+    fun `deleteCategory notifies transaction observers since it rewrites transactions`() = runTest {
+        var notified = 0
+        val repo = CategoryRepositoryImpl(database, testDispatcher, onTransactionsChanged = { notified++ })
+        val id = repo.insertCategory(TestDataFactory.createTestCategory(name = "Old", type = CategoryType.EXPENSE))
+
+        repo.deleteCategory(id)
+
+        assertEquals(1, notified)
+    }
 }

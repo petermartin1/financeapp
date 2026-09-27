@@ -87,4 +87,20 @@ class QifParserTest {
         assertEquals(1, parsed.transactions.size)
         assertEquals(0, parsed.skippedRows)
     }
+
+    @Test
+    fun `an apostrophe year is always in the 2000s`() {
+        // Quicken writes 20xx years as MM/DD'YY.
+        val txns = parser.parse("!Type:Bank\nD1/5'55\nT-1.00\nPA\n^\n").getOrThrow()
+        assertEquals(2055, txns.single().date.year)
+    }
+
+    @Test
+    fun `two-digit slash years use the same cutoff as CSV import`() {
+        val qif = parser.parse("!Type:Bank\nD1/5/60\nT-1.00\nPA\n^\nD1/5/70\nT-1.00\nPB\n^\n").getOrThrow()
+        val csv = CsvParser().parse("Date,Amount,Description\n01/05/60,-1.00,A\n01/05/70,-1.00,B\n", CsvPresets.GENERIC).getOrThrow()
+
+        assertEquals(csv.map { it.date.year }, qif.map { it.date.year })
+    }
 }
+

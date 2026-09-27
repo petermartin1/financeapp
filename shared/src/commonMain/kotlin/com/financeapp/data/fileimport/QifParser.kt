@@ -97,6 +97,8 @@ class QifParser {
         return try {
             // QIF dates can be in various formats:
             // MM/DD/YY, MM/DD/YYYY, MM/DD'YY, MM-DD-YY, etc.
+            // Quicken marks 20xx years with an apostrophe (MM/DD'YY); slash years use the shared pivot.
+            val apostropheYear = cleaned.contains("'")
             val normalized = cleaned
                 .replace("'", "/")
                 .replace("-", "/")
@@ -107,12 +109,8 @@ class QifParser {
             // Quicken pads single-digit fields with spaces ("1/ 5'24"), so trim each part.
             val month = parts[0].trim().toInt()
             val day = parts[1].trim().toInt()
-            var year = parts[2].trim().toInt()
-
-            // Handle 2-digit years
-            if (year < 100) {
-                year += if (year > 50) 1900 else 2000
-            }
+            val yearToken = parts[2].trim()
+            val year = if (apostropheYear && yearToken.length <= 2) 2000 + yearToken.toInt() else expandYear(yearToken)
 
             LocalDate(year, month, day)
         } catch (e: Exception) {
