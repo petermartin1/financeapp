@@ -343,4 +343,50 @@ class ImportRepositoryTest {
         assertEquals(1, summary.imported)
         assertEquals(1, summary.errors)
     }
+
+    private val splitQif = "!Type:Bank\n" +
+        "D03/01/2024\nT-100.00\nPCostco\n" +
+        "SGroceries\nEfood\n$-60.00\n" +
+        "SHousehold\n$-40.00\n^\n"
+
+    private suspend fun insertSplitCategories(): Pair<Long, Long> {
+        val categories = com.financeapp.data.repository.CategoryRepositoryImpl(database, dispatcher)
+        val groceries = categories.insertCategory(TestDataFactory.createTestCategory(name = "Groceries"))
+        val household = categories.insertCategory(TestDataFactory.createTestCategory(name = "Household"))
+        return groceries to household
+    }
+
+    @Test
+    fun `direct QIF import stores split lines with resolved categories`() = runTest {
+        val accountId = insertAccount()
+        val (groceries, household) = insertSplitCategories()
+
+        importRepository.importQifFile(splitQif, accountId).getOrThrow()
+
+        val txn = transactionRepository.getTransactionsByAccount(accountId).first().single()
+        val splits = transactionRepository.getSplitsByTransactionIds(listOf(txn.id))[txn.id].orEmpty()
+        assertEquals(
+            listOf(Triple(groceries, -6000L, "food"), Triple(household, -4000L, null)),
+            splits.map { Triple(it.categoryId, it.amount, it.memo) }
+        )
+    }
+
+    @Test
+    fun `previewed QIF import with payee mappings stores split lines`() = runTest {
+        val accountId = insertAccount()
+        val (groceries, household) = insertSplitCategories()
+        val parsed = importRepository.previewQifFile(splitQif).getOrThrow().transactions
+        val mappings = mapOf(
+            "Costco" to PayeeMapping(
+                importedName = "Costco", resolvedPayeeId = null, createNew = true, newPayeeName = "Costco",
+                categoryId = null, tagIds = emptyList(), applyCategory = false, rememberMapping = false
+            )
+        )
+
+        importRepository.importWithMappings(parsed, accountId, mappings).getOrThrow()
+
+        val txn = transactionRepository.getTransactionsByAccount(accountId).first().single()
+        val splits = transactionRepository.getSplitsByTransactionIds(listOf(txn.id))[txn.id].orEmpty()
+        assertEquals(listOf(groceries to -6000L, household to -4000L), splits.map { it.categoryId to it.amount })
+    }
 }

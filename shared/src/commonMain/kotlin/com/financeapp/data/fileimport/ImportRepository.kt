@@ -1,10 +1,14 @@
 package com.financeapp.data.fileimport
 
+import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.PayeeAliases
+import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.matching.PayeeMatcher
+import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.MatchType
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeAlias
@@ -28,6 +32,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
 class ImportRepository(
@@ -239,8 +244,9 @@ class ImportRepository(
                     }
                 }
 
-                // Transactions and their tags together, so a tagged import never leaves a
-                // transaction inserted but its tags missing.
+                // Transactions, their split lines and tags together, so a tagged or split import
+                // never leaves a transaction inserted but its tags/splits missing.
+                val categoriesForSplits = if (newTransactions.any { it.splits.isNotEmpty() }) loadCategoriesForSplits() else emptyList()
                 for (importedTxn in newTransactions) {
                     val mapping = payeeMappings[importedTxn.name]
                     val dateMillis = importedTxn.date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
@@ -262,6 +268,8 @@ class ImportRepository(
                         it[Transactions.createdAt] = nowMillis
                         it[Transactions.updatedAt] = nowMillis
                     }[Transactions.id].value.toLong()
+
+                    insertImportedSplits(txnId, importedTxn, categoriesForSplits)
 
                     for (tagId in mapping?.tagIds?.distinct().orEmpty()) {
                         TransactionTags.insert {
@@ -359,7 +367,18 @@ class ImportRepository(
             }
 
             // Step 7: Batch insert all transactions in a single transaction
-            transactionRepository.batchInsertTransactions(transactionsToInsert)
+            val insertedIds = transactionRepository.batchInsertTransactions(transactionsToInsert)
+
+            // Step 7b: Split lines from the file (QIF), stored against the new transactions (M20)
+            if (newTransactions.any { it.splits.isNotEmpty() }) {
+                transaction(database) {
+                    val categories = loadCategoriesForSplits()
+                    newTransactions.zip(insertedIds).forEach { (importedTxn, txnId) ->
+                        insertImportedSplits(txnId, importedTxn, categories)
+                    }
+                }
+                transactionRepository.notifyTransactionsChanged()
+            }
 
             // Step 8: Notify that balances have changed so UI can update
             accountRepository.notifyBalancesChanged()
@@ -383,3 +402,26 @@ data class ImportSummary(
     val duplicates: Int,
     val errors: Int
 )
+
+/** The user's categories, for resolving imported split categories. Call inside a DB transaction. */
+private fun loadCategoriesForSplits(): List<Category> =
+    Categories.selectAll().map { row ->
+        Category(
+            id = row[Categories.id].value.toLong(),
+            name = row[Categories.name],
+            parentId = row[Categories.parentId]?.value?.toLong(),
+            type = CategoryType.entries.firstOrNull { it.name == row[Categories.type] } ?: CategoryType.EXPENSE
+        )
+    }
+
+/** Stores [importedTxn]'s split lines (if any) against [txnId]. Call inside a DB transaction. */
+private fun insertImportedSplits(txnId: Long, importedTxn: ImportedTransaction, categories: List<Category>) {
+    for (split in resolveImportedSplits(importedTxn.amount, importedTxn.splits, categories)) {
+        SplitItems.insert {
+            it[SplitItems.transactionId] = txnId.toInt()
+            it[SplitItems.categoryId] = split.categoryId?.toInt()
+            it[SplitItems.amount] = split.amount
+            it[SplitItems.memo] = split.memo
+        }
+    }
+}

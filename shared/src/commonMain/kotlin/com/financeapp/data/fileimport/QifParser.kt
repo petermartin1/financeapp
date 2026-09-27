@@ -79,6 +79,27 @@ class QifParser {
                     line.startsWith("L") -> {
                         currentTransaction.category = line.substring(1).trim()
                     }
+                    // Split lines: S (category), E (memo), $ (amount). A split ends at its $ line;
+                    // S and E are optional, so an E with no S still opens a new split.
+                    line.startsWith("S") -> {
+                        currentTransaction.pendingSplit = PendingSplit(category = line.substring(1).trim().ifEmpty { null })
+                    }
+                    line.startsWith("E") -> {
+                        val pending = currentTransaction.pendingSplit
+                        val memo = line.substring(1).trim().ifEmpty { null }
+                        if (pending == null || pending.memo != null) {
+                            currentTransaction.pendingSplit = PendingSplit(memo = memo)
+                        } else {
+                            pending.memo = memo
+                        }
+                    }
+                    line.startsWith("$") -> {
+                        val pending = currentTransaction.pendingSplit ?: PendingSplit()
+                        parseQifAmount(line.substring(1))?.let { amount ->
+                            currentTransaction.splits.add(ImportedSplit(pending.category, pending.memo, amount))
+                        }
+                        currentTransaction.pendingSplit = null
+                    }
                 }
             }
 
@@ -122,6 +143,8 @@ class QifParser {
         return AmountParser.parseToCents(amountStr)
     }
 
+    private class PendingSplit(var category: String? = null, var memo: String? = null)
+
     private data class QifTransaction(
         var date: LocalDate? = null,
         var amountT: Long? = null,  // T field - standard amount
@@ -131,6 +154,8 @@ class QifParser {
         var checkNumber: String? = null,
         var cleared: String? = null,
         var category: String? = null,
+        val splits: MutableList<ImportedSplit> = mutableListOf(),
+        var pendingSplit: PendingSplit? = null,
         // Saw a D/T/U line, i.e. this record is meant to be a transaction.
         var hasTransactionFields: Boolean = false
     ) {
@@ -148,7 +173,8 @@ class QifParser {
                 name = name,
                 memo = if (payee != null) memo else null,
                 checkNumber = checkNumber,
-                type = type
+                type = type,
+                splits = splits.toList()
             )
         }
     }

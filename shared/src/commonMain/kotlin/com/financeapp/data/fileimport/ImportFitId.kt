@@ -14,7 +14,8 @@ internal data class RawImported(
     val memo: String?,
     val checkNumber: String?,
     val type: TransactionType,
-    val sic: String? = null
+    val sic: String? = null,
+    val splits: List<ImportedSplit> = emptyList()
 )
 
 /**
@@ -37,7 +38,8 @@ internal fun List<RawImported>.withStableFitIds(prefix: String): List<ImportedTr
             memo = raw.memo,
             checkNumber = raw.checkNumber,
             type = raw.type,
-            sic = raw.sic
+            sic = raw.sic,
+            splits = raw.splits
         )
     }
 }

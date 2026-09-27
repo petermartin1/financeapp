@@ -102,5 +102,43 @@ class QifParserTest {
 
         assertEquals(csv.map { it.date.year }, qif.map { it.date.year })
     }
-}
 
+    @Test
+    fun `split lines are read as splits with category, memo and amount`() {
+        val content = "!Type:Bank\n" +
+            "D03/01/2024\nT-100.00\nPCostco\nLGroceries\n" +
+            "SGroceries\nEfood\n$-60.00\n" +
+            "SHousehold:Cleaning\n$-40.00\n^\n"
+
+        val txn = parser.parse(content).getOrThrow().single()
+
+        assertEquals(-10000L, txn.amount)
+        assertEquals(
+            listOf(
+                ImportedSplit(categoryPath = "Groceries", memo = "food", amount = -6000),
+                ImportedSplit(categoryPath = "Household:Cleaning", memo = null, amount = -4000)
+            ),
+            txn.splits
+        )
+    }
+
+    @Test
+    fun `a split with no category line keeps its amount`() {
+        val content = "!Type:Bank\n" +
+            "D03/01/2024\nT-10.00\nPStore\n" +
+            "SGroceries\n$-7.00\n" +
+            "EMisc\n$-3.00\n^\n"
+
+        val splits = parser.parse(content).getOrThrow().single().splits
+
+        assertEquals(listOf(-700L, -300L), splits.map { it.amount })
+        assertEquals(listOf("Groceries", null), splits.map { it.categoryPath })
+        assertEquals("Misc", splits[1].memo)
+    }
+
+    @Test
+    fun `transactions without split lines have no splits`() {
+        val content = "!Type:Bank\nD01/15/2024\nT-50.00\nPCoffee\n^\n"
+        assertEquals(emptyList(), parser.parse(content).getOrThrow().single().splits)
+    }
+}

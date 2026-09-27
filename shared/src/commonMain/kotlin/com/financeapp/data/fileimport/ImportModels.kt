@@ -10,7 +10,9 @@ data class ImportedTransaction(
     val memo: String?,
     val checkNumber: String?,
     val type: TransactionType,
-    val sic: String? = null  // Standard Industrial Classification code
+    val sic: String? = null,  // Standard Industrial Classification code
+    /** Split lines from the file (QIF S/E/$), amounts in cents; empty when the record isn't split. */
+    val splits: List<ImportedSplit> = emptyList()
 ) {
     /**
      * A check has no meaningful payee in its imported name (banks send "CHECK", "CHECK 1234",
@@ -36,6 +38,17 @@ data class ImportedTransaction(
     val effectiveCheckNumber: String?
         get() = checkNumber?.takeIf { it.isNotBlank() } ?: CheckHeuristics.checkNumberFromName(name)
 }
+
+/**
+ * One split line of an imported transaction. [categoryPath] is the file's category text as written
+ * (QIF "Parent:Child", possibly with a "/Class" suffix or a "[Transfer Account]"); it is resolved
+ * against the user's categories at import time.
+ */
+data class ImportedSplit(
+    val categoryPath: String?,
+    val memo: String?,
+    val amount: Long
+)
 
 /**
  * Recognises check transactions from their imported name/description across banks that don't
