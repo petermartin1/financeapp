@@ -1,5 +1,7 @@
 package com.financeapp.di
 
+import com.financeapp.data.backup.FullBackup
+import com.financeapp.data.backup.FullBackupService
 import com.financeapp.data.repository.DesktopPreferencesStore
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.db.DatabaseDriverFactory
@@ -31,5 +33,7 @@ actual fun platformModule(): Module = module {
         )
     }
     single<PreferencesStore> { DesktopPreferencesStore() }
+    // Resolves the Database, so only request it after unlock (the backup screen does).
+    single<FullBackup> { FullBackupService(get()) }
     single { BiometricAuth() }
 }

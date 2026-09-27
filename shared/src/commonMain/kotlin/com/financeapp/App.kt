@@ -65,8 +65,9 @@ import com.financeapp.ui.search.GlobalSearchDialog
 import com.financeapp.ui.error.AppErrorBus
 import org.koin.compose.koinInject
 
+/** [onRequestExit] quits the app the same way closing the window does (used to finish a restore). */
 @Composable
-fun App() {
+fun App(onRequestExit: () -> Unit = {}) {
     val vaultViewModel: VaultViewModel = koinInject()
     val gate by vaultViewModel.gate.collectAsState()
     val recoveryToShow by vaultViewModel.recoveryToShow.collectAsState()
@@ -97,7 +98,7 @@ fun App() {
                         vaultViewModel::unlockWithRecovery
                     )
                     // First DB touch is deferred to UnlockedApp(), which is only composed once Unlocked.
-                    VaultGate.Unlocked -> UnlockedApp()
+                    VaultGate.Unlocked -> UnlockedApp(onRequestExit)
                 }
                 recoveryToShow?.let { RecoveryKeyDialog(it, vaultViewModel::dismissRecovery) }
             }
@@ -106,7 +107,7 @@ fun App() {
 }
 
 @Composable
-private fun UnlockedApp() {
+private fun UnlockedApp(onRequestExit: () -> Unit) {
     val appViewModel: AppViewModel = koinInject()   // first DB touch happens here, post-unlock
     val vaultViewModel: VaultViewModel = koinInject()
     LaunchedEffect(Unit) { appViewModel.startPostUnlock() }
@@ -143,7 +144,7 @@ private fun UnlockedApp() {
                         }
                     }
             ) {
-                MainContent()
+                MainContent(onRequestExit)
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier.align(Alignment.BottomCenter)
@@ -158,7 +159,7 @@ enum class Screen {
 }
 
 @Composable
-private fun MainContent() {
+private fun MainContent(onRequestExit: () -> Unit) {
     var currentScreen by remember { mutableStateOf(Screen.ACCOUNTS) }
     var navigationStack by remember { mutableStateOf(listOf<Screen>()) }
     var selectedAccountId by remember { mutableStateOf<Long?>(null) }
@@ -366,7 +367,9 @@ private fun MainContent() {
                     onBack = navigateBack,
                     onSaveFile = { content, filename ->
                         saveFile(content, filename) { /* result handled by ViewModel */ }
-                    }
+                    },
+                    onQuitApp = onRequestExit,
+                    onBusyChange = { busy -> if (busy) vaultViewModel.beginBusy() else vaultViewModel.endBusy() }
                 )
                 Screen.PAYEES -> PayeeManagementScreen(
                     viewModel = payeeManagementViewModel,
@@ -434,3 +437,9 @@ expect fun pickFile(onFileContent: (String) -> Unit)
 
 // Expect function for platform-specific file saving
 expect fun saveFile(content: String, suggestedFilename: String, onResult: (Boolean) -> Unit)
+
+/** Asks where to save a file; returns the chosen path, or null if cancelled. */
+expect fun chooseSavePath(title: String, suggestedFilename: String): String?
+
+/** Asks for a file to open (filtered to [extension], e.g. "fabackup"); returns its path, or null. */
+expect fun chooseOpenPath(title: String, extension: String): String?

@@ -2,7 +2,9 @@ package com.financeapp.ui.backup
 
 import com.financeapp.ui.supervisedViewModelScope
 
+import com.financeapp.data.backup.BackupException
 import com.financeapp.data.backup.ExportRepository
+import com.financeapp.data.backup.FullBackup
 import com.financeapp.domain.model.BackupResult
 import com.financeapp.domain.model.ExportFormat
 import com.financeapp.domain.model.ExportOptions
@@ -15,11 +17,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class BackupViewModel(
-    private val exportRepository: ExportRepository
+    private val exportRepository: ExportRepository,
+    private val fullBackup: FullBackup? = null
 ) {
     private val scope = supervisedViewModelScope()
 
-    private val _uiState = MutableStateFlow(BackupUiState())
+    private val _uiState = MutableStateFlow(
+        BackupUiState(
+            fullBackupAvailable = fullBackup != null,
+            restorePending = fullBackup?.isRestorePending() == true
+        )
+    )
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
 
     private val _exportContent = MutableStateFlow<String?>(null)
@@ -103,6 +111,42 @@ class BackupViewModel(
         )
     }
 
+    /** Writes a complete encrypted backup (M15) to [targetPath]. */
+    fun createFullBackup(targetPath: String) {
+        val backup = fullBackup ?: return
+        runFullBackupTask("Backup failed") {
+            backup.createBackup(targetPath)
+            BackupResult(success = true, filePath = targetPath, message = "Backup saved to $targetPath")
+        }
+    }
+
+    /**
+     * Checks the backup and [password] (the master password when the backup was made), then stages
+     * it to replace all current data when the app next starts.
+     */
+    fun restoreFromBackup(sourcePath: String, password: CharArray) {
+        val backup = fullBackup ?: return
+        runFullBackupTask("Restore failed") {
+            backup.stageRestore(sourcePath, password)
+            _uiState.value = _uiState.value.copy(restorePending = true)
+            BackupResult(success = true, message = "Restore is ready. Quit and reopen FinanceApp to finish.")
+        }
+    }
+
+    private fun runFullBackupTask(failurePrefix: String, task: suspend () -> BackupResult) {
+        _uiState.value = _uiState.value.copy(isExporting = true, lastResult = null)
+        scope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) { task() }
+            } catch (e: BackupException) {
+                BackupResult(success = false, message = e.message.orEmpty())
+            } catch (e: Exception) {
+                BackupResult(success = false, message = "$failurePrefix: ${e.message}")
+            }
+            _uiState.value = _uiState.value.copy(isExporting = false, lastResult = result)
+        }
+    }
+
     fun clearResult() {
         _uiState.value = _uiState.value.copy(lastResult = null)
     }
@@ -111,5 +155,8 @@ class BackupViewModel(
 data class BackupUiState(
     val selectedFormat: ExportFormat = ExportFormat.CSV,
     val isExporting: Boolean = false,
-    val lastResult: BackupResult? = null
+    val lastResult: BackupResult? = null,
+    val fullBackupAvailable: Boolean = false,
+    /** A restore is staged; the app must restart to finish it. */
+    val restorePending: Boolean = false
 )

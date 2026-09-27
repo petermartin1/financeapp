@@ -10,6 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.financeapp.chooseOpenPath
+import com.financeapp.chooseSavePath
 import com.financeapp.domain.model.ExportFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -17,9 +19,20 @@ import com.financeapp.domain.model.ExportFormat
 fun BackupScreen(
     viewModel: BackupViewModel,
     onBack: () -> Unit,
-    onSaveFile: (content: String, filename: String) -> Unit
+    onSaveFile: (content: String, filename: String) -> Unit,
+    onQuitApp: () -> Unit = {},
+    onBusyChange: (Boolean) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var restorePath by remember { mutableStateOf<String?>(null) }
+
+    // The password dialog is a separate window with no main-window activity, and a backup can take
+    // a while: hold off the idle auto-lock meanwhile so the vault isn't locked mid-task.
+    val busy = restorePath != null || uiState.isExporting
+    DisposableEffect(busy) {
+        if (busy) onBusyChange(true)
+        onDispose { if (busy) onBusyChange(false) }
+    }
 
     Scaffold(
         topBar = {
@@ -40,6 +53,19 @@ fun BackupScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (uiState.fullBackupAvailable) {
+                FullBackupCard(
+                    isWorking = uiState.isExporting,
+                    restorePending = uiState.restorePending,
+                    onBackup = {
+                        chooseSavePath("Save Backup", "financeapp-${todayStamp()}.fabackup")
+                            ?.let { viewModel.createFullBackup(it) }
+                    },
+                    onRestore = { chooseOpenPath("Choose a FinanceApp Backup", "fabackup")?.let { restorePath = it } },
+                    onQuitApp = onQuitApp
+                )
+            }
+
             // Export format selector
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -166,12 +192,23 @@ fun BackupScreen(
 
             // Info text
             Text(
-                "Exported files will be saved to your chosen location. " +
-                "Use these exports to backup your data or import into other applications.",
+                "Exports are plain, unencrypted files for spreadsheets and other apps. " +
+                "Use a full backup to keep a complete, encrypted copy you can restore.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    restorePath?.let { path ->
+        RestorePasswordDialog(
+            fileName = path.substringAfterLast('/').substringAfterLast('\\'),
+            onDismiss = { restorePath = null },
+            onConfirm = { password ->
+                restorePath = null
+                viewModel.restoreFromBackup(path, password)
+            }
+        )
     }
 }
 
@@ -180,12 +217,13 @@ private fun ExportButton(
     text: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     isLoading: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth()
 ) {
     OutlinedButton(
         onClick = onClick,
         enabled = !isLoading,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
     ) {
         Icon(icon, contentDescription = null)
         Spacer(modifier = Modifier.width(8.dp))
@@ -198,4 +236,95 @@ private fun ExportButton(
             )
         }
     }
+}
+
+private fun todayStamp(): String = java.time.LocalDate.now().toString()
+
+@Composable
+private fun FullBackupCard(
+    isWorking: Boolean,
+    restorePending: Boolean,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit,
+    onQuitApp: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Full Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "A complete, encrypted copy of everything in FinanceApp. It opens with your current " +
+                    "master password (or recovery key), so keep a note of which password it uses.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (restorePending) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "A restore is ready. Quit and reopen FinanceApp to finish, then unlock with " +
+                                "the backup's password. Changes made before quitting won't be kept.",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Button(onClick = onQuitApp) { Text("Quit Now") }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExportButton(
+                    text = "Create Backup…",
+                    icon = Icons.Default.Lock,
+                    isLoading = isWorking,
+                    onClick = onBackup,
+                    modifier = Modifier.weight(1f)
+                )
+                ExportButton(
+                    text = "Restore from Backup…",
+                    icon = Icons.Default.Refresh,
+                    isLoading = isWorking,
+                    onClick = onRestore,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestorePasswordDialog(
+    fileName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Restore from Backup") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Restoring \"$fileName\" replaces ALL current data when FinanceApp next starts. " +
+                        "Your current data is kept in a pre-restore folder inside ~/.financeapp, not deleted."
+                )
+                Text("Enter the master password that was in use when this backup was made, or that time's recovery key.")
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Backup's master password or recovery key") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(password.toCharArray()) }, enabled = password.isNotEmpty()) {
+                Text("Check & Restore")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }

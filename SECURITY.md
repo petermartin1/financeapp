@@ -23,6 +23,20 @@ key). This is the app's primary at-rest protection.
 
 Implementation: `com.financeapp.security.vault.KeyVault` and the `security.vault` package.
 
+### Full backups (`.fabackup`)
+A full backup (Backup & Export → Create Backup) is a zip of the still-AES-encrypted database
+(taken with H2 `BACKUP TO`, so it is consistent while the app runs), `finance.config` (the
+key-derivation salt) and `vault.json` (the sealed DEK). Nothing in it is plaintext, so it is exactly
+as strong as the master password — and recovery key — **in use when it was made**; changing the
+password later does not re-key old backups.
+
+Restore checks the file, unlocks the backup's vault with the password or recovery key, and opens
+the backup's database to prove it decrypts, then stages it in `~/.financeapp/restore-pending/`.
+The swap happens on the next launch, before the vault or database is opened
+(`PendingRestore.apply`): the current files are first copied to `~/.financeapp/pre-restore-<id>/`
+(kept, never deleted), then replaced. Implementation: `com.financeapp.data.backup.FullBackupService`.
+OS-keystore bank logins (`SecureCredentialStore`) and app preferences are not part of a backup.
+
 ### What this protects against
 - A stolen/copied database file, stolen disk, or leaked backup — useless without the password.
 - Other OS accounts, and same-user processes **while the app is closed** (nothing on disk or in

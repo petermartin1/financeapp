@@ -13,9 +13,17 @@ import java.util.Base64
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-actual class DatabaseDriverFactory actual constructor(private val encryptionKey: String) {
-    private val databasePath = File(System.getProperty("user.home"), ".financeapp/finance")
-    private val configPath = File(System.getProperty("user.home"), ".financeapp/finance.config")
+/** Where the app keeps its database, key-derivation config and vault: `~/.financeapp`. */
+fun defaultDataDir(): File = File(System.getProperty("user.home"), ".financeapp")
+
+actual class DatabaseDriverFactory(
+    private val encryptionKey: String,
+    dataDir: File
+) {
+    actual constructor(encryptionKey: String) : this(encryptionKey, defaultDataDir())
+
+    private val databasePath = File(dataDir, "finance")
+    private val configPath = File(dataDir, "finance.config")
 
     actual fun createDriver(): Database {
         // Ensure directory exists
