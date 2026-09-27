@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.domain.model.SplitItem
 import com.financeapp.ui.supervisedViewModelScope
 import com.financeapp.ui.launchReporting
 
@@ -191,7 +192,8 @@ class TransactionsViewModel(
         memo: String?,
         date: LocalDate,
         isCleared: Boolean,
-        tagIds: List<Long> = emptyList()
+        tagIds: List<Long> = emptyList(),
+        splits: List<SplitItem> = emptyList()
     ) {
         scope.launchReporting("save the transaction") {
             // Get or create payee
@@ -219,6 +221,9 @@ class TransactionsViewModel(
             // Add tags to the transaction
             if (tagIds.isNotEmpty()) {
                 tagRepository.setTransactionTags(transactionId, tagIds)
+            }
+            if (splits.isNotEmpty()) {
+                tagRepository.setSplitsForTransaction(transactionId, splits.map { it.copy(transactionId = transactionId) })
             }
 
             // Notify transaction list and account list to refresh
@@ -270,7 +275,9 @@ class TransactionsViewModel(
         memo: String?,
         date: LocalDate,
         isCleared: Boolean,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        /** New split lines; empty clears the split, null (bulk edits) leaves existing splits alone. */
+        splits: List<SplitItem>? = null
     ) {
         scope.launchReporting("save your changes") {
             transactionRepository.updateTransaction(
@@ -284,6 +291,9 @@ class TransactionsViewModel(
             )
             // Update tags
             tagRepository.setTransactionTags(transaction.id, tagIds)
+            splits?.let { lines ->
+                tagRepository.setSplitsForTransaction(transaction.id, lines.map { it.copy(transactionId = transaction.id) })
+            }
 
             // Notify that transactions changed (triggers transaction list refresh)
             transactionRepository.notifyTransactionsChanged()
@@ -292,6 +302,9 @@ class TransactionsViewModel(
             accountRepository.notifyBalancesChanged()
         }
     }
+
+    suspend fun getSplitsForTransaction(transactionId: Long): List<SplitItem> =
+        transactionRepository.getSplitsByTransactionIds(listOf(transactionId))[transactionId].orEmpty()
 
     suspend fun getTagsForTransaction(transactionId: Long): List<Long> {
         return tagRepository.getTagsForTransaction(transactionId).map { it.id }

@@ -244,6 +244,51 @@ class TransactionsViewModelTest {
         assertEquals(1, state.transactions.size)
     }
 
+    private suspend fun splitsOf(txnId: Long) =
+        transactionRepository.getSplitsByTransactionIds(listOf(txnId))[txnId].orEmpty()
+            .map { it.categoryId to it.amount }
+
+    @Test
+    fun `addTransaction stores the split lines`() = runTest(timeout = 5.seconds) {
+        val food = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Food"))
+        val home = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Home"))
+        viewModel.loadTransactions(testAccountId)
+
+        viewModel.addTransaction(
+            amount = -10000, payeeName = "Costco", categoryId = null, memo = null,
+            date = testDate(2024, 1, 15), isCleared = false,
+            splits = listOf(
+                com.financeapp.domain.model.SplitItem(transactionId = 0, categoryId = food, amount = -6000),
+                com.financeapp.domain.model.SplitItem(transactionId = 0, categoryId = home, amount = -4000)
+            )
+        )
+        val txn = waitForState(timeout = 5.seconds) { it.transactions.size == 1 }.transactions.single()
+
+        assertEquals(listOf(food to -6000L, home to -4000L), splitsOf(txn.transaction.id))
+    }
+
+    @Test
+    fun `editTransaction replaces, clears, or keeps splits`() = runTest(timeout = 5.seconds) {
+        val food = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Food"))
+        val home = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Home"))
+        val txnId = transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1000)
+        )
+        val txn = transactionRepository.getTransactionById(txnId)!!
+        fun split(category: Long, amount: Long) =
+            com.financeapp.domain.model.SplitItem(transactionId = txnId, categoryId = category, amount = amount)
+
+        viewModel.editTransaction(txn, null, null, txn.date, false, emptyList(), splits = listOf(split(food, -700), split(home, -300)))
+        assertEquals(listOf(food to -700L, home to -300L), splitsOf(txnId))
+
+        // null = leave splits alone (bulk categorize goes through this path)
+        viewModel.editTransaction(txn, food, null, txn.date, false, emptyList())
+        assertEquals(listOf(food to -700L, home to -300L), splitsOf(txnId))
+
+        viewModel.editTransaction(txn, food, null, txn.date, false, emptyList(), splits = emptyList())
+        assertEquals(emptyList(), splitsOf(txnId))
+    }
+
     @Test
     fun `deleteTransaction removes transaction`() = runTest(timeout = 5.seconds) {
         val txn = TestDataFactory.createTestTransaction(accountId = testAccountId)

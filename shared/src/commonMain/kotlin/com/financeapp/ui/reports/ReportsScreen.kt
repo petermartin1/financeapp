@@ -228,8 +228,8 @@ private fun SpendingByCategoryReport(
         EditTransactionDialog(
             transaction = txn,
             onDismiss = { transactionToEdit = null },
-            onSave = { categoryId, memo, date, isCleared, tagIds ->
-                viewModel.editTransaction(txn.transaction, categoryId, memo, date, isCleared, tagIds)
+            onSave = { categoryId, memo, date, isCleared, tagIds, splits ->
+                viewModel.editTransaction(txn.transaction, categoryId, memo, date, isCleared, tagIds, splits)
                 transactionToEdit = null
             },
             onDelete = {

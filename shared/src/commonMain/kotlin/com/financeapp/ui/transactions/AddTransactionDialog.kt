@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.SplitItem
 import com.financeapp.domain.model.Tag
 import com.financeapp.domain.model.TransactionWithDetails
 import kotlin.math.abs
@@ -45,7 +46,8 @@ fun AddTransactionDialog(
         memo: String?,
         date: LocalDate,
         isCleared: Boolean,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        splits: List<SplitItem>
     ) -> Unit,
     currentAccountId: Long = 0,
     accounts: List<Account> = emptyList(),
@@ -70,6 +72,8 @@ fun AddTransactionDialog(
     var toAccountExpanded by remember { mutableStateOf(false) }
     var selectedTagIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var isSplit by remember { mutableStateOf(false) }
+    var splitLines by remember { mutableStateOf(listOf(SplitLineDraft(), SplitLineDraft())) }
 
     // Default to today
     val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
@@ -83,6 +87,10 @@ fun AddTransactionDialog(
             else -> false
         }
     }
+
+    val signedAmount = parsePositiveCents(amountText)?.let { if (transactionType == 0) -it else it }
+    val splitCheck = checkSplitDraft(signedAmount ?: 0L, splitLines)
+    val splitActive = isSplit && transactionType != 2
 
     // Filter out current account from transfer targets
     val transferAccounts = accounts.filter { it.id != currentAccountId }
@@ -101,7 +109,7 @@ fun AddTransactionDialog(
         title = { Text("Add Transaction") },
         text = {
             Column(
-                modifier = Modifier.width(500.dp),
+                modifier = Modifier.width(560.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Transaction type toggle
@@ -112,6 +120,7 @@ fun AddTransactionDialog(
                     FilterChip(
                         selected = transactionType == 0,
                         onClick = {
+                            if (transactionType != 0) splitLines = splitLines.map { it.copy(categoryId = null) }
                             transactionType = 0
                             selectedCategory = null
                         },
@@ -120,6 +129,7 @@ fun AddTransactionDialog(
                     FilterChip(
                         selected = transactionType == 1,
                         onClick = {
+                            if (transactionType != 1) splitLines = splitLines.map { it.copy(categoryId = null) }
                             transactionType = 1
                             selectedCategory = null
                         },
@@ -227,8 +237,25 @@ fun AddTransactionDialog(
                         }
                     }
 
-                    // Category dropdown
-                    if (availableCategories.isNotEmpty()) {
+                    SplitToggle(
+                        isSplit = isSplit,
+                        onToggle = {
+                            if (!isSplit) {
+                                // Start the first line from the chosen category.
+                                splitLines = listOf(SplitLineDraft(categoryId = selectedCategory?.id), SplitLineDraft())
+                            }
+                            isSplit = !isSplit
+                        }
+                    )
+                    if (isSplit) {
+                        SplitEditor(
+                            lines = splitLines,
+                            onLinesChange = { splitLines = it },
+                            categories = availableCategories,
+                            check = splitCheck
+                        )
+                    } else if (availableCategories.isNotEmpty()) {
+                        // Category dropdown
                         ExposedDropdownMenuBox(
                             expanded = categoryExpanded,
                             onExpandedChange = { categoryExpanded = it }
@@ -346,16 +373,18 @@ fun AddTransactionDialog(
                         onConfirm(
                             amount,
                             payee.ifBlank { null },
-                            selectedCategory?.id,
+                            if (splitActive) null else selectedCategory?.id,
                             memo.ifBlank { null },
                             selectedDate,
                             isCleared,
-                            selectedTagIds.toList()
+                            selectedTagIds.toList(),
+                            if (splitActive) splitCheck.splits.orEmpty() else emptyList()
                         )
                     }
                 },
                 enabled = parsePositiveCents(amountText) != null &&
-                    (transactionType != 2 || selectedToAccount != null)
+                    (transactionType != 2 || selectedToAccount != null) &&
+                    (!splitActive || splitCheck.splits != null)
             ) {
                 Text("Add")
             }
@@ -406,7 +435,9 @@ fun EditTransactionDialog(
         memo: String?,
         date: LocalDate,
         isCleared: Boolean,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        /** New split lines; empty = remove the split; null = splits untouched. */
+        splits: List<SplitItem>?
     ) -> Unit,
     onDelete: () -> Unit,
     initialTagIds: List<Long> = emptyList()
@@ -429,6 +460,22 @@ fun EditTransactionDialog(
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedDate by remember { mutableStateOf(txn.date) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    // Existing split lines, loaded once; the split switch appears after they load so saving can
+    // never clobber splits it hasn't seen.
+    val transactionRepository: com.financeapp.domain.repository.TransactionRepository = koinInject()
+    var initialSplits by remember { mutableStateOf<List<SplitItem>?>(null) }
+    var isSplit by remember { mutableStateOf(false) }
+    var splitLines by remember { mutableStateOf(listOf(SplitLineDraft(), SplitLineDraft())) }
+    LaunchedEffect(txn.id) {
+        val loaded = transactionRepository.getSplitsByTransactionIds(listOf(txn.id))[txn.id].orEmpty()
+        if (loaded.isNotEmpty()) {
+            splitLines = splitDraftsFrom(loaded)
+            isSplit = true
+        }
+        initialSplits = loaded
+    }
+    val splitCheck = checkSplitDraft(txn.amount, splitLines, txn.id)
 
     // Keep the selected category in sync with the live list (R21): resolve it once categories
     // load, and drop it if it was deleted elsewhere while this dialog was open so we never save
@@ -477,8 +524,26 @@ fun EditTransactionDialog(
                     )
                 }
 
-                // Category dropdown
-                if (availableCategories.isNotEmpty()) {
+                if (initialSplits != null) {
+                    SplitToggle(
+                        isSplit = isSplit,
+                        onToggle = {
+                            if (!isSplit && initialSplits.isNullOrEmpty()) {
+                                splitLines = listOf(SplitLineDraft(categoryId = selectedCategory?.id), SplitLineDraft())
+                            }
+                            isSplit = !isSplit
+                        }
+                    )
+                }
+                if (isSplit) {
+                    SplitEditor(
+                        lines = splitLines,
+                        onLinesChange = { splitLines = it },
+                        categories = availableCategories,
+                        check = splitCheck
+                    )
+                } else if (availableCategories.isNotEmpty()) {
+                    // Category dropdown
                     ExposedDropdownMenuBox(
                         expanded = categoryExpanded,
                         onExpandedChange = { categoryExpanded = it }
@@ -598,14 +663,22 @@ fun EditTransactionDialog(
         confirmButton = {
             TextButton(
                 onClick = {
+                    val loaded = initialSplits
                     onSave(
                         selectedCategory?.id,
                         memo.ifBlank { null },
                         selectedDate,
                         isCleared,
-                        selectedTagIds.toList()
+                        selectedTagIds.toList(),
+                        when {
+                            loaded == null -> null
+                            isSplit -> splitCheck.splits
+                            loaded.isNotEmpty() -> emptyList()
+                            else -> null
+                        }
                     )
-                }
+                },
+                enabled = !isSplit || splitCheck.splits != null
             ) {
                 Text("Save")
             }
@@ -676,4 +749,14 @@ fun EditTransactionDialog(
             }
         )
     }
+}
+
+/** "Split" / "Use one category" switch shown above the category field. */
+@Composable
+private fun SplitToggle(isSplit: Boolean, onToggle: () -> Unit) {
+    FilterChip(
+        selected = isSplit,
+        onClick = onToggle,
+        label = { Text("Split across categories") }
+    )
 }

@@ -1,5 +1,7 @@
 package com.financeapp.data.repository
 
+import kotlinx.coroutines.flow.first
+
 import com.financeapp.test.*
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.AccountRepository
@@ -767,5 +769,29 @@ class TransactionRepositoryTest {
         val loaded = repository.getTransactionById(id)!!
         repository.updateTransaction(loaded.copy(memo = "edited"))
         assertEquals("ORIGINAL BANK TEXT", repository.getTransactionById(id)?.importedName)
+    }
+
+    @Test
+    fun `transaction detail rows flag split transactions`() = runTest {
+        val tagRepository = TagRepositoryImpl(database, testDispatcher)
+        val plainId = repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -500))
+        val splitId = repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1000))
+        tagRepository.setSplitsForTransaction(
+            splitId,
+            listOf(
+                com.financeapp.domain.model.SplitItem(transactionId = splitId, categoryId = null, amount = -600),
+                com.financeapp.domain.model.SplitItem(transactionId = splitId, categoryId = null, amount = -400)
+            )
+        )
+
+        val flags = { rows: List<com.financeapp.domain.model.TransactionWithDetails> ->
+            rows.associate { it.transaction.id to it.isSplit }
+        }
+        val expected = mapOf(plainId to false, splitId to true)
+        assertEquals(expected, flags(repository.getTransactionsWithDetailsByAccount(testAccountId).first()))
+        assertEquals(expected, flags(repository.getAllTransactionsWithDetails().first()))
+        assertEquals(expected, flags(repository.getRecentTransactions(10)))
+        val date = TestDataFactory.createTestTransaction(accountId = testAccountId).date
+        assertEquals(expected, flags(repository.getTransactionsWithDetailsByDateRange(date, date).first()))
     }
 }

@@ -107,7 +107,8 @@ class SearchViewModel(
         memo: String?,
         date: kotlinx.datetime.LocalDate,
         isCleared: Boolean,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        splits: List<com.financeapp.domain.model.SplitItem>? = null
     ) {
         viewModelScope.launchReporting("save the transaction") {
             val updated = txn.copy(
@@ -120,6 +121,7 @@ class SearchViewModel(
 
             // Update tags
             tagRepository.setTransactionTags(txn.id, tagIds)
+            splits?.let { tagRepository.setSplitsForTransaction(txn.id, it.map { s -> s.copy(transactionId = txn.id) }) }
 
             // Refresh account balances
             accountRepository.notifyBalancesChanged()

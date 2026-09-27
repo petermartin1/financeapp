@@ -297,8 +297,8 @@ fun TransactionsScreen(
     if (showAddDialog) {
         AddTransactionDialog(
             onDismiss = { showAddDialog = false },
-            onConfirm = { amount, payee, categoryId, memo, date, isCleared, tagIds ->
-                viewModel.addTransaction(amount, payee, categoryId, memo, date, isCleared, tagIds)
+            onConfirm = { amount, payee, categoryId, memo, date, isCleared, tagIds, splits ->
+                viewModel.addTransaction(amount, payee, categoryId, memo, date, isCleared, tagIds, splits)
                 showAddDialog = false
             },
             currentAccountId = accountId,
@@ -335,14 +335,15 @@ fun TransactionsScreen(
         EditTransactionDialog(
             transaction = txn,
             onDismiss = { transactionToEdit = null },
-            onSave = { categoryId, memo, date, isCleared, tagIds ->
+            onSave = { categoryId, memo, date, isCleared, tagIds, splits ->
                 viewModel.editTransaction(
                     txn.transaction,
                     categoryId,
                     memo,
                     date,
                     isCleared,
-                    tagIds
+                    tagIds,
+                    splits
                 )
                 transactionToEdit = null
             },
@@ -733,7 +734,7 @@ private fun TransactionCard(
                         }
                     }
                 }
-                transaction.categoryName?.let {
+                (if (transaction.isSplit) "Split" else transaction.categoryName)?.let {
                     Text(
                         text = it,
                         style = MaterialTheme.typography.bodySmall,

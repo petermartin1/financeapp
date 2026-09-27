@@ -40,5 +40,7 @@ data class TransactionWithDetails(
     val payeeName: String?,
     val categoryName: String?,
     val accountName: String,
-    val runningBalance: Long? = null
+    val runningBalance: Long? = null,
+    /** True when the transaction is divided into split lines (its own categoryId is then not the whole story). */
+    val isSplit: Boolean = false
 )

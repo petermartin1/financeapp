@@ -69,6 +69,7 @@ class TransactionRepositoryImpl(
                     // Fetch lookup tables once
                     val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                     val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
+                    val splitIds = splitTransactionIds()
                     val accountName = Accounts.selectAll().where { Accounts.id eq accountId.toInt() }
                         .singleOrNull()
                         ?.get(Accounts.name) ?: ""
@@ -79,7 +80,8 @@ class TransactionRepositoryImpl(
                             transaction = txn,
                             payeeName = txn.payeeId?.let { payees[it] },
                             categoryName = txn.categoryId?.let { categories[it] },
-                            accountName = accountName
+                            accountName = accountName,
+                            isSplit = txn.id in splitIds
                         )
                     }
                 }
@@ -99,6 +101,7 @@ class TransactionRepositoryImpl(
                     // Fetch lookup tables once
                     val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                     val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
+                    val splitIds = splitTransactionIds()
                     val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
                     // Map to details
@@ -107,7 +110,8 @@ class TransactionRepositoryImpl(
                             transaction = txn,
                             payeeName = txn.payeeId?.let { payees[it] },
                             categoryName = txn.categoryId?.let { categories[it] },
-                            accountName = accounts[txn.accountId] ?: ""
+                            accountName = accounts[txn.accountId] ?: "",
+                            isSplit = txn.id in splitIds
                         )
                     }
                 }
@@ -151,6 +155,7 @@ class TransactionRepositoryImpl(
 
                 val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                 val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
+                val splitIds = splitTransactionIds()
                 val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
                 transactions.map { txn ->
@@ -158,7 +163,8 @@ class TransactionRepositoryImpl(
                         transaction = txn,
                         payeeName = txn.payeeId?.let { payees[it] },
                         categoryName = txn.categoryId?.let { categories[it] },
-                        accountName = accounts[txn.accountId] ?: ""
+                        accountName = accounts[txn.accountId] ?: "",
+                        isSplit = txn.id in splitIds
                     )
                 }
             }
@@ -335,6 +341,7 @@ class TransactionRepositoryImpl(
             // Fetch lookup tables
             val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
             val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
+            val splitIds = splitTransactionIds()
             val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
             transactions.map { txn ->
@@ -346,7 +353,8 @@ class TransactionRepositoryImpl(
                     transaction = txn,
                     payeeName = payeeName,
                     categoryName = categoryName,
-                    accountName = accountName
+                    accountName = accountName,
+                    isSplit = txn.id in splitIds
                 )
             }
         }
@@ -546,4 +554,10 @@ class TransactionRepositoryImpl(
             updatedAt = Instant.fromEpochMilliseconds(this[Transactions.updatedAt])
         )
     }
+
+    /** Ids of transactions that have split lines. Call inside a DB transaction. */
+    private fun splitTransactionIds(): Set<Long> =
+        SplitItems.select(SplitItems.transactionId).withDistinct()
+            .map { it[SplitItems.transactionId].value.toLong() }
+            .toSet()
 }

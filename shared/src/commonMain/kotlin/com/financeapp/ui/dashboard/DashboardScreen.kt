@@ -198,7 +198,7 @@ private fun RecentTransactionsWidget(transactions: List<TransactionWithDetails>)
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    text = txn.categoryName ?: "Uncategorized",
+                                    text = if (txn.isSplit) "Split" else txn.categoryName ?: "Uncategorized",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

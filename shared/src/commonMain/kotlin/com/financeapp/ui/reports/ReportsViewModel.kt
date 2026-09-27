@@ -211,7 +211,8 @@ class ReportsViewModel(
         memo: String?,
         date: LocalDate,
         isCleared: Boolean,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        splits: List<SplitItem>? = null
     ) {
         scope.launchReporting("save the transaction") {
             val updated = txn.copy(
@@ -222,6 +223,7 @@ class ReportsViewModel(
             )
             transactionRepository.updateTransaction(updated)
             tagRepository.setTransactionTags(txn.id, tagIds)
+            splits?.let { tagRepository.setSplitsForTransaction(txn.id, it.map { s -> s.copy(transactionId = txn.id) }) }
             accountRepository.notifyBalancesChanged()
             loadReport()
         }

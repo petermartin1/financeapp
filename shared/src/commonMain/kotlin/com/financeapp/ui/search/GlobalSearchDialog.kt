@@ -125,14 +125,15 @@ fun GlobalSearchDialog(
         EditTransactionDialog(
             transaction = txn,
             onDismiss = { transactionToEdit = null },
-            onSave = { categoryId, memo, date, isCleared, tagIds ->
+            onSave = { categoryId, memo, date, isCleared, tagIds, splits ->
                 viewModel.editTransaction(
                     txn.transaction,
                     categoryId,
                     memo,
                     date,
                     isCleared,
-                    tagIds
+                    tagIds,
+                    splits
                 )
                 transactionToEdit = null
             },
@@ -203,7 +204,7 @@ private fun TransactionSearchResultCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "$date • ${transaction.categoryName ?: "Uncategorized"}",
+                    text = "$date • ${if (transaction.isSplit) "Split" else transaction.categoryName ?: "Uncategorized"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
