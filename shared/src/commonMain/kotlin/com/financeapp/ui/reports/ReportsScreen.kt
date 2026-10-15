@@ -133,6 +133,7 @@ private fun SpendingByCategoryReport(
         Color(0xFFFF9800)
     )
 
+    var showAllCategories by remember { mutableStateOf(false) }
     var transactionToEdit by remember { mutableStateOf<TransactionWithDetails?>(null) }
     var editTagIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     val coroutineScope = rememberCoroutineScope()
@@ -212,7 +213,7 @@ private fun SpendingByCategoryReport(
         }
 
         // Category list
-        items(report.categorySpending.take(10)) { item ->
+        items(spendingCategoryRows(report.categorySpending, showAllCategories, selectedCategoryKey)) { item ->
             val colorIndex = report.categorySpending.indexOf(item) % colors.size
             CategorySpendingItem(
                 item = item,
@@ -220,6 +221,16 @@ private fun SpendingByCategoryReport(
                 selected = item.categoryId == selectedCategoryKey,
                 onClick = { viewModel.selectSpendingCategory(item.categoryId) }
             )
+        }
+        if (report.categorySpending.size > COLLAPSED_CATEGORY_ROWS) {
+            item {
+                TextButton(onClick = { showAllCategories = !showAllCategories }) {
+                    Text(
+                        if (showAllCategories) "Show top $COLLAPSED_CATEGORY_ROWS"
+                        else "Show all ${report.categorySpending.size} categories"
+                    )
+                }
+            }
         }
     }
 
