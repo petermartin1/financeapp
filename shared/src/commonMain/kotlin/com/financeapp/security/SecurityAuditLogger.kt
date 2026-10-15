@@ -39,9 +39,6 @@ object SecurityAuditLogger {
 
         // Log to console in dev mode
         logToConsole(timestampedEvent)
-
-        // TODO: In production, also write to persistent storage
-        // persistToFile(timestampedEvent)
     }
 
     /**

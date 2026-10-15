@@ -128,8 +128,7 @@ The OFX protocol has inherent security limitations that users and developers sho
 1. **Use Strong Passwords**: Your bank password protects your financial data
 2. **Keep Software Updated**: Security patches are released regularly
 3. **Verify HTTPS**: Ensure connections show secure indicators
-4. **Review Audit Logs**: Check security events regularly
-5. **Revoke Access**: If you suspect compromise, delete stored credentials and change your bank password
+4. **Revoke Access**: If you suspect compromise, delete stored credentials and change your bank password
 
 ### For Developers
 
@@ -185,7 +184,7 @@ The OFX protocol has inherent security limitations that users and developers sho
 - ✅ Sensitive data sanitization in logs
 
 ### Audit & Monitoring
-- ✅ Security event logging
+- ✅ Security event logging (console and in-memory only, for troubleshooting; not persisted to disk)
 - ✅ Automatic log sanitization
 - ✅ Event categorization (AUTH, CONNECTION, SECURITY)
 - ✅ Severity levels (INFO, WARNING, ERROR, CRITICAL)
