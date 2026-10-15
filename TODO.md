@@ -1,135 +1,168 @@
-# Finance App - Development Roadmap
+# TODO
+
+The single list of open work. It was consolidated on 2026-10-15 from every TODO, roadmap and
+follow-up list in the repo, and each item was checked against the code. Closed findings (R1–R34,
+N1–N10, and C1–L25 from the 2026-09-26 review) and their regression tests are in git history.
+
+Each item is rated by how much it helps this app's goal (a correct, local-first, private Quicken
+replacement for desktop), weighed against the effort. Items are sorted best-first within each
+section.
+
+- **High**: fixes wrong money or a misleading number, or fills a real gap vs. Quicken.
+- **Med**: clearly useful, but you can live without it.
+- **Low**: nice to have. Do it only when it's cheap or you're already in that code.
+
+Workflow: fix bugs TDD-style. Write the failing regression test first, then the minimal fix.
+
+## Suggested next five
+
+1. 1.1 Verify the Chase CSV sign
+2. 1.2 Fix the spending list stopping at the top 10
+3. 2.1 Custom report date ranges
+4. 2.2 Cash-flow forecasting
+5. 3.1 Record sales, then 3.2 the capital-gains report
 
 ---
 
-# 🟢 Code Review Findings — All Closed
+## 1. Bugs and small fixes
 
-**Original review:** 2026-04-16; reassessed 2026-06-07/06-09; closed out 2026-06-19. Every
-R1–R34 and N1–N10 finding is now fixed (with regression tests, see git history) or documented
-won't-fix/by-design. **No open findings remain.** The final dispositions are kept below for the
-record.
+- [ ] **1.1 High — Verify the Chase CSV preset's amount sign.** `invertAmount` was never checked
+      against a real Chase export (left open from C6). If it's wrong, every imported Chase
+      transaction has the wrong sign. It takes one sample file to check.
+- [ ] **1.2 High — The spending list stops at the top 10.** `take(10)` cuts the list, but the pie
+      draws every slice. Categories ranked below 10 have no row to click, and their selection
+      highlight is invisible (`ReportsScreen.kt`). It's a one-line cause, and it hides spending.
+- [ ] **1.3 Med — Past-deadline goals say "need $X/mo".** The amount (the full remainder) is right
+      but "/mo" is wrong (`GoalsScreen.kt`). Trivial fix for a misleading label.
+- [ ] **1.4 Med — Goals linked to a closed account.** The editor shows "(deleted account)" and the
+      card says "Needs an account — edit to relink" even though the goal is still linked
+      (`GoalsScreen.kt`). Decide how closed accounts should behave (probably show the name with
+      "(closed)"), then fix the wording.
+- [ ] **1.5 Med — Fill in the security contact email.** `SECURITY.md` still says
+      "[Add contact email]". Matters because the repo is public and invites reports.
+- [ ] **1.6 Low — The drill-down header counts split lines as transactions.** Count distinct
+      transaction ids, or say "items" (`ReportsScreen.kt` `DrillDownHeader`).
+- [ ] **1.7 Low — Latent stale closure in `PieChart`.** Add `onSliceClick` to the `pointerInput`
+      keys, or use `rememberUpdatedState` (`PieChart.kt`). There's no visible bug today, but it's a
+      one-line fix.
+- [ ] **1.8 Low — Test gap.** Cover the null-payee/null-category join and the id-DESC tie-breaker
+      in `getTransactionsWithDetailsByDateRange`.
+- [ ] **1.9 Low — The import preview doesn't list QIF split lines** (left open from M20). Splits
+      import correctly; you just can't preview them.
+- [ ] **1.10 Low — `SecurityAuditLogger` keeps events in memory only.** Errors already go to
+      `CrashLog`. Simplest option: delete the `TODO: persist` comment. Only write audit events to
+      disk if you actually want to review them.
 
-**Stack note:** Despite `CLAUDE.md` naming SQLDelight, this codebase uses **Exposed ORM 0.47 + H2** with **foreign-key enforcement ON** (so delete paths must hand-clean child rows). The shared module targets `jvm("desktop")` only — that's why `java.*`/`String.format` compile in `commonMain` (they would break the KMP contract if an iOS/native target were added).
+## 2. Reports and planning
 
-## Resolved / won't-fix (2026-06-19)
+- [ ] **2.1 High — Custom report date ranges.** Today the only periods are 1M, 3M, 6M, 1Y and
+      All, so you can't run "last calendar year" for taxes. Cheap to add, and 2.4–2.6 build on it.
+- [ ] **2.2 High — Cash-flow forecasting.** Project account balances forward from scheduled
+      transactions and confirmed subscriptions ("you go negative on the 14th"). The data is
+      already captured.
+- [ ] **2.3 High — Loan and mortgage accounts.** There's no liability account type, so a mortgage
+      or car loan can't count against net worth. Needs a new account type, an amortization
+      schedule, the principal/interest split, and payoff projections. Large job.
+- [ ] **2.4 Med — Tax summary.** Mark categories as tax-related, then show an annual summary and
+      export it. Needs 2.1.
+- [ ] **2.5 Med — Report export (CSV first, PDF later).** For the spending, income/expense and
+      net-worth reports. CSV is cheap. PDF takes much more work for little extra benefit.
+- [ ] **2.6 Med — Year-over-year comparison.**
+- [ ] **2.7 Low — More drill-down.** Drill into Income vs Expenses (most useful of these),
+      clickable legend entries, compare two categories.
+- [ ] **2.8 Low — Dashboard and Budget screen visuals.** Mini-charts in widgets, a goals tile, a
+      subscriptions card, better budget charts.
 
-- **R32. By design (decided 2026-06-19).** Net worth sums balances of *active* accounts only (`getAccountsWithBalances` → `getAllAccounts` filters `isActive`). A transfer between an active and an inactive account counts only the active leg. This is intended: net worth reflects accounts you currently hold, so a closed/inactive account's balance is correctly excluded. Keeping as-is.
-- **R21. FIXED.** `updateTransaction` now drops a `categoryId` that no longer references a live category, so a category deleted while the Edit dialog is open can't cause an FK violation that loses the edit — the transaction just becomes uncategorized (`TransactionRepositoryImpl`, regression test in `TransactionRepositoryTest`). `EditTransactionDialog` also clears a stale selection when the category list updates.
-- **R14. Won't-fix.** VMs are Koin singletons (see R34) — created once, alive for the app's lifetime; `cleanup()` only matters if instances are recreated, which never happens. Calling it would cancel a live singleton's scope. Not a leak. Desktop shutdown already stops the long-lived services (R33).
-- **R22. Won't-fix.** An 8-character minimum password is a reasonable policy and far stronger than the old 4-digit PIN. No change warranted.
-- **R27. Won't-fix.** The desktop JVM packaging has no R8/ProGuard step. Revisit if/when an Android build ships.
-- **R29. Won't-fix.** Desktop is a single long-lived window with no Android-style process death or config-change recreation, so `remember`-based nav state is correct. Revisit for Android.
+## 3. Investments
 
-## Agent findings discarded after verification (still discarded)
+- [ ] **3.1 High — Record sales.** There's no sell action today, only editing or deleting lots. A
+      sale should take shares from lots (FIFO by default, or choose specific lots), record the
+      proceeds, and keep the sold lots with their sale date and price. You can't track
+      investments properly without it, and 3.2 depends on it.
+- [ ] **3.2 High — Realized capital-gains report.** Short-term vs. long-term gain or loss per sale,
+      by tax year. Needs 3.1. This is the most important tax report for anyone with a brokerage
+      account.
+- [ ] **3.3 Med — Import brokerage statements** (OFX `INVSTMTRS`: buys, sells, dividends).
+      Removes hand-entry of trades. Large job; do it after 3.1.
+- [ ] **3.4 Low — Rebalancing suggestions** against a target allocation. The allocation view
+      already shows the drift.
 
-- **AmountParser rounding `(first3 + 5) / 10`:** correct half-up. Verified.
-- **H2 `CIPHER=AES` ECB:** false.
-- **Holding `INSERT OR REPLACE` FK break:** N/A — Exposed `insert` used.
-- **Date-range off-by-one:** `getTransactionsByDateRange:120` handles boundary + DST.
-- **`selectAccountBalance` double-counts transfers:** per-account query is correct (see R32).
+## 4. Budgets, goals and subscriptions
+
+- [ ] **4.1 Med — Budget rollover.** Carry unspent or overspent amounts into the next month
+      (envelope style). Best fit for irregular expenses; annual budgets can come later.
+- [ ] **4.2 Med — Alerts:** bills coming due, budget overspend, low balance, subscription price
+      increases. They only show while the app is open, so make them a list on the dashboard
+      rather than OS notifications.
+- [ ] **4.3 Low — Projected goal completion date** from the trailing 3-month contribution rate.
+- [ ] **4.4 Low — "Possible" subscriptions tier** for near-misses (two charges, or a cadence just
+      outside ±25%). Manual add already covers a missed subscription.
+- [ ] **4.5 Low — Use merchant/MCC data to boost subscription detection confidence.**
+
+## 5. Transactions, import and search
+
+- [ ] **5.1 Med — Auto-categorize existing transactions in bulk** with the category predictor.
+      Today it only suggests during import, so old history stays uncategorized.
+- [ ] **5.2 Med — Multi-currency: decide.** `Account.currency` exists but there are no exchange
+      rates, so net worth adds EUR to USD as if they were the same. If you have no foreign
+      accounts, hide the field (cheap). Otherwise add manual rates and convert to a base currency.
+- [ ] **5.3 Low — Drag and drop files onto the window to import.** Small convenience. It was
+      deferred because the Compose APIs were experimental; check whether they're stable now.
+- [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).
+- [ ] **5.5 Low — Transaction attachments** (receipts). Large files make the database and backups
+      bigger. Linking to a file path is cheaper.
+
+## 6. Security
+
+- [ ] **6.1 Low — Touch ID / Windows Hello unlock.** Saves typing the master password on every
+      launch, but it needs native code on each OS, and the key still has to come from somewhere
+      (a keystore-wrapped copy weakens the password-only design). `BiometricAuth.desktop.kt` is a
+      stub.
+
+## 7. Quality, polish and docs
+
+- [ ] **7.1 Med — Performance check on a large ledger.** Seed 20+ years of transactions and time
+      startup, the register, reports and import. A Quicken replacement has to stay fast with
+      decades of history.
+- [ ] **7.2 Med — UI tests for critical flows** (add transaction, split editor, import, unlock).
+      There's no Compose UI-test setup yet, so this starts with setting one up.
+- [ ] **7.3 Low — Onboarding for first launch:** create a password, add an account, import a file.
+- [ ] **7.4 Low — User guide.** A short README section or help page.
+- [ ] **7.5 Low — UI polish:** error messages that suggest a fix, a spacing/typography pass on
+      older screens.
 
 ---
 
-# Original Roadmap
+## Decided against (kept so they aren't re-proposed)
 
-## In Progress
+- **M14, closing the DB when locked:** won't fix (recommended 2026-09-27; confirm). It only
+  helps against same-user malware while the app is locked, which could capture the password at the
+  next unlock anyway. Also, the JVM can't reliably wipe the key from memory.
+- **Plaid bank sync:** sends your data through a third party and needs a paid server-side key,
+  which conflicts with the local-first privacy design. Stay on OFX and file import.
+- **Sync between devices:** a lot of effort and data-conflict risk for a single-user desktop app.
+  Moving to a new machine is covered by full backup and restore.
+- **Field-level encryption of account numbers:** the whole database is already encrypted, so it
+  adds nothing against any threat in the threat model.
+- **Hardware-bound keys (Secure Enclave/TPM/HSM) and a second unlock factor:** out of scope in
+  the vault spec; the JVM can't reach these easily, and they add little for a local app.
+- **Auto-creating a scheduled transaction when a subscription is confirmed:** the explicit choice
+  is deliberate. Silent creation brings back the double-counting fixed in H12.
+- **Envelope-splitting one account across goals:** goals count the whole balance by design (L24).
+  Revisit only if 4.1 lands and you want goals to use envelopes too.
+- **Drag transactions between accounts:** editing the account field does the same thing with
+  fewer mistakes.
+- **QIF export:** CSV/OFX export and full backups already cover getting data out. QIF matters
+  only for moving back to Quicken.
+- **Natural-language search:** high effort for a gimmick; 5.4 covers the real need.
+- **Payee prediction:** payee alias matching already handles it.
+- **Empty-state illustrations, icon caching:** no measurable benefit.
+- **Architecture decision records:** the design specs in `docs/superpowers/specs/` already serve
+  as ADRs.
 
-### Polish & Enhancements
-- [ ] Add dashboard mini-charts for widgets
-- [ ] Enhance BudgetScreen with better chart visualizations
-- [ ] Savings goals: goal linked to a *closed* (inactive) account shows "(deleted account)" in the editor and "Needs an account — edit to relink" on the card even though it's still linked (GoalsScreen.kt; from 2026-07-10 final review) — reword and decide closed-account UX deliberately
-- [ ] Savings goals: past-deadline goals label the full remaining amount as "need $X/mo" — remainder is correct, "/mo" suffix is wrong (GoalsScreen.kt; from 2026-07-10 final review)
-- [ ] Spending drill-down: panel header "N transactions" counts split lines, not distinct transactions — reword or count distinct txn ids (ReportsScreen.kt; from 2026-07-11 final review)
-- [ ] Spending drill-down: add onSliceClick to PieChart's pointerInput keys (or rememberUpdatedState) — latent stale-closure risk when a reload keeps identical slice values (PieChart.kt; from 2026-07-11 final review)
-- [ ] Spending drill-down: category list truncates to top 10 while the pie draws all slices — thin-slice categories ranked >10 have no row-click fallback and invisible selection highlight (ReportsScreen.kt; pre-existing truncation, noted 2026-07-11)
-- [ ] Spending drill-down tests: cover null-payee/null-category join branch and id-DESC tie-breaker for getTransactionsWithDetailsByDateRange (test-only gap; from 2026-07-11 final review)
+## Known limitations (accepted)
 
-## Planned Features
-
-### High Priority
-
-#### Data Export
-- [ ] CSV export for transactions
-- [ ] CSV export for reports
-- [ ] QIF format export
-- [ ] PDF export for reports
-
-#### Desktop Features
-- [ ] Drag & drop OFX files to import (deferred - experimental APIs unstable)
-- [ ] Drag transactions between accounts
-
-### Medium Priority
-
-#### Investment Enhancements
-- [ ] Dividend tracking and history
-- [ ] Tax lot management (FIFO/LIFO)
-- [ ] Asset allocation analysis
-- [ ] Portfolio rebalancing suggestions
-- [ ] Import brokerage statements
-
-#### Advanced Reports
-- [ ] Net worth over time chart
-- [ ] Cash flow analysis
-- [ ] Year-over-year comparisons
-- [ ] Customizable date ranges for all reports
-- [ ] Tax reports (capital gains, income summary)
-
-#### Search & Filtering
-- [ ] Natural language search ("groceries last month")
-- [ ] Advanced search builder UI
-- [ ] Search history and saved searches
-
-### Low Priority
-
-#### Multi-Device Sync
-- [ ] Local network sync between devices
-- [ ] Syncthing integration
-- [ ] Conflict resolution strategy
-- [ ] Sync status indicators
-
-#### Plaid Integration (Modern Bank Sync)
-- [ ] Plaid API integration
-- [ ] OAuth flow for bank connections
-- [ ] Replace/supplement OFX Direct Connect
-- [ ] Automatic transaction categorization
-
-#### Additional Polish
-- [ ] Illustrations for empty states
-- [ ] Systematic spacing/color/typography audit of older screens
-- [ ] Icon caching optimization
-- [ ] Enhanced error messages with recovery suggestions
-- [ ] Welcome/onboarding flow for first-time users
-
-## Optional Security Enhancements
-*Note: Database is already encrypted with AES-256, these are additional layers*
-
-- [ ] App lock with PIN/password on launch
-- [ ] Biometric authentication (Touch ID/Face ID)
-- [ ] Field-level encryption for account numbers
-- [ ] Session timeout/auto-lock
-
-## Testing & Quality
-*Currently relying on manual testing and type safety*
-
-- [ ] Unit tests for ViewModels
-- [ ] Unit tests for Repositories
-- [ ] Integration tests for database operations
-- [ ] UI tests for critical flows (add transaction, import, sync)
-- [ ] Performance benchmarks
-- [ ] Memory leak detection
-
-## Documentation
-*Current documentation: SECURITY.md, CLAUDE.md, inline code comments*
-
-- [ ] User guide / help documentation
-- [ ] Video tutorials for key features
-- [ ] Developer setup guide
-- [ ] API documentation for repositories
-- [ ] Architecture decision records (ADRs)
-
-## Platform Expansion
-*Currently desktop-only (JVM), Android shell exists but unused*
-
-- [ ] Android app implementation (reuse shared code)
-- [ ] Mobile-specific UI patterns
-- [ ] Platform-specific features (biometrics, notifications)
+- L23: prices are stored in whole cents, so sub-cent NAV precision is lost. The error is under half
+  a cent per share; fixing it would mean migrating every stored price.
+- Full backups (`.fabackup`) don't include OS-keystore bank logins or `preferences.properties`.
+- Net worth adds different currencies without conversion (until 5.2).

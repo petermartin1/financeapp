@@ -56,7 +56,7 @@ Quicken moved to a cloud subscription. Mint shut down. Most modern alternatives 
 - **Reconciliation**, **scheduled/recurring transactions**, **backup & export** (CSV/OFX)
 - **Customizable dashboard**, **dark mode**, **keyboard shortcuts**
 
-See [`ROADMAP.md`](ROADMAP.md) for what's planned (goals, loan/mortgage tracking, multi-currency, tax reporting).
+See [`TODO.md`](TODO.md) for what's planned (capital-gains and tax reports, loan/mortgage tracking, cash-flow forecasting, multi-currency).
 
 ## Security & privacy
 

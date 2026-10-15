@@ -232,11 +232,9 @@ If you discover a security vulnerability:
 ## Security Roadmap
 
 ### Future Enhancements (Optional)
-- [ ] OAuth-based bank connections (via Plaid API)
-- [ ] Hardware security module (HSM) support
-- [ ] Biometric authentication (TouchID/FaceID)
-- [ ] Persistent audit log files
-- [ ] Two-factor authentication for app access
+Tracked in [`TODO.md`](TODO.md): Touch ID / Windows Hello unlock is open (low priority). Plaid,
+hardware-bound keys, a second unlock factor and field-level encryption were considered and
+decided against; the reasons are in TODO.md's "Decided against" section.
 
 ### Industry Limitations
 - OFX protocol cannot be made more secure without bank-side changes

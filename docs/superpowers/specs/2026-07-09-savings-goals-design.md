@@ -7,7 +7,7 @@ Status: Approved
 
 Add savings goals (roadmap #1): a named target amount, optionally with a deadline,
 linked to an account, with visual progress and pacing feedback. Closes the
-headline-feature gap vs. Mint/YNAB/Quicken noted in FUTURE_IDEAS.md #2.
+headline-feature gap vs. Mint/YNAB/Quicken noted in the former FUTURE_IDEAS.md #2.
 
 ## Decisions (settled with user)
 
