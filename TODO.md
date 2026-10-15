@@ -12,12 +12,14 @@ section.
 - **Med**: clearly useful, but you can live without it.
 - **Low**: nice to have. Do it only when it's cheap or you're already in that code.
 
+`[x]` = done (2026-10-15); left in place so the numbering stays stable.
+
 Workflow: fix bugs TDD-style. Write the failing regression test first, then the minimal fix.
 
 ## Suggested next five
 
 1. 1.1 Verify the Chase CSV sign
-2. 1.2 Fix the spending list stopping at the top 10
+2. 1.5 Fill in the security contact email
 3. 2.1 Custom report date ranges
 4. 2.2 Cash-flow forecasting
 5. 3.1 Record sales, then 3.2 the capital-gains report
@@ -29,27 +31,27 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 - [ ] **1.1 High — Verify the Chase CSV preset's amount sign.** `invertAmount` was never checked
       against a real Chase export (left open from C6). If it's wrong, every imported Chase
       transaction has the wrong sign. It takes one sample file to check.
-- [ ] **1.2 High — The spending list stops at the top 10.** `take(10)` cuts the list, but the pie
+- [x] **1.2 High — The spending list stops at the top 10.** `take(10)` cuts the list, but the pie
       draws every slice. Categories ranked below 10 have no row to click, and their selection
       highlight is invisible (`ReportsScreen.kt`). It's a one-line cause, and it hides spending.
-- [ ] **1.3 Med — Past-deadline goals say "need $X/mo".** The amount (the full remainder) is right
+- [x] **1.3 Med — Past-deadline goals say "need $X/mo".** The amount (the full remainder) is right
       but "/mo" is wrong (`GoalsScreen.kt`). Trivial fix for a misleading label.
-- [ ] **1.4 Med — Goals linked to a closed account.** The editor shows "(deleted account)" and the
+- [x] **1.4 Med — Goals linked to a closed account.** The editor shows "(deleted account)" and the
       card says "Needs an account — edit to relink" even though the goal is still linked
       (`GoalsScreen.kt`). Decide how closed accounts should behave (probably show the name with
       "(closed)"), then fix the wording.
 - [ ] **1.5 Med — Fill in the security contact email.** `SECURITY.md` still says
       "[Add contact email]". Matters because the repo is public and invites reports.
-- [ ] **1.6 Low — The drill-down header counts split lines as transactions.** Count distinct
+- [x] **1.6 Low — The drill-down header counts split lines as transactions.** Count distinct
       transaction ids, or say "items" (`ReportsScreen.kt` `DrillDownHeader`).
-- [ ] **1.7 Low — Latent stale closure in `PieChart`.** Add `onSliceClick` to the `pointerInput`
+- [x] **1.7 Low — Latent stale closure in `PieChart`.** Add `onSliceClick` to the `pointerInput`
       keys, or use `rememberUpdatedState` (`PieChart.kt`). There's no visible bug today, but it's a
       one-line fix.
-- [ ] **1.8 Low — Test gap.** Cover the null-payee/null-category join and the id-DESC tie-breaker
+- [x] **1.8 Low — Test gap.** Cover the null-payee/null-category join and the id-DESC tie-breaker
       in `getTransactionsWithDetailsByDateRange`.
-- [ ] **1.9 Low — The import preview doesn't list QIF split lines** (left open from M20). Splits
+- [x] **1.9 Low — The import preview doesn't list QIF split lines** (left open from M20). Splits
       import correctly; you just can't preview them.
-- [ ] **1.10 Low — `SecurityAuditLogger` keeps events in memory only.** Errors already go to
+- [x] **1.10 Low — `SecurityAuditLogger` keeps events in memory only.** Errors already go to
       `CrashLog`. Simplest option: delete the `TODO: persist` comment. Only write audit events to
       disk if you actually want to review them.
 
