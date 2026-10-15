@@ -46,7 +46,7 @@ object GoalProgressCalculator {
         if (isComplete) return GoalProgress(current, percent, remaining, true, 0, true)
         if (nowMs >= deadlineMs) {
             // Past deadline with money still to save: the whole remainder is due now.
-            return GoalProgress(current, percent, remaining, false, remaining, false)
+            return GoalProgress(current, percent, remaining, false, remaining, false, isPastDeadline = true)
         }
 
         val nowDate = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date

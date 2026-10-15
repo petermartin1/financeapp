@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.SavingsGoals
 import com.financeapp.domain.goals.GoalProgressCalculator
 import com.financeapp.domain.model.GoalWithProgress
@@ -20,6 +21,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -34,20 +36,26 @@ class GoalRepositoryImpl(
 
     override fun getGoalsWithProgress(): Flow<List<GoalWithProgress>> =
         combine(goalsChanged, accountRepository.getAccountsWithBalances()) { _, accountsWithBalances ->
-            val goals = withContext(ioDispatcher) {
+            val (goals, closedAccountNames) = withContext(ioDispatcher) {
                 transaction(database) {
-                    SavingsGoals.selectAll()
+                    val goals = SavingsGoals.selectAll()
                         .orderBy(SavingsGoals.createdAt to SortOrder.ASC, SavingsGoals.id to SortOrder.ASC)
                         .map { it.toDomain() }
+                    val closed = Accounts.select(Accounts.id, Accounts.name)
+                        .where { Accounts.isActive eq false }
+                        .associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
+                    goals to closed
                 }
             }
             val now = nowMs()
             goals.map { goal ->
-                // Inactive (closed) accounts aren't in the balances flow, so a goal on one shows
-                // as "needs an account" — deliberately, since it can no longer grow.
+                // Inactive (closed) accounts aren't in the balances flow, so a goal on one gets no
+                // progress or pacing — deliberately, since it can no longer grow — but it keeps
+                // the account's name so the card can say it's closed rather than missing.
                 val linked = goal.accountId?.let { accId ->
                     accountsWithBalances.firstOrNull { it.account.id == accId }
                 }
+                val closedName = if (linked == null) goal.accountId?.let { closedAccountNames[it] } else null
                 GoalWithProgress(
                     goal = goal,
                     progress = GoalProgressCalculator.calculate(
@@ -57,7 +65,8 @@ class GoalRepositoryImpl(
                         deadlineMs = goal.deadlineMs,
                         nowMs = now
                     ),
-                    accountName = linked?.account?.name
+                    accountName = linked?.account?.name ?: closedName,
+                    accountClosed = closedName != null
                 )
             }
         }

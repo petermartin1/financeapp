@@ -106,4 +106,23 @@ class GoalRepositoryTest {
         assertEquals(0, g.progress.currentCents)
         assertNull(g.progress.onTrack)
     }
+    @Test
+    fun `a goal on a closed account keeps the account name and is flagged closed`() = runTest {
+        val closedId = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Old Savings"))
+        val id = goals.createGoal("Car", 100_000, closedId, deadlineMs = null)
+
+        accounts.updateAccount(accounts.getAccountById(closedId)!!.copy(isActive = false))
+        goals.notifyGoalsChanged()
+
+        val g = goals.getGoalsWithProgress().first().single { it.goal.id == id }
+        assertEquals(closedId, g.goal.accountId, "still linked")
+        assertEquals("Old Savings", g.accountName)
+        assertTrue(g.accountClosed)
+    }
+
+    @Test
+    fun `a goal on an open account is not flagged closed`() = runTest {
+        goals.createGoal("Hawaii", 100_000, accountId, deadlineMs = null)
+        assertFalse(goals.getGoalsWithProgress().first().single().accountClosed)
+    }
 }

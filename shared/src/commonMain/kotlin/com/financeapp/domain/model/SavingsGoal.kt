@@ -17,11 +17,13 @@ data class GoalProgress(
     val remainingCents: Long,        // >= 0
     val isComplete: Boolean,
     val neededPerMonthCents: Long?,  // null when no deadline or unlinked
-    val onTrack: Boolean?            // null when no deadline or unlinked
+    val onTrack: Boolean?,           // null when no deadline or unlinked
+    val isPastDeadline: Boolean = false  // deadline passed with money still to save
 )
 
 data class GoalWithProgress(
     val goal: SavingsGoal,
     val progress: GoalProgress,
-    val accountName: String?         // null => "needs an account"
+    val accountName: String?,        // null => "needs an account"
+    val accountClosed: Boolean = false  // linked account is closed (inactive)
 )

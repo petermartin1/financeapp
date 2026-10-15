@@ -90,6 +90,16 @@ class GoalProgressCalculatorTest {
         )
         assertEquals(false, p.onTrack)
         assertEquals(60_000, p.neededPerMonthCents)
+        assertTrue(p.isPastDeadline)
+    }
+
+    @Test
+    fun `a goal before its deadline is not past deadline`() {
+        val p = GoalProgressCalculator.calculate(
+            targetCents = 120_000, balanceCents = 30_000,
+            createdAtMs = ms(2026, 1, 1), deadlineMs = ms(2027, 1, 1), nowMs = ms(2026, 7, 1), timeZone = tz
+        )
+        assertFalse(p.isPastDeadline)
     }
 
     @Test

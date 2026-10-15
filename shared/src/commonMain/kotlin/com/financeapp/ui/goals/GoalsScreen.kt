@@ -162,9 +162,9 @@ private fun GoalCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        item.accountName ?: "Needs an account — edit to relink",
+                        goalAccountLabel(item),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (item.accountName == null) MaterialTheme.colorScheme.error
+                        color = if (item.accountName == null || item.accountClosed) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -205,9 +205,7 @@ private fun GoalCard(
                 )
                 Spacer(Modifier.weight(1f))
                 val deadlinePart = goal.deadlineMs?.let { "by ${formatDeadline(it)}" }
-                val neededPart = progress.neededPerMonthCents
-                    ?.takeIf { it > 0 }
-                    ?.let { "need ${formatCurrency(it)}/mo" }
+                val neededPart = goalNeededLabel(progress)
                 val summary = listOfNotNull(deadlinePart, neededPart).joinToString("  ·  ")
                 if (summary.isNotEmpty()) {
                     Text(
@@ -283,7 +281,7 @@ private fun GoalEditorDialog(
                 ) {
                     OutlinedTextField(
                         value = accounts.firstOrNull { it.id == accountId }?.name
-                            ?: if (initial != null && initial.goal.accountId != null) "(deleted account)" else "",
+                            ?: goalEditorAccountFallback(initial),
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Account") },
