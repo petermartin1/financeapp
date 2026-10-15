@@ -78,6 +78,8 @@ fun PieChart(
                 contentAlignment = Alignment.Center
             ) {
                 val sliceValues = data.map { it.value }
+                // The tap handler outlives recompositions with unchanged slices; always call the latest callback.
+                val currentOnSliceClick by rememberUpdatedState(onSliceClick)
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -93,7 +95,7 @@ fun PieChart(
                                             height = size.height.toFloat(),
                                             values = sliceValues,
                                             centerHoleRatio = centerHoleRatio
-                                        )?.let(onSliceClick)
+                                        )?.let { currentOnSliceClick?.invoke(it) }
                                     }
                                 }
                             } else Modifier
@@ -266,6 +268,8 @@ fun AnimatedPieChart(
                 contentAlignment = Alignment.Center
             ) {
                 val sliceValues = data.map { it.value }
+                // The tap handler outlives recompositions with unchanged slices; always call the latest callback.
+                val currentOnSliceClick by rememberUpdatedState(onSliceClick)
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -281,7 +285,7 @@ fun AnimatedPieChart(
                                             height = size.height.toFloat(),
                                             values = sliceValues,
                                             centerHoleRatio = centerHoleRatio
-                                        )?.let(onSliceClick)
+                                        )?.let { currentOnSliceClick?.invoke(it) }
                                     }
                                 }
                             } else Modifier
