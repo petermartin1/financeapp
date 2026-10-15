@@ -21,6 +21,7 @@ import androidx.compose.ui.window.Dialog
 import com.financeapp.data.fileimport.CsvImportConfig
 import com.financeapp.data.fileimport.DateFormat
 import com.financeapp.data.fileimport.ImportedTransaction
+import com.financeapp.domain.model.Category
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,7 +154,7 @@ fun ImportScreen(
                 Card(modifier = Modifier.fillMaxWidth().height(300.dp)) {
                     LazyColumn(modifier = Modifier.padding(8.dp)) {
                         items(uiState.previewTransactions) { txn ->
-                            TransactionPreviewItem(txn)
+                            TransactionPreviewItem(txn, uiState.allCategories)
                             HorizontalDivider()
                         }
                     }
@@ -374,11 +375,11 @@ fun ImportScreen(
 }
 
 @Composable
-private fun TransactionPreviewItem(txn: ImportedTransaction) {
+private fun TransactionPreviewItem(txn: ImportedTransaction, categories: List<Category>) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(top = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -398,6 +399,26 @@ private fun TransactionPreviewItem(txn: ImportedTransaction) {
             color = if (txn.amount >= 0) Color(0xFF4CAF50) else Color(0xFFF44336)
         )
     }
+    // Split lines exactly as they'll be stored, indented under the transaction.
+    importSplitPreviewLines(txn, categories).forEach { line ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                line.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                formatCurrency(line.amount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    Spacer(Modifier.height(4.dp))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
