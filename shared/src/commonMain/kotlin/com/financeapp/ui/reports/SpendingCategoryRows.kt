@@ -1,6 +1,8 @@
 package com.financeapp.ui.reports
 
 import com.financeapp.domain.model.CategorySpending
+import com.financeapp.domain.reporting.SpendingDetailLine
+import com.financeapp.ui.components.formatCurrency
 
 internal const val COLLAPSED_CATEGORY_ROWS = 10
 
@@ -19,4 +21,13 @@ internal fun spendingCategoryRows(
     val selectedBelow = categories.drop(COLLAPSED_CATEGORY_ROWS)
         .firstOrNull { it.categoryId == selectedCategoryId }
     return if (selectedBelow != null) top + selectedBelow else top
+}
+
+/**
+ * Drill-down header subtitle. Counts distinct transactions: a split purchase contributes one
+ * detail line per split in this category but is still one transaction.
+ */
+internal fun drillDownSummary(amountCents: Long, lines: List<SpendingDetailLine>): String {
+    val count = lines.distinctBy { it.source.transaction.id }.size
+    return "${formatCurrency(amountCents)} · $count transaction${if (count == 1) "" else "s"}"
 }

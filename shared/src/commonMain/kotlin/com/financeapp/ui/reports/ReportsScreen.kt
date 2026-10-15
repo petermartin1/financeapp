@@ -189,7 +189,7 @@ private fun SpendingByCategoryReport(
             item {
                 DrillDownHeader(
                     spending = selectedSpending,
-                    lineCount = selectedLines.size,
+                    lines = selectedLines,
                     onClear = { viewModel.clearSpendingSelection() }
                 )
             }
@@ -280,7 +280,7 @@ private fun CategorySpendingPieChart(
 @Composable
 private fun DrillDownHeader(
     spending: CategorySpending,
-    lineCount: Int,
+    lines: List<SpendingDetailLine>,
     onClear: () -> Unit
 ) {
     Row(
@@ -294,7 +294,7 @@ private fun DrillDownHeader(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "${formatCurrency(spending.amount)} · $lineCount transaction${if (lineCount == 1) "" else "s"}",
+                drillDownSummary(spending.amount, lines),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
