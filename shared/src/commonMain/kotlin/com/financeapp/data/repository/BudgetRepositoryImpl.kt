@@ -96,16 +96,25 @@ class BudgetRepositoryImpl(
 
                 val splitsByTransactionId = loadSplits(monthSources.map { it.id })
 
-                // Spending per category = sum of outflow (negative) lines in that category.
-                val spendingByCategory = expandSpendingLines(monthSources, splitsByTransactionId)
-                    .filter { it.amount < 0 && it.categoryId != null }
-                    .groupBy { it.categoryId }
-                    .mapValues { (_, lines) -> kotlin.math.abs(lines.sumOf { it.amount }) }
-
-                // Get category names
-                val categoryNames = Categories.selectAll().associate {
+                val categoryRows = Categories.selectAll().toList()
+                val categoryNames = categoryRows.associate {
                     it[Categories.id].value.toLong() to it[Categories.name]
                 }
+                val parentOf = categoryRows.associate {
+                    it[Categories.id].value.toLong() to it[Categories.parentId]?.value?.toLong()
+                }
+
+                // Spending per category = sum of outflow (negative) lines in that category or any of
+                // its subcategories, so a "Housing" budget includes "Housing > Rent" (as reports do).
+                val spendingByCategory = HashMap<Long, Long>()
+                expandSpendingLines(monthSources, splitsByTransactionId)
+                    .filter { it.amount < 0 && it.categoryId != null }
+                    .forEach { line ->
+                        for (categoryId in selfAndAncestors(line.categoryId!!, parentOf)) {
+                            spendingByCategory[categoryId] = (spendingByCategory[categoryId] ?: 0L) - line.amount
+                        }
+                    }
+                val budgetedCategoryIds = budgets.map { it.categoryId }.toSet()
 
                     // Combine budgets with spending
                     budgets.map { budget ->
@@ -120,7 +129,9 @@ class BudgetRepositoryImpl(
                             categoryName = categoryNames[budget.categoryId] ?: "Unknown",
                             spent = spent,
                             remaining = remaining,
-                            percentUsed = percentUsed
+                            percentUsed = percentUsed,
+                            rolledIntoParentBudget = selfAndAncestors(budget.categoryId, parentOf)
+                                .drop(1).any { it in budgetedCategoryIds }
                         )
                     }
                 }
@@ -206,6 +217,17 @@ class BudgetRepositoryImpl(
                 .selectAll().where { Categories.type eq CategoryType.EXPENSE.name }
                 .map { it[Categories.id].value.toLong() to it[Categories.name] }
         }
+    }
+
+    /** [categoryId] followed by its parent, grandparent, ... (stops on a cycle). */
+    private fun selfAndAncestors(categoryId: Long, parentOf: Map<Long, Long?>): List<Long> {
+        val chain = mutableListOf(categoryId)
+        var current = parentOf[categoryId]
+        while (current != null && current !in chain) {
+            chain.add(current)
+            current = parentOf[current]
+        }
+        return chain
     }
 
     // Loads split items for the given transaction ids, keyed by transaction id, within the caller's

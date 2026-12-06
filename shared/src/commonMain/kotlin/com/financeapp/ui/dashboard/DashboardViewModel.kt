@@ -1,5 +1,6 @@
 package com.financeapp.ui.dashboard
 
+import com.financeapp.domain.model.monthTotals
 import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.DashboardConfig
@@ -111,8 +112,9 @@ class DashboardViewModel(
                     .sortedByDescending { it.transaction.date }
                     .take(5)
                 val spending = transactionRepository.getSpendingByCategory()
-                val monthlyBudgetTotal = budgetsWithSpending.sumOf { it.budget.amount }
-                val monthlyBudgetSpent = budgetsWithSpending.sumOf { it.spent }
+                val budgetTotals = budgetsWithSpending.monthTotals()
+                val monthlyBudgetTotal = budgetTotals.budgeted
+                val monthlyBudgetSpent = budgetTotals.spent
 
                 _uiState.value.copy(
                     isLoading = false,

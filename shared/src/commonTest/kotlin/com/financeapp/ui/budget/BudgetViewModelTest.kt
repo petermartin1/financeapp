@@ -535,4 +535,33 @@ class BudgetViewModelTest {
         // Should only count April transaction (20000)
         assertEquals(20000L, state.summary.totalSpent)
     }
+
+    // Regression (TODO 0.2): a budgeted subcategory is already inside its budgeted parent, so the
+    // month summary must count it once (not $2,500 + $1,800 budgeted, $1,800 + $1,800 spent).
+    @Test
+    fun `summary counts a budgeted subcategory once`() = runTest(testDispatcher, timeout = 10.seconds) {
+        val housing = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Housing", type = CategoryType.EXPENSE))
+        val rent = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(name = "Rent", type = CategoryType.EXPENSE, parentId = housing)
+        )
+        val dining = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Dining", type = CategoryType.EXPENSE))
+        val checking = accountRepository.insertAccount(TestDataFactory.createTestAccount())
+        budgetRepository.insertOrUpdateBudget(com.financeapp.domain.model.Budget(0, housing, 250_000, 2025, 4))
+        budgetRepository.insertOrUpdateBudget(com.financeapp.domain.model.Budget(0, rent, 180_000, 2025, 4))
+        budgetRepository.insertOrUpdateBudget(com.financeapp.domain.model.Budget(0, dining, 40_000, 2025, 4))
+        transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = checking, categoryId = rent, amount = -180_000, date = testDate(2025, 4, 1))
+        )
+        transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = checking, categoryId = dining, amount = -6_500, date = testDate(2025, 4, 9))
+        )
+
+        viewModel.loadBudgets(2025, 4)
+        val state = waitForState { !it.isLoading && it.selectedMonth == 4 && it.summary.budgets.size == 3 }
+
+        assertEquals(290_000L, state.summary.totalBudgeted)
+        assertEquals(186_500L, state.summary.totalSpent)
+        assertEquals(103_500L, state.summary.totalRemaining)
+        assertEquals(3, state.summary.budgets.size, "every budget row is still listed")
+    }
 }

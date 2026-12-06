@@ -112,5 +112,39 @@ class DashboardViewModelTest {
         assertEquals(70_000L, vm.uiState.value.monthlyBudgetTotal)
         vm.cleanup()
     }
-}
 
+    // Regression (TODO 0.2): budgets roll up subcategories, so when "Housing" and "Housing > Rent"
+    // are both budgeted, the Housing budget already contains rent. Month totals count it once.
+    @Test
+    fun `budget widget totals count a budgeted subcategory once`() = runTest(testDispatcher, timeout = 10.seconds) {
+        val accounts = AccountRepositoryImpl(database, testDispatcher)
+        val transactions = TransactionRepositoryImpl(database, testDispatcher)
+        val budgets = BudgetRepositoryImpl(database, testDispatcher)
+        val categories = CategoryRepositoryImpl(database, testDispatcher)
+        val housing = categories.insertCategory(TestDataFactory.createTestCategory(name = "Housing", type = CategoryType.EXPENSE))
+        val rent = categories.insertCategory(
+            TestDataFactory.createTestCategory(name = "Rent", type = CategoryType.EXPENSE, parentId = housing)
+        )
+        val checking = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+        budgets.insertOrUpdateBudget(Budget(0, housing, 250_000, 2026, 9))
+        budgets.insertOrUpdateBudget(Budget(0, rent, 180_000, 2026, 9))
+        transactions.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = checking, categoryId = rent, amount = -180_000, date = LocalDate(2026, 9, 1))
+        )
+
+        val vm = DashboardViewModel(
+            accounts, transactions, PreferencesRepositoryImpl(InMemoryPrefs()), budgets,
+            today = { LocalDate(2026, 9, 15) }
+        )
+        viewModel = vm
+        try {
+            testScheduler.runCurrent()
+            assertEquals(250_000L, vm.uiState.value.monthlyBudgetTotal)
+            assertEquals(180_000L, vm.uiState.value.monthlyBudgetSpent)
+        } finally {
+            // The VM re-checks the month on a timer; stop it even when an assertion fails, or
+            // runTest keeps draining virtual time forever.
+            vm.cleanup()
+        }
+    }
+}

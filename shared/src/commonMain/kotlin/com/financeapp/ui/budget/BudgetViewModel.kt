@@ -1,5 +1,6 @@
 package com.financeapp.ui.budget
 
+import com.financeapp.domain.model.monthTotals
 import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.Budget
@@ -40,8 +41,9 @@ class BudgetViewModel(
             .map { budgetsWithSpending ->
                 val sortedBudgets = budgetsWithSpending.sortedByDescending { it.percentUsed }
 
-                val totalBudgeted = budgetsWithSpending.sumOf { it.budget.amount }
-                val totalSpent = budgetsWithSpending.sumOf { it.spent }
+                val totals = budgetsWithSpending.monthTotals()
+                val totalBudgeted = totals.budgeted
+                val totalSpent = totals.spent
 
                 val summary = BudgetSummary(
                     totalBudgeted = totalBudgeted,

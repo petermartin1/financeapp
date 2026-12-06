@@ -658,4 +658,101 @@ class BudgetRepositoryTest {
             cancelAndConsumeRemainingEvents()
         }
     }
+
+    // ============================================
+    // Subcategory roll-up (regression, TODO 0.2)
+    // ============================================
+
+    private suspend fun expense(name: String, parentId: Long? = null) = categoryRepository.insertCategory(
+        TestDataFactory.createTestCategory(name = name, type = CategoryType.EXPENSE, parentId = parentId)
+    )
+
+    private suspend fun spend(categoryId: Long, cents: Long, day: Int = 5) = transactionRepository.insertTransaction(
+        TestDataFactory.createTestTransaction(
+            accountId = testAccountId, categoryId = categoryId, amount = -cents, date = testDate(2025, 3, day)
+        )
+    )
+
+    private suspend fun budgetsFor(year: Int, month: Int): List<com.financeapp.domain.model.BudgetWithSpending> {
+        var result: List<com.financeapp.domain.model.BudgetWithSpending> = emptyList()
+        budgetRepository.getBudgetsWithSpendingByMonth(year, month).test(timeout = 5.seconds) {
+            result = awaitItem()
+            cancelAndConsumeRemainingEvents()
+        }
+        return result
+    }
+
+    @Test
+    fun `a parent category budget counts spending in its subcategories`() = runTest {
+        val housing = expense("Housing")
+        val rent = expense("Rent", parentId = housing)
+        budgetRepository.insertOrUpdateBudget(Budget(0, housing, 200_000, 2025, 3))
+        spend(rent, 180_000)
+        spend(housing, 5_000)
+
+        val housingBudget = budgetsFor(2025, 3).single()
+        assertEquals(185_000L, housingBudget.spent)
+        assertEquals(15_000L, housingBudget.remaining)
+        assertEquals(92, housingBudget.percentUsed)
+    }
+
+    @Test
+    fun `a budget counts spending two levels below it`() = runTest {
+        val auto = expense("Auto")
+        val service = expense("Service", parentId = auto)
+        val tires = expense("Tires", parentId = service)
+        budgetRepository.insertOrUpdateBudget(Budget(0, auto, 50_000, 2025, 3))
+        spend(tires, 42_000)
+
+        assertEquals(42_000L, budgetsFor(2025, 3).single().spent)
+    }
+
+    @Test
+    fun `a subcategory's split line counts toward its parent's budget`() = runTest {
+        val housing = expense("Housing")
+        val repairs = expense("Repairs", parentId = housing)
+        val dining = expense("Dining")
+        budgetRepository.insertOrUpdateBudget(Budget(0, housing, 100_000, 2025, 3))
+        val txnId = spend(dining, 10_000)
+        tagRepository.setSplitsForTransaction(
+            txnId,
+            listOf(
+                SplitItem(transactionId = txnId, categoryId = repairs, amount = -7_000, memo = null),
+                SplitItem(transactionId = txnId, categoryId = dining, amount = -3_000, memo = null)
+            )
+        )
+
+        assertEquals(7_000L, budgetsFor(2025, 3).single().spent)
+    }
+
+    @Test
+    fun `when parent and child are both budgeted the child is marked as rolled into the parent`() = runTest {
+        val housing = expense("Housing")
+        val rent = expense("Rent", parentId = housing)
+        val other = expense("Other")
+        budgetRepository.insertOrUpdateBudget(Budget(0, housing, 250_000, 2025, 3))
+        budgetRepository.insertOrUpdateBudget(Budget(0, rent, 180_000, 2025, 3))
+        budgetRepository.insertOrUpdateBudget(Budget(0, other, 10_000, 2025, 3))
+        spend(rent, 180_000)
+        spend(housing, 20_000)
+
+        val budgets = budgetsFor(2025, 3).associateBy { it.budget.categoryId }
+        assertEquals(200_000L, budgets.getValue(housing).spent, "parent includes the child's spending")
+        assertEquals(180_000L, budgets.getValue(rent).spent, "child counts only its own subtree")
+        assertTrue(budgets.getValue(rent).rolledIntoParentBudget)
+        assertFalse(budgets.getValue(housing).rolledIntoParentBudget)
+        assertFalse(budgets.getValue(other).rolledIntoParentBudget)
+    }
+
+    @Test
+    fun `spending in a sibling or a parent does not count toward a child budget`() = runTest {
+        val housing = expense("Housing")
+        val rent = expense("Rent", parentId = housing)
+        val utilities = expense("Utilities", parentId = housing)
+        budgetRepository.insertOrUpdateBudget(Budget(0, rent, 180_000, 2025, 3))
+        spend(utilities, 9_000)
+        spend(housing, 1_000)
+
+        assertEquals(0L, budgetsFor(2025, 3).single().spent)
+    }
 }
