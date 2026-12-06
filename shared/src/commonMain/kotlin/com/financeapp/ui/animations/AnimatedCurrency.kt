@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.financeapp.ui.components.formatCurrency
 import kotlin.math.roundToLong
 
 /**
@@ -35,18 +36,22 @@ fun AnimatedCurrency(
         stiffness = Spring.StiffnessLow
     )
 ) {
-    var previousAmount by remember { mutableStateOf(amountCents) }
-    val animatedAmount by animateFloatAsState(
-        targetValue = amountCents.toFloat(),
-        animationSpec = animationSpec,
-        label = "currency_animation"
-    )
+    // Animate a 0..1 progress fraction and interpolate in whole cents. Animating the amount itself
+    // as a Float is exact only up to 16,777,216 cents, so large balances settled on the wrong cent.
+    var fromCents by remember { mutableLongStateOf(amountCents) }
+    var toCents by remember { mutableLongStateOf(amountCents) }
+    val progress = remember { Animatable(1f) }
 
     LaunchedEffect(amountCents) {
-        previousAmount = animatedAmount.roundToLong()
+        if (amountCents != toCents) {
+            fromCents = interpolateCents(fromCents, toCents, progress.value)
+            toCents = amountCents
+            progress.snapTo(0f)
+            progress.animateTo(1f, animationSpec)
+        }
     }
 
-    val displayAmount = animatedAmount.roundToLong()
+    val displayAmount = interpolateCents(fromCents, toCents, progress.value)
     val formattedAmount = formatCurrency(displayAmount)
 
     val textColor = color ?: when {
@@ -157,10 +162,6 @@ fun AnimatedPercentage(
     )
 }
 
-private fun formatCurrency(cents: Long): String {
-    val absCents = kotlin.math.abs(cents)
-    val wholeDollars = absCents / 100
-    val centsPart = absCents % 100
-    val sign = if (cents < 0) "-" else ""
-    return "$sign$$wholeDollars.${centsPart.toString().padStart(2, '0')}"
-}
+/** The value shown at [fraction] of the way from [from] to [to]; exactly [to] once settled at 1. */
+private fun interpolateCents(from: Long, to: Long, fraction: Float): Long =
+    if (fraction == 1f) to else from + ((to - from) * fraction.toDouble()).roundToLong()
