@@ -28,7 +28,9 @@ class ReconcileViewModel(
     val uiState: StateFlow<ReconcileUiState> = _uiState.asStateFlow()
 
     fun startReconciliation(accountId: Long, statementDate: LocalDate, statementBalance: Long) {
-        _uiState.value = _uiState.value.copy(
+        // Start from a fresh state: the view model outlives a session, so copying the previous
+        // state would carry over isCompleted (closing the new session at once) and stale rows.
+        _uiState.value = ReconcileUiState(
             accountId = accountId,
             statementDate = statementDate,
             statementBalance = statementBalance,
