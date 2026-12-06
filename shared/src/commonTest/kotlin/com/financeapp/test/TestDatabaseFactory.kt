@@ -11,9 +11,12 @@ import com.financeapp.db.schema.*
  * This creates a fresh database with all tables for each test.
  * The database is in-memory only and will be discarded after tests complete.
  */
+private val databaseCounter = java.util.concurrent.atomic.AtomicLong()
+
 fun createTestDatabase(): Database {
+    // The counter keeps two databases created in the same millisecond from sharing one H2 instance.
     val db = Database.connect(
-        url = "jdbc:h2:mem:test_${System.currentTimeMillis()};DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
+        url = "jdbc:h2:mem:test_${System.currentTimeMillis()}_${databaseCounter.incrementAndGet()};DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
         driver = "org.h2.Driver"
     )
 
