@@ -147,8 +147,7 @@ class SnapshotScheduler(
 
         return try {
             val snapshotId = performanceRepository.createPortfolioSnapshot(type)
-            val now = Clock.System.now().toEpochMilliseconds()
-            _lastSnapshotTime.value = now
+            _lastSnapshotTime.value = now().toEpochMilliseconds()
 
             Result.success(snapshotId)
         } catch (e: Exception) {
@@ -165,7 +164,7 @@ class SnapshotScheduler(
      */
     suspend fun cleanupOldSnapshots(daysToKeep: Int = 365): Result<Unit> {
         return try {
-            val cutoffDate = Clock.System.now().toEpochMilliseconds() - (daysToKeep * 24 * 60 * 60 * 1000L)
+            val cutoffDate = now().toEpochMilliseconds() - (daysToKeep * 24 * 60 * 60 * 1000L)
             performanceRepository.deleteSnapshotsBefore(cutoffDate)
             Result.success(Unit)
         } catch (e: Exception) {
@@ -176,8 +175,8 @@ class SnapshotScheduler(
     /**
      * Calculate delay until a specific hour of the day (timezone-aware for DST)
      */
-    private fun calculateDelayUntilTime(hourOfDay: Int): Long {
-        val now = Clock.System.now()
+    internal fun calculateDelayUntilTime(hourOfDay: Int): Long {
+        val now = this.now()
         val tz = TimeZone.currentSystemDefault()
         val nowLocal = now.toLocalDateTime(tz)
 
@@ -199,8 +198,8 @@ class SnapshotScheduler(
      * @param dayOfWeek 1 = Monday, 7 = Sunday (ISO-8601)
      * @param hourOfDay Hour in 24-hour format (0-23)
      */
-    private fun calculateDelayUntilWeeklyTime(dayOfWeek: Int, hourOfDay: Int): Long {
-        val now = Clock.System.now()
+    internal fun calculateDelayUntilWeeklyTime(dayOfWeek: Int, hourOfDay: Int): Long {
+        val now = this.now()
         val tz = TimeZone.currentSystemDefault()
         val nowLocal = now.toLocalDateTime(tz)
         // Guard the index even though current callers pass 1..7 (R18).
@@ -226,8 +225,8 @@ class SnapshotScheduler(
      * @param dayOfMonth Day of month (1-31)
      * @param hourOfDay Hour in 24-hour format (0-23)
      */
-    private fun calculateDelayUntilMonthlyTime(dayOfMonth: Int, hourOfDay: Int): Long {
-        val now = Clock.System.now()
+    internal fun calculateDelayUntilMonthlyTime(dayOfMonth: Int, hourOfDay: Int): Long {
+        val now = this.now()
         val tz = TimeZone.currentSystemDefault()
         val nowLocal = now.toLocalDateTime(tz)
 
