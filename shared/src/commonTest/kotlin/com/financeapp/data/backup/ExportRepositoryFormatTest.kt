@@ -1,0 +1,317 @@
+package com.financeapp.data.backup
+
+import com.financeapp.data.repository.AccountRepositoryImpl
+import com.financeapp.data.repository.BudgetRepositoryImpl
+import com.financeapp.data.repository.CategoryRepositoryImpl
+import com.financeapp.data.repository.PayeeRepositoryImpl
+import com.financeapp.data.repository.TransactionRepositoryImpl
+import com.financeapp.db.schema.SplitItems
+import com.financeapp.domain.model.AccountType
+import com.financeapp.domain.model.Budget
+import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.ExportFormat
+import com.financeapp.domain.model.ExportOptions
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.createTestDatabase
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** What the CSV and OFX exports actually write, row by row, from a real in-memory database. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ExportRepositoryFormatTest {
+
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val database = createTestDatabase()
+    private val accounts = AccountRepositoryImpl(database, dispatcher)
+    private val transactions = TransactionRepositoryImpl(database, dispatcher)
+    private val categories = CategoryRepositoryImpl(database, dispatcher)
+    private val payees = PayeeRepositoryImpl(database, dispatcher)
+    private val export = ExportRepository(database)
+    private val march15 = LocalDate(2026, 3, 15)
+
+    private fun account(name: String = "Checking", type: AccountType = AccountType.CHECKING, institution: String? = "Test Bank", active: Boolean = true) =
+        runBlocking { accounts.insertAccount(TestDataFactory.createTestAccount(name = name, type = type, institution = institution, isActive = active)) }
+
+    private fun txn(
+        accountId: Long, amount: Long, memo: String? = null, payeeId: Long? = null, categoryId: Long? = null,
+        cleared: Boolean = false, reconciled: Boolean = false, importId: String? = null, date: LocalDate = march15
+    ) = runBlocking {
+        transactions.insertTransaction(
+            TestDataFactory.createTestTransaction(
+                accountId = accountId, date = date, amount = amount, memo = memo, payeeId = payeeId,
+                categoryId = categoryId, isCleared = cleared, isReconciled = reconciled, importId = importId
+            )
+        )
+    }
+
+    private fun category(name: String, type: CategoryType = CategoryType.EXPENSE) =
+        runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = name, type = type)) }
+
+    private fun payee(name: String) = runBlocking { payees.insertPayee(TestDataFactory.createTestPayee(name = name)) }
+
+    private fun csv(options: ExportOptions = ExportOptions()) = export.exportTransactions(options)
+    private fun csvRows(options: ExportOptions = ExportOptions()) = csv(options).first.trimEnd('\n').lines().drop(1)
+    private fun ofx(options: ExportOptions = ExportOptions(format = ExportFormat.OFX)) = export.exportTransactions(options)
+
+    // --- CSV ---
+
+    @Test
+    fun `a CSV row carries the date, names, signed amount and flags`() {
+        val checking = account("Checking")
+        txn(checking, -123_456_789, memo = "weekly", payeeId = payee("Acme Market"), categoryId = category("Groceries"), cleared = true)
+
+        val (content, count) = csv()
+
+        assertEquals(1, count)
+        assertEquals(
+            "Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled\n" +
+                "2026-03-15,Checking,Acme Market,Groceries,-1234567.89,weekly,Y,N\n",
+            content
+        )
+    }
+
+    @Test
+    fun `cents are always written with two decimals and the right sign`() {
+        val checking = account()
+        txn(checking, 5, memo = "a")
+        txn(checking, -5, memo = "b")
+        txn(checking, 0, memo = "c")
+        txn(checking, 100, memo = "d")
+        txn(checking, -1_000_000_000_01, memo = "e")
+
+        val amounts = csvRows().associate { row -> row.split(",").let { it[5] to it[4] } }
+        assertEquals(mapOf("a" to "0.05", "b" to "-0.05", "c" to "0.00", "d" to "1.00", "e" to "-1000000000.01"), amounts)
+    }
+
+    @Test
+    fun `a transaction without payee, category or memo leaves those fields empty`() {
+        txn(account("Wallet"), -5_000, memo = null)
+        assertEquals(listOf("2026-03-15,Wallet,,,-50.00,,N,N"), csvRows())
+    }
+
+    @Test
+    fun `commas, quotes and line breaks are quoted the CSV way`() {
+        val checking = account("Joint, Main")
+        txn(checking, -100, memo = "say \"hi\"", payeeId = payee("Smith, \"Jr\""))
+        txn(checking, -200, memo = "line1\nline2")
+
+        val content = csv().first
+        assertTrue(content.contains("2026-03-15,\"Joint, Main\",\"Smith, \"\"Jr\"\"\",,-1.00,\"say \"\"hi\"\"\",N,N\n"), content)
+        assertTrue(content.contains(",-2.00,\"line1\nline2\",N,N\n"), content)
+    }
+
+    @Test
+    fun `excluding cleared transactions drops them from the file and the count`() {
+        val checking = account()
+        txn(checking, -100, memo = "cleared", cleared = true)
+        txn(checking, -200, memo = "open")
+
+        val (content, count) = csv(ExportOptions(includeCleared = false))
+        assertEquals(1, count)
+        assertFalse(content.contains("cleared"))
+        assertTrue(content.contains("open"))
+    }
+
+    @Test
+    fun `excluding reconciled transactions drops them but keeps merely cleared ones`() {
+        val checking = account()
+        txn(checking, -100, memo = "reconciled", cleared = true, reconciled = true)
+        txn(checking, -200, memo = "cleared only", cleared = true)
+
+        val (content, count) = csv(ExportOptions(includeReconciled = false))
+        assertEquals(1, count)
+        assertFalse(content.contains(",reconciled,"))
+        assertTrue(content.contains("cleared only,Y,N"))
+    }
+
+    @Test
+    fun `exporting one account leaves the others out`() {
+        val checking = account("Checking")
+        val savings = account("Savings", AccountType.SAVINGS)
+        txn(checking, -100, memo = "from checking")
+        txn(savings, 900, memo = "from savings")
+
+        val (content, count) = csv(ExportOptions(accountId = savings))
+        assertEquals(1, count)
+        assertTrue(content.contains("Savings,,,9.00,from savings"))
+        assertFalse(content.contains("from checking"))
+    }
+
+    @Test
+    fun `an empty database exports just the header`() {
+        val (content, count) = csv()
+        assertEquals(0, count)
+        assertEquals("Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled\n", content)
+    }
+
+    @Ignore("BUG 0.50: CSV export allows formula injection; text starting with = + - @ must be prefixed with '")
+    @Test
+    fun `text that a spreadsheet would run as a formula is neutralised`() {
+        txn(account(), -100, memo = "=HYPERLINK(\"http://evil\",\"x\")", payeeId = payee("@SUM(A1)"))
+        val row = csvRows().single()
+        assertTrue(row.contains("'@SUM(A1)"), row)
+        assertTrue(row.contains("'=HYPERLINK"), row)
+    }
+
+    @Ignore("BUG 0.50: a carriage return in a field is not quoted, so the row splits in spreadsheets")
+    @Test
+    fun `a carriage return inside a field is quoted`() {
+        txn(account(), -100, memo = "a\rb")
+        assertTrue(csv().first.contains(",\"a\rb\","), csv().first)
+    }
+
+    @Ignore("BUG 0.49: transaction export drops splits; a split transaction must export one row per split line")
+    @Test
+    fun `a split transaction exports each split line with its category`() {
+        val checking = account()
+        val groceries = category("Groceries")
+        val household = category("Household")
+        val id = txn(checking, -10_000, memo = "Costco")
+        transaction(database) {
+            SplitItems.insert { it[transactionId] = id.toInt(); it[categoryId] = groceries.toInt(); it[amount] = -6_000 }
+            SplitItems.insert { it[transactionId] = id.toInt(); it[categoryId] = household.toInt(); it[amount] = -4_000 }
+        }
+        val rows = csvRows()
+        assertEquals(2, rows.size, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains("Groceries") && it.contains("-60.00") })
+        assertTrue(rows.any { it.contains("Household") && it.contains("-40.00") })
+    }
+
+    // --- accounts, categories, budgets ---
+
+    @Test
+    fun `the accounts export lists type, institution, currency and whether each is open`() {
+        account("Checking", AccountType.CHECKING, institution = "First, National")
+        account("Old Card", AccountType.CREDIT_CARD, institution = null, active = false)
+
+        val (content, count) = export.exportAccounts()
+        assertEquals(2, count)
+        assertEquals(
+            "Name,Type,Institution,Currency,Active\n" +
+                "Checking,CHECKING,\"First, National\",USD,Y\n" +
+                "Old Card,CREDIT_CARD,,USD,N\n",
+            content
+        )
+    }
+
+    @Test
+    fun `the categories export lists each category with its type`() {
+        runBlocking {
+            categories.insertCategory(TestDataFactory.createTestCategory(name = "Salary", type = CategoryType.INCOME, icon = "work", color = "#00FF00"))
+        }
+        category("Dining, Out")
+        val (content, count) = export.exportCategories()
+        assertEquals(2, count)
+        assertEquals("Name,Type,Icon,Color\nSalary,INCOME,work,#00FF00\n\"Dining, Out\",EXPENSE,,\n", content)
+    }
+
+    @Test
+    fun `budgets export in calendar order with amounts in dollars`() {
+        val groceries = category("Groceries")
+        val rent = category("Rent")
+        val budgets = BudgetRepositoryImpl(database, dispatcher)
+        runBlocking {
+            budgets.insertOrUpdateBudget(Budget(categoryId = rent, amount = 250_000, year = 2026, month = 2))
+            budgets.insertOrUpdateBudget(Budget(categoryId = groceries, amount = 60_050, year = 2026, month = 1))
+            budgets.insertOrUpdateBudget(Budget(categoryId = groceries, amount = 5, year = 2025, month = 12))
+        }
+        val (content, count) = export.exportBudgets()
+        assertEquals(3, count)
+        assertEquals(
+            "Category,Amount,Year,Month\n" +
+                "Groceries,0.05,2025,12\n" +
+                "Groceries,600.50,2026,1\n" +
+                "Rent,2500.00,2026,2\n",
+            content
+        )
+    }
+
+    // --- OFX ---
+
+    @Test
+    fun `an OFX statement line has the type, date, amount, id, name and memo`() {
+        val checking = account()
+        val id = txn(checking, -123_456_789, memo = "Tom & Jerry's", payeeId = payee("A&B <Shop>"))
+
+        val (content, count) = ofx()
+        assertEquals(1, count)
+        assertTrue(content.contains(
+            "<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>20260315</DTPOSTED>\n<TRNAMT>-1234567.89</TRNAMT>\n" +
+                "<FITID>LOCAL-$id</FITID>\n<NAME>A&amp;B &lt;Shop&gt;</NAME>\n<MEMO>Tom &amp; Jerry&apos;s</MEMO>\n</STMTTRN>"
+        ), content)
+    }
+
+    @Test
+    fun `deposits and zero amounts are credits, and a missing payee is Unknown`() {
+        val checking = account()
+        txn(checking, 0)
+        txn(checking, 1)
+        val content = ofx().first
+        assertEquals(2, Regex("<TRNTYPE>CREDIT</TRNTYPE>").findAll(content).count())
+        assertTrue(content.contains("<TRNAMT>0.01</TRNAMT>"))
+        assertTrue(content.contains("<NAME>Unknown</NAME>"))
+        assertFalse(content.contains("<MEMO>"), "no MEMO element when there is no memo")
+    }
+
+    @Test
+    fun `savings and investment cash map to their OFX account types`() {
+        val savings = account("Savings", AccountType.SAVINGS)
+        val brokerage = account("Brokerage", AccountType.INVESTMENT)
+        txn(savings, 100)
+        txn(brokerage, 200)
+        val content = ofx().first
+        assertTrue(content.contains("<ACCTID>$savings</ACCTID>\n<ACCTTYPE>SAVINGS</ACCTTYPE>"), content)
+        assertTrue(content.contains("<ACCTID>$brokerage</ACCTID>\n<ACCTTYPE>MONEYMRKT</ACCTTYPE>"), content)
+    }
+
+    @Test
+    fun `bank and card accounts go in separate message sets and empty accounts are skipped`() {
+        val checking = account("Checking")
+        val card = account("Visa", AccountType.CREDIT_CARD)
+        account("Unused")
+        txn(checking, -100)
+        txn(card, -200)
+
+        val content = ofx().first
+        assertEquals(1, Regex("<STMTTRNRS>").findAll(content).count(), "only accounts with transactions get a statement")
+        assertEquals(1, Regex("<CCSTMTTRNRS>").findAll(content).count())
+        assertTrue(content.indexOf("<BANKMSGSRSV1>") < content.indexOf("<CREDITCARDMSGSRSV1>"))
+        assertTrue(content.trimEnd().endsWith("</OFX>"))
+    }
+
+    @Test
+    fun `the OFX export honours the cleared and reconciled filters`() {
+        val checking = account()
+        txn(checking, -100, cleared = true, reconciled = true)
+        txn(checking, -200, cleared = true)
+        txn(checking, -300)
+
+        assertEquals(2, ofx(ExportOptions(format = ExportFormat.OFX, includeReconciled = false)).second)
+        assertEquals(1, ofx(ExportOptions(format = ExportFormat.OFX, includeCleared = false)).second)
+    }
+
+    @Test
+    fun `an OFX export with no transactions has no statements`() {
+        account()
+        val (content, count) = ofx()
+        assertEquals(0, count)
+        assertFalse(content.contains("<BANKMSGSRSV1>"))
+        assertFalse(content.contains("<CREDITCARDMSGSRSV1>"))
+    }
+
+    @Ignore("BUG 0.52: exported OFX 1.02 lacks the required SIGNONMSGSRSV1 sign-on response")
+    @Test
+    fun `the OFX export includes the sign-on response that OFX 1-02 requires`() {
+        txn(account(), -100)
+        assertTrue(ofx().first.contains("<SIGNONMSGSRSV1>"))
+    }
+}
