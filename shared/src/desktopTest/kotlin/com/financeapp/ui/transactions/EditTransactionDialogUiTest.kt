@@ -1,0 +1,316 @@
+package com.financeapp.ui.transactions
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.SplitItem
+import com.financeapp.domain.model.TransactionWithDetails
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.testDate
+import com.financeapp.ui.UiTestEnv
+import kotlinx.coroutines.flow.first
+import kotlinx.datetime.LocalDate
+import org.junit.Rule
+import kotlin.test.AfterTest
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class EditTransactionDialogUiTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+    private val env = UiTestEnv()
+
+    @AfterTest
+    fun tearDown() = env.close()
+
+    private data class Saved(
+        val categoryId: Long?, val memo: String?, val date: LocalDate, val cleared: Boolean,
+        val tagIds: List<Long>, val splits: List<SplitItem>?
+    )
+
+    private val saved = mutableListOf<Saved>()
+    private var deleted = 0
+    private var dismissed = 0
+
+    private val account = env.db { env.accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking")) }
+    private val groceries = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Groceries")) }
+    private val salary = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Salary", type = CategoryType.INCOME)) }
+
+    private fun insert(
+        amount: Long = -1_234,
+        categoryId: Long? = groceries,
+        cleared: Boolean = false,
+        reconciled: Boolean = false,
+        importedName: String? = null
+    ): TransactionWithDetails = env.db {
+        val payee = env.payees.insertPayee(TestDataFactory.createTestPayee(name = "Trader Joe's"))
+        val id = env.transactions.insertTransaction(
+            TestDataFactory.createTestTransaction(
+                accountId = account, amount = amount, payeeId = payee, categoryId = categoryId,
+                memo = "weekly", isCleared = cleared, isReconciled = reconciled,
+                importedName = importedName, date = testDate(2024, 7, 4)
+            )
+        )
+        env.transactions.getTransactionsWithDetailsByAccount(account).first().single { it.transaction.id == id }
+    }
+
+    private fun show(txn: TransactionWithDetails, initialTagIds: List<Long> = emptyList()) {
+        compose.setContent {
+            MaterialTheme {
+                EditTransactionDialog(
+                    transaction = txn,
+                    onDismiss = { dismissed++ },
+                    onSave = { categoryId, memo, date, cleared, tagIds, splits ->
+                        saved += Saved(categoryId, memo, date, cleared, tagIds, splits)
+                    },
+                    onDelete = { deleted++ },
+                    initialTagIds = initialTagIds
+                )
+            }
+        }
+        // The split switch only appears once existing splits have loaded.
+        waitForText("Split across categories")
+    }
+
+    private fun waitForText(text: String) = compose.waitUntil(5_000) {
+        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+    // Split lines have their own "Memo" fields above it; the transaction's memo is the last one.
+    private fun memoField() = compose.onAllNodes(hasSetTextAction() and hasText("Memo")).let {
+        it[it.fetchSemanticsNodes().size - 1]
+    }
+    private fun save() = compose.onNodeWithText("Save")
+
+    @Test
+    fun showsThePayeeTheUnsignedAmountAndTheImportedName() {
+        show(insert(amount = -1_234, importedName = "TRADER JOES #123"))
+
+        compose.onNodeWithText("Trader Joe's").assertExists()
+        compose.onNodeWithText("$12.34").assertExists()
+        compose.onNodeWithText("Imported as: TRADER JOES #123").assertExists()
+    }
+
+    @Test
+    fun savingWithoutChangesKeepsEverythingAndLeavesSplitsUntouched() {
+        show(insert())
+        waitForText("Groceries")
+        save().performClick()
+
+        assertEquals(Saved(groceries, "weekly", testDate(2024, 7, 4), false, emptyList(), null), saved.single())
+    }
+
+    @Test
+    fun aClearedMemoIsSavedAsNoMemo() {
+        show(insert())
+        memoField().performTextClearance()
+        save().performClick()
+
+        assertNull(saved.single().memo)
+    }
+
+    @Test
+    fun anEditedMemoAndTheClearedFlagAreSaved() {
+        show(insert(cleared = false))
+        memoField().performTextClearance()
+        memoField().performTextInput("monthly")
+        compose.onNode(isToggleable()).performClick()
+        save().performClick()
+
+        assertEquals("monthly", saved.single().memo)
+        assertTrue(saved.single().cleared)
+    }
+
+    @Test
+    fun anExpenseOffersOnlyExpenseCategoriesAndSavesTheNewChoice() {
+        val dining = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Dining")) }
+        show(insert())
+        waitForText("Groceries")
+        compose.onNodeWithText("Groceries").performClick()
+        assertTrue(compose.onAllNodesWithText("Salary").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Dining").performClick()
+        save().performClick()
+
+        assertEquals(dining, saved.single().categoryId)
+    }
+
+    @Test
+    fun aDepositOffersIncomeCategories() {
+        show(insert(amount = 500_000, categoryId = null))
+        compose.onNodeWithText("Category").performClick()
+
+        compose.onNodeWithText("Salary").assertExists()
+        assertTrue(compose.onAllNodesWithText("Groceries").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aCategoryDeletedWhileTheDialogIsOpenIsNotSaved() {
+        show(insert())
+        waitForText("Groceries")
+
+        env.db { env.categories.deleteCategory(groceries) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Groceries").fetchSemanticsNodes().isEmpty() }
+        save().performClick()
+
+        assertNull(saved.single().categoryId)
+    }
+
+    @Test
+    fun existingSplitsLoadIntoTheEditorAndSaveBackUnchanged() {
+        val txn = insert(amount = -1_234)
+        env.db {
+            env.tags.setSplitsForTransaction(txn.transaction.id, listOf(
+                SplitItem(transactionId = txn.transaction.id, categoryId = groceries, amount = -800),
+                SplitItem(transactionId = txn.transaction.id, categoryId = null, amount = -434)
+            ))
+        }
+        show(txn)
+        waitForText("Fully assigned")
+        compose.onNodeWithText("8.00").assertExists()
+        compose.onNodeWithText("4.34").assertExists()
+        save().performClick()
+
+        val splits = saved.single().splits!!
+        assertEquals(listOf(-800L, -434L), splits.map { it.amount })
+        assertEquals(listOf(groceries, null), splits.map { it.categoryId })
+        assertTrue(splits.all { it.transactionId == txn.transaction.id })
+    }
+
+    @Test
+    fun turningOffAnExistingSplitSavesAnEmptyListToRemoveIt() {
+        val txn = insert(amount = -1_000)
+        env.db {
+            env.tags.setSplitsForTransaction(txn.transaction.id, listOf(
+                SplitItem(transactionId = txn.transaction.id, categoryId = null, amount = -500),
+                SplitItem(transactionId = txn.transaction.id, categoryId = null, amount = -500)
+            ))
+        }
+        show(txn)
+        waitForText("Fully assigned")
+        compose.onNodeWithText("Split across categories").performClick()
+        save().performClick()
+
+        assertEquals(emptyList(), saved.single().splits)
+    }
+
+    @Test
+    fun anUnbalancedNewSplitDisablesSave() {
+        show(insert(amount = -1_000))
+        compose.onNodeWithText("Split across categories").performClick()
+        compose.onAllNodesWithText("Amount")[0].performTextInput("3")
+        compose.onAllNodesWithText("Amount")[1].performTextInput("4")
+
+        compose.onNodeWithText("$3.00 left to assign").assertExists()
+        save().assertIsNotEnabled()
+        compose.onAllNodesWithText("Amount")[1].performTextInput("0") // 3 + 40 = $43.00
+        compose.onNodeWithText("$33.00 over the transaction amount").assertExists()
+        save().assertIsNotEnabled()
+    }
+
+    @Test
+    fun aNewSplitStartsFromTheCurrentCategoryAndSavesSignedLines() {
+        show(insert(amount = -1_000))
+        waitForText("Groceries")
+        compose.onNodeWithText("Split across categories").performClick()
+        compose.onAllNodesWithText("Amount")[0].performTextInput("7.5")
+        compose.onAllNodesWithText("Amount")[1].performTextInput("2.5")
+        save().assertIsEnabled().performClick()
+
+        val splits = saved.single().splits!!
+        assertEquals(listOf(-750L, -250L), splits.map { it.amount })
+        assertEquals(listOf(groceries, null), splits.map { it.categoryId })
+    }
+
+    @Test
+    fun initialTagsArePreselectedAndCanBeToggled() {
+        val tax = env.db { env.tags.insertTag(TestDataFactory.createTestTag(name = "Tax")) }
+        val work = env.db { env.tags.insertTag(TestDataFactory.createTestTag(name = "Work")) }
+        show(insert(), initialTagIds = listOf(tax))
+        waitForText("Work")
+        compose.onNodeWithText("Tax").performClick()
+        compose.onNodeWithText("Work").performClick()
+        save().performClick()
+
+        assertEquals(listOf(work), saved.single().tagIds)
+    }
+
+    @Test
+    fun deleteAsksForConfirmationAndThenDeletes() {
+        show(insert())
+        compose.onAllNodesWithText("Delete Transaction")[0].performClick()
+        compose.onNodeWithText("Are you sure you want to delete this transaction? This action cannot be undone.").assertExists()
+        assertEquals(0, deleted)
+
+        compose.onNodeWithText("Delete").performClick()
+
+        assertEquals(1, deleted)
+    }
+
+    @Test
+    fun cancellingTheDeleteConfirmationKeepsTheTransaction() {
+        show(insert())
+        compose.onAllNodesWithText("Delete Transaction")[0].performClick()
+        compose.onAllNodesWithText("Cancel").let { it[it.fetchSemanticsNodes().size - 1].performClick() }
+
+        assertEquals(0, deleted)
+        assertTrue(compose.onAllNodesWithText("Are you sure", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun deletingAReconciledTransactionWarnsAboutTheReconciledBalance() {
+        show(insert(cleared = true, reconciled = true))
+        compose.onAllNodesWithText("Delete Transaction")[0].performClick()
+
+        compose.onNodeWithText("This transaction is reconciled. Deleting it will change your reconciled balance.", substring = true)
+            .assertExists()
+    }
+
+    @Test
+    fun cancelDismissesWithoutSaving() {
+        show(insert())
+        compose.onAllNodesWithText("Cancel")[0].performClick()
+
+        assertEquals(1, dismissed)
+        assertTrue(saved.isEmpty())
+    }
+
+    @Ignore("BUG 0.31: a memo-only edit can't be saved on a transaction with imported mixed-sign splits")
+    @Test
+    fun aMemoEditCanBeSavedOnATransactionWithMixedSignSplits() {
+        // Paycheck +$1,600 = +$2,000 salary and -$400 tax withheld, as imported from QIF.
+        val txn = insert(amount = 160_000, categoryId = null)
+        env.db {
+            env.tags.setSplitsForTransaction(txn.transaction.id, listOf(
+                SplitItem(transactionId = txn.transaction.id, categoryId = salary, amount = 200_000),
+                SplitItem(transactionId = txn.transaction.id, categoryId = null, amount = -40_000)
+            ))
+        }
+        show(txn)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("2000.00").fetchSemanticsNodes().isNotEmpty() }
+        memoField().performTextInput(" (bonus)")
+
+        save().assertIsEnabled()
+    }
+
+    @Ignore("BUG 0.33: unchecking Cleared in the edit dialog silently un-reconciles a reconciled transaction")
+    @Test
+    fun uncheckingClearedOnAReconciledTransactionAsksToConfirmTheUnreconcile() {
+        show(insert(cleared = true, reconciled = true))
+        compose.onNode(isToggleable()).performClick()
+
+        compose.onNodeWithText("un-reconcile", substring = true, ignoreCase = true).assertExists()
+    }
+}
