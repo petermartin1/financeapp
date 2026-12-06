@@ -5,6 +5,7 @@ import com.financeapp.data.fileimport.OfxParser
 import com.financeapp.db.schema.BankConnections
 import com.financeapp.db.schema.ConnectedAccounts
 import com.financeapp.security.SecureCredentialStore
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
@@ -17,16 +18,27 @@ import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
-class OfxRepository(
+class OfxRepository internal constructor(
     private val database: Database,
     private val ofxClient: OfxClient,
     private val importRepository: ImportRepository,
-    private val secureCredentialStore: SecureCredentialStore,
-    private val ofxParser: OfxParser = OfxParser()
+    private val secureCredentialStore: BankCredentialStore,
+    private val ofxParser: OfxParser,
+    private val ioDispatcher: CoroutineDispatcher
 ) {
+    constructor(
+        database: Database,
+        ofxClient: OfxClient,
+        importRepository: ImportRepository,
+        secureCredentialStore: SecureCredentialStore,
+        ofxParser: OfxParser = OfxParser()
+    ) : this(
+        database, ofxClient, importRepository,
+        KeystoreBankCredentialStore(secureCredentialStore), ofxParser, Dispatchers.IO
+    )
 
     fun getAllConnections(): Flow<List<BankConnectionInfo>> = flow {
-        val connections = withContext(Dispatchers.IO) {
+        val connections = withContext(ioDispatcher) {
             transaction(database) {
                 BankConnections.selectAll().map { conn ->
                     BankConnectionInfo(
@@ -46,7 +58,7 @@ class OfxRepository(
         bankName: String,
         userId: String,
         password: String
-    ): Result<Long> = withContext(Dispatchers.IO) {
+    ): Result<Long> = withContext(ioDispatcher) {
         try {
             // Validate inputs
             validateBankName(bankName).getOrElse {
@@ -122,7 +134,7 @@ class OfxRepository(
         connectionId: Long,
         startDate: LocalDate,
         endDate: LocalDate
-    ): Result<SyncSummary> = withContext(Dispatchers.IO) {
+    ): Result<SyncSummary> = withContext(ioDispatcher) {
         try {
             val connection = transaction(database) {
                 BankConnections.selectAll().where { BankConnections.id eq connectionId.toInt() }
@@ -217,7 +229,7 @@ class OfxRepository(
         localAccountId: Long,
         remoteAccountId: String,
         accountType: OfxAccountType
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         transaction(database) {
             ConnectedAccounts.insert {
                 it[ConnectedAccounts.connectionId] = connectionId.toInt()
@@ -228,7 +240,7 @@ class OfxRepository(
         }
     }
 
-    suspend fun deleteConnection(connectionId: Long) = withContext(Dispatchers.IO) {
+    suspend fun deleteConnection(connectionId: Long) = withContext(ioDispatcher) {
         // Delete password from secure keychain
         val credentialKey = "bank_connection_$connectionId"
         secureCredentialStore.delete(credentialKey)
@@ -239,7 +251,7 @@ class OfxRepository(
         }
     }
 
-    suspend fun getConnectionById(connectionId: Long): BankConnectionInfo? = withContext(Dispatchers.IO) {
+    suspend fun getConnectionById(connectionId: Long): BankConnectionInfo? = withContext(ioDispatcher) {
         transaction(database) {
             BankConnections.selectAll().where { BankConnections.id eq connectionId.toInt() }
                 .singleOrNull()
@@ -254,6 +266,22 @@ class OfxRepository(
                 }
         }
     }
+}
+
+/**
+ * Where bank passwords are kept (the OS keystore in production). A seam so the repository can be
+ * tested without touching the real keychain.
+ */
+internal interface BankCredentialStore {
+    fun store(key: String, value: String): Boolean
+    fun retrieve(key: String): String?
+    fun delete(key: String): Boolean
+}
+
+private class KeystoreBankCredentialStore(private val store: SecureCredentialStore) : BankCredentialStore {
+    override fun store(key: String, value: String): Boolean = store.store(key, value)
+    override fun retrieve(key: String): String? = store.retrieve(key)
+    override fun delete(key: String): Boolean = store.delete(key)
 }
 
 data class BankConnectionInfo(

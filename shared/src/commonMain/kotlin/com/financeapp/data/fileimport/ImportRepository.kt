@@ -21,6 +21,7 @@ import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.TagRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.service.SubscriptionScanService
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.first
@@ -46,21 +47,22 @@ class ImportRepository(
     private val payeeMatcher: PayeeMatcher = PayeeMatcher(),
     private val ofxParser: OfxParser = OfxParser(),
     private val csvParser: CsvParser = CsvParser(),
-    private val qifParser: QifParser = QifParser()
+    private val qifParser: QifParser = QifParser(),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
     // Preview functions - parse without importing
     // Preview results carry the count of records that couldn't be read, so the user is told
     // before importing instead of rows vanishing silently.
-    suspend fun previewOfxFile(content: String): Result<ParsedImport> = withContext(Dispatchers.IO) {
+    suspend fun previewOfxFile(content: String): Result<ParsedImport> = withContext(ioDispatcher) {
         ofxParser.parse(content).map { ParsedImport(it.transactions, it.skippedTransactions) }
     }
 
-    suspend fun previewCsvFile(content: String, config: CsvImportConfig): Result<ParsedImport> = withContext(Dispatchers.IO) {
+    suspend fun previewCsvFile(content: String, config: CsvImportConfig): Result<ParsedImport> = withContext(ioDispatcher) {
         csvParser.parseDetailed(content, config)
     }
 
-    suspend fun previewQifFile(content: String): Result<ParsedImport> = withContext(Dispatchers.IO) {
+    suspend fun previewQifFile(content: String): Result<ParsedImport> = withContext(ioDispatcher) {
         qifParser.parseDetailed(content)
     }
 
@@ -68,7 +70,7 @@ class ImportRepository(
     suspend fun importPreviewedTransactions(
         transactions: List<ImportedTransaction>,
         accountId: Long
-    ): Result<ImportSummary> = withContext(Dispatchers.IO) {
+    ): Result<ImportSummary> = withContext(ioDispatcher) {
         importTransactions(transactions, accountId)
     }
 
@@ -76,7 +78,7 @@ class ImportRepository(
     suspend fun importQifFile(
         content: String,
         accountId: Long
-    ): Result<ImportSummary> = withContext(Dispatchers.IO) {
+    ): Result<ImportSummary> = withContext(ioDispatcher) {
         val parsed = qifParser.parseDetailed(content).getOrElse { return@withContext Result.failure(it) }
         importTransactions(parsed.transactions, accountId, skippedRows = parsed.skippedRows)
     }
@@ -85,7 +87,7 @@ class ImportRepository(
     suspend fun importOfxFile(
         content: String,
         accountId: Long
-    ): Result<ImportSummary> = withContext(Dispatchers.IO) {
+    ): Result<ImportSummary> = withContext(ioDispatcher) {
         val parseResult = ofxParser.parse(content)
 
         if (parseResult.isFailure) {
@@ -100,7 +102,7 @@ class ImportRepository(
         content: String,
         accountId: Long,
         config: CsvImportConfig
-    ): Result<ImportSummary> = withContext(Dispatchers.IO) {
+    ): Result<ImportSummary> = withContext(ioDispatcher) {
         val parsed = csvParser.parseDetailed(content, config).getOrElse { return@withContext Result.failure(it) }
         importTransactions(parsed.transactions, accountId, skippedRows = parsed.skippedRows)
     }
@@ -111,7 +113,7 @@ class ImportRepository(
      */
     suspend fun analyzeImportPayees(
         transactions: List<ImportedTransaction>
-    ): Result<PayeeResolutionResult> = withContext(Dispatchers.IO) {
+    ): Result<PayeeResolutionResult> = withContext(ioDispatcher) {
         try {
 
             // Extract unique payee names, skipping checks (their name is not a payee).
@@ -153,7 +155,7 @@ class ImportRepository(
         transactions: List<ImportedTransaction>,
         accountId: Long,
         payeeMappings: Map<String, PayeeMapping>
-    ): Result<ImportSummary> = withContext(Dispatchers.IO) {
+    ): Result<ImportSummary> = withContext(ioDispatcher) {
         if (transactions.isEmpty()) {
             return@withContext Result.success(ImportSummary(0, 0, 0, 0))
         }

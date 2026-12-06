@@ -16,12 +16,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 
 class ConnectionsViewModel(
-    private val ofxRepository: OfxRepository
+    private val ofxRepository: OfxRepository,
+    // Test seam: "today" for the sync window. Production uses the system clock and zone.
+    private val today: () -> LocalDate = {
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    }
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -67,7 +72,7 @@ class ConnectionsViewModel(
         )
 
         scope.launch {
-            val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            val now = today()
             val startDate = now.minus(30, DateTimeUnit.DAY)
 
             val result = ofxRepository.syncConnection(connectionId, startDate, now)

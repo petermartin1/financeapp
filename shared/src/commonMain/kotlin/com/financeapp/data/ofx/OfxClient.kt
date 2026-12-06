@@ -13,7 +13,13 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
-class OfxClient {
+class OfxClient internal constructor(
+    // Test seam: supplies the HTTP client (e.g. over a Ktor MockEngine). Null in production, where
+    // a timeout-configured or certificate-pinned client is built per bank below.
+    private val httpClientOverride: ((BankConfig) -> HttpClient)?
+) {
+    constructor() : this(null)
+
     private val rateLimiter = RateLimiter()
 
     private fun getHttpClientForConfig(config: BankConfig): HttpClient {
@@ -21,6 +27,8 @@ class OfxClient {
         require(config.ofxUrl.startsWith("https://")) {
             "OFX URL must use HTTPS for security. Got: ${config.ofxUrl}"
         }
+
+        httpClientOverride?.let { return it(config) }
 
         if (config.certificatePins.isEmpty()) {
             // Non-pinned client with timeouts
