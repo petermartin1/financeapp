@@ -154,4 +154,30 @@ class CsvParserTest {
         assertEquals(listOf("COFFEE"), parsed.transactions.map { it.name })
         assertEquals(2, parsed.skippedRows)
     }
+
+    // Regression (TODO 0.12): some banks fill the unused column with 0.00 instead of leaving it
+    // blank. A zero debit used to win, so the row's credit imported as $0.00.
+    @Test
+    fun `a zero in the debit column does not hide the credit`() {
+        val content = "Status,Date,Description,Debit,Credit\n" +
+            "Cleared,01/05/2024,PAYMENT THANK YOU,0.00,250.00\n" +
+            "Cleared,01/06/2024,COFFEE,4.50,0.00\n"
+
+        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+
+        assertEquals(
+            listOf("PAYMENT THANK YOU" to 25_000L, "COFFEE" to -450L),
+            txns.map { it.name to it.amount }
+        )
+    }
+
+    @Test
+    fun `a row with zero in both debit and credit imports as zero`() {
+        val content = "Status,Date,Description,Debit,Credit\n" +
+            "Cleared,01/05/2024,ADJUSTMENT,0.00,0.00\n"
+
+        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+
+        assertEquals(listOf("ADJUSTMENT" to 0L), txns.map { it.name to it.amount })
+    }
 }

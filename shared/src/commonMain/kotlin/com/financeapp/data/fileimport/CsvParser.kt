@@ -144,8 +144,12 @@ class CsvParser {
      * (debit = outflow, credit = inflow) regardless of how the bank signs the number itself.
      */
     private fun parseDebitCredit(debitStr: String, creditStr: String?): Long? {
-        AmountParser.parseToCents(debitStr)?.let { return -kotlin.math.abs(it) }
-        return creditStr?.let { AmountParser.parseToCents(it) }?.let { kotlin.math.abs(it) }
+        val debit = AmountParser.parseToCents(debitStr)
+        val credit = creditStr?.let { AmountParser.parseToCents(it) }
+        // Some banks write 0.00 in the unused column instead of leaving it blank.
+        if (debit != null && debit != 0L) return -kotlin.math.abs(debit)
+        if (credit != null && credit != 0L) return kotlin.math.abs(credit)
+        return debit ?: credit
     }
 
     private fun parseAmount(amountStr: String, config: CsvImportConfig): Long? {
