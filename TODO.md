@@ -12,48 +12,230 @@ section.
 - **Med**: clearly useful, but you can live without it.
 - **Low**: nice to have. Do it only when it's cheap or you're already in that code.
 
-`[x]` = done (2026-10-15); left in place so the numbering stays stable.
+Finished items are removed (see git history). Item numbers are never reused, so gaps are expected.
+Section 0 holds the findings of the 2026-12-06 full-app audit; each was confirmed by reading the code path.
 
 Workflow: fix bugs TDD-style. Write the failing regression test first, then the minimal fix.
 
 ## Suggested next five
 
-1. 1.1 Verify the Chase CSV sign
-2. 1.5 Fill in the security contact email
-3. 2.1 Custom report date ranges
-4. 2.2 Cash-flow forecasting
-5. 3.1 Record sales, then 3.2 the capital-gains report
+1. 0.1–0.3 and 0.29–0.31: wrong dashboard totals, budgets, duplicate scheduled+imported entries,
+   reconcile stuck, payee edits lost, uneditable splits
+2. 1.1 Confirm the Chase CSV sign with one real export
+3. 0.45 Refuse Setup over an existing database (can lock you out of your data)
+4. 0.11 and 0.12 Amount parsing (comma decimals, zero debit column)
+5. 2.1 Custom report date ranges (also fixes 0.21)
 
 ---
 
+## 0. Audit findings (2026-12-06)
+
+Paths are under `shared/src/commonMain/kotlin/com/financeapp/` unless noted. Line numbers are as of
+commit 7769afd. Fix each one with a failing regression test first.
+
+### Wrong money or misleading numbers
+
+- [ ] **0.1 High — Dashboard amounts above ~$167k are off by cents.** `AnimatedCurrency` animates
+      cents as a `Float` (exact only to 16,777,216 cents) and shows `animatedAmount.roundToLong()`, so
+      net worth of $1,234,567.89 shows $1,234,567.92 permanently (`ui/animations/AnimatedCurrency.kt:39-49`,
+      used by `DashboardScreen.kt:103,142,206`). Show the exact target once settled (or don't animate
+      money), and use the shared `formatCurrency` so separators match the rest of the app.
+- [ ] **0.2 High — Parent-category budgets ignore subcategory spending.** Budget "spent" groups by exact
+      `categoryId` (`data/repository/BudgetRepositoryImpl.kt:100-103`), while reports roll children up
+      (M21). A "Housing" budget shows $0 spent when rent is "Housing > Rent". Roll lines up with
+      `rootCategoryId`, and define what happens when parent and child are both budgeted.
+- [ ] **0.3 High — Schedule-posted entries are duplicated by the later bank import.** Import dedups only
+      by `importId`, and scheduled entries carry `SCHEDULED_…` ids (`data/fileimport/ImportRepository.kt:166,314`).
+      Rent posted by "Enter due" on the 1st plus the bank's rent row on the 5th = -$4,000. Match incoming
+      rows to unmatched schedule-posted entries (same account/payee, amount ±15%, date ±5 days, as
+      `ScheduledEntryPlanner` does) and replace or link instead of inserting.
+- [ ] **0.4 High — Investment account cash and holdings can double count in net worth.** Adding a
+      holding/lot writes no cash debit (`data/repository/InvestmentRepositoryImpl.kt:134-175`), and net worth
+      is cash balance + holdings (`domain/reporting/NetWorth.kt:15-20`). Fund the brokerage by transfer,
+      add the lot, and the $10k counts twice. Offer a matching "Buy" cash debit in the same DB
+      transaction (or at least warn in the dialog). Interacts with 3.1.
+- [ ] **0.5 High — Performance returns count new/removed positions and cost-basis edits as gains.**
+      Period return is `(Δvalue − ΔcostBasis) / prevValue` (`data/repository/PerformanceRepositoryImpl.kt:226-238`).
+      Entering an existing position (cost $2k, value $6k) shows +80% on a flat day; deleting one (the
+      only way to "sell") shows a loss. Compute per-holding returns from `HoldingSnapshots` over holdings
+      present in both snapshots.
+- [ ] **0.6 High — Deleting a category is one click, no confirmation.** It uncategorizes every
+      transaction/split, clears payee defaults, schedules and templates, and deletes its budgets
+      (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
+      affected counts and offer to reassign. Same for tags, templates and bank connections (Low).
+- [ ] **0.7 High — Learned categorizer can apply the wrong category when names repeat.** The model's
+      category id becomes a leaf name and is looked up again by name (`domain/categorize/CategorySignal.kt:37-41`,
+      `CategoryPredictor.kt:26`). With "Auto:Insurance" and "Home:Insurance", a 0.9 prediction for Home
+      can auto-apply Auto. Carry the id in `SignalResult`; skip ambiguous names for cold-start signals.
+- [ ] **0.8 Med — Refunds don't reduce budget "spent".** Only negative lines are summed
+      (`BudgetRepositoryImpl.kt:101`); buy and return $200 of clothes and the budget shows 100% used,
+      while Income vs Expenses nets it to $0. Net signed lines per category, clamp at 0.
+- [ ] **0.9 Med — Deleting an account turns its transfers' other legs into income/expense.** The
+      surviving legs get `transferId = null` and have no category (`data/repository/AccountRepositoryImpl.kt:167-175`),
+      so reports classify them by sign. Historical income/expense changes. Mark surviving legs as
+      transfers (TRANSFER-type category), or steer users to deactivate instead of delete.
+- [ ] **0.10 Med — Dates are stored as local midnight and read in the current zone.**
+      `atStartOfDayIn(TimeZone.currentSystemDefault())` on write and read (`TransactionRepositoryImpl.kt:196,230,262,476,533-535`,
+      `AccountRepositoryImpl.kt:278,300`). Change the OS timezone westward (travel, move) and every date
+      shifts back a day; the 1st moves into the prior month. Store UTC midnight or epoch days, with a
+      one-time migration.
+- [ ] **0.11 Med — A comma decimal separator inflates amounts 100x.** `parseDecimalToCents` strips every
+      comma (`ui/components/CurrencyText.kt:273`): "12,50" → $1,250.00 in Budget, Scheduled, Templates,
+      Reconcile, cost basis and price fields. Accept commas only in thousands positions. Also guard
+      `wholePart * 100` overflow (line 295) and `formatCurrency(Long.MIN_VALUE)` (line 225).
+- [ ] **0.12 Med — Debit/Credit CSVs: a "0.00" debit hides the credit.** `parseDebitCredit` returns the
+      parsed 0 and never reads the credit column (`data/fileimport/CsvParser.kt:147`). Debit 0.00 /
+      Credit 25.00 imports as $0. Use the debit only when non-zero.
+- [ ] **0.13 Med — QIF `L` category (and lone splits) are dropped.** `QifTransaction.category` is parsed
+      (`QifParser.kt:80`) but never passed on, and a single split equal to the total is discarded. A
+      Quicken export imports 100% uncategorized; `L[Account]` transfers come in as plain amounts.
+- [ ] **0.14 Med — QIF investment sections import as bank deposits.** `!Type:Invst` isn't in
+      `NON_TRANSACTION_TYPES` (`QifParser.kt:9`): "Buy AAPL 1,500" becomes a +$1,500 deposit with check
+      number "Buy". Skip or reject the section until investment import exists (3.3).
+- [ ] **0.15 Med — Multi-account OFX/QIF files are merged into one account.** OFX takes the first
+      `ACCTID` but every `STMTTRN` (`OfxParser.kt:21,101-107`); QIF walks every `!Account` block. Parse per
+      statement and make the user pick, or refuse; warn when ACCTID doesn't match the target account.
+- [ ] **0.16 Med — Bank sync always fetches only the last 30 days.** `ConnectionsViewModel.kt:70-73`
+      ignores `lastSynced`; sync after a 45-day gap and 15 days are silently missing. Start at
+      `min(lastSynced − overlap, now − 30)`; fitId dedup handles the overlap.
+- [ ] **0.17 Med — Bank sync ignores payee aliases and categories.** Sync goes through the legacy
+      `ImportRepository.importTransactions` path (`:330-366`), creating a payee per raw bank string with no
+      category. Route it through the alias/predictor logic `importWithMappings` uses, and do its payee,
+      transaction and split writes in one DB transaction (today they are three, `:333-381`).
+- [ ] **0.18 Med — Duplicate check isn't atomic and has no DB backstop.** Existing import ids are read
+      outside the write transaction and there's no unique index on `(accountId, importId)`
+      (`ImportRepository.kt:166/314`, `db/schema/Tables.kt:61`). A file import racing a sync can double-insert.
+      Re-check inside the transaction and add the unique index.
+- [ ] **0.19 Med — Confirming a stale subscription as a schedule can post months of phantom charges.**
+      The schedule starts at `nextExpectedDate`, possibly far in the past, and Confirm is offered on
+      "(looks cancelled)" rows (`SubscriptionRepositoryImpl.kt:170`, `SubscriptionsScreen.kt:159`). Start at the
+      first occurrence ≥ today; don't offer scheduling for inactive subscriptions.
+- [ ] **0.20 Med — Subscription detection never ages out.** `SubscriptionDetector.detect()` has no "today"
+      (`domain/subscriptions/SubscriptionDetector.kt:52-108`), so a gym cancelled two years ago stays active
+      in the ~$/mo total. Mark inactive once `nextExpectedDate` is more than one cadence + tolerance past.
+- [ ] **0.21 Med — Income vs Expenses draws partial months as full ones.** The window is rolling (today −
+      N months) but bars are calendar months (`ReportsViewModel.kt:120`, `IncomeExpense.kt:26`), so "1M" on
+      Dec 6 shows "Nov" = Nov 6–30. Align to month starts (fits with 2.1). Bars also lack the year
+      ("Dec" twice in 1Y) and negative-expense months draw downward over labels (`BarChart.kt:150,203`).
+- [ ] **0.22 Med — Goals linked to an investment account ignore its holdings.** `GoalRepositoryImpl.kt:55-63`
+      uses cash balance only; a $50k brokerage with $49k in stock shows ~2%. Add holdings value as net
+      worth does, or hide investment accounts from the picker.
+- [ ] **0.23 Med — "Today's Change" compares against whatever price row came before.** `priceHistory[1]`
+      (`PerformanceRepositoryImpl.kt:314-315`) can be a week old, or an intraday price. Store and use
+      Yahoo's `previousClose`.
+- [ ] **0.24 Low — Dashboard spending widget merges same-named categories.** `getSpendingByCategory`
+      `.toMap()` is keyed by name (`TransactionRepositoryImpl.kt` ~393-430); "Auto > Insurance" or
+      "Home > Insurance" disappears. Key by id (root id to match reports).
+- [ ] **0.25 Low — Gain/loss dollar amounts lose their minus sign.** `ui/investments/InvestmentScreen.kt:715`
+      (`abs()`, no "-"), used for total and per-holding gain/loss; only color shows a loss.
+- [ ] **0.26 Low — "Net Worth Trend" is a single point.** `ReportsViewModel.kt:247-268` builds only the
+      current month. Rebuild month-end history from transactions + snapshots, or rename it.
+- [ ] **0.27 Low — Schedule's "already imported" check can reuse an old real charge.** Across runs a Dec 3
+      charge can also suppress a weekly Dec 8 occurrence (`ui/scheduled/ScheduledEntryPlanner.kt:103-116`).
+      Only consider charges after the previous occurrence.
+- [ ] **0.28 Low — Goal is "past deadline" all of its deadline day** (`GoalProgressCalculator.kt:47`,
+      `nowMs >= deadlineMs` at local midnight). Compare local dates.
+
+### Data integrity and broken flows
+
+- [ ] **0.29 High — Reconcile works only once per app session.** After Finish the state is
+      `ReconcileUiState(isCompleted = true)`, and `startReconciliation` `.copy()`s it, keeping
+      `isCompleted` (`ui/reconcile/ReconcileViewModel.kt:30-37,122`; VM is app-scoped, `App.kt:169`). The next
+      reconcile closes itself immediately. Build a fresh state in `startReconciliation`.
+- [ ] **0.30 High — Editing a payee loses the new name or the new default category.** The dialog fires
+      `renamePayee` and `setDefaultCategory` as two concurrent read-modify-write coroutines
+      (`ui/payees/PayeeManagementScreen.kt:232-234`, `PayeeManagementViewModel.kt:126-154`). Add one
+      `updatePayee(id, name, categoryId)` in one DB transaction.
+- [ ] **0.31 High — Imported mixed-sign splits can't be edited, and the escape deletes them.** The split
+      editor only takes positive amounts and one sign (`ui/transactions/SplitDraft.kt:33-57`), but QIF
+      splits are signed (salary +2000 / taxes −400). Save stays disabled, even for a memo change, unless
+      the user turns Split off, which silently deletes the splits. Support signed lines, or keep
+      mixed-sign splits read-only and pass `splits = null`.
+- [ ] **0.32 Med — Transaction edits and adds aren't atomic.** Update, tags and splits are three DB
+      transactions (`TransactionsViewModel.kt:219-227,282-296`, `SearchViewModel.kt:113-125`,
+      `ReportsViewModel.kt:217-228`). A split failure leaves a half-applied edit. One repository method,
+      one transaction. Search also never calls `notifyTransactionsChanged()` after splits/tags, so other
+      screens show stale splits.
+- [ ] **0.33 Med — Transactions get silently un-reconciled.** `updateTransaction` saves
+      `isReconciled && isCleared` (`TransactionRepositoryImpl.kt:284`). The row toggle confirms (M13), but the
+      Edit dialog's Cleared checkbox and bulk "Mark Uncleared" (`TransactionsScreen.kt:187-193`) don't.
+- [ ] **0.34 Med — Payee names differing only by case break adding transactions.** The unique index is
+      case-sensitive and rename has no case-insensitive check; `getPayeeByName` then matches two rows,
+      `singleOrNull()` gives null, and the insert hits the unique index → "Couldn't save the
+      transaction" after the dialog has closed (`PayeeRepositoryImpl.kt:85-90`). Reject case/whitespace
+      duplicates on rename; resolve multiple matches deterministically.
+- [ ] **0.35 Med — Scheduled-transaction dialog can't set category, payee, start or end date.**
+      `selectedCategoryId` is never changed, payee is hard-coded null, start = today, end = null
+      (`ui/scheduled/ScheduledScreen.kt:141,242,248,350-351`). Every posted entry is uncategorized (invisible
+      to budgets), and H12's already-imported protection never applies without a payee.
+- [ ] **0.36 Med — Cancelling "Analyzing…" doesn't stop the import.** `cancelMapping()` resets state but
+      not the running job, which may go on to `importWithMappings` (`ui/fileimport/ImportViewModel.kt:155-206`).
+      Keep and cancel the `Job`.
+- [ ] **0.37 Med — Performance tab is stale for the whole session.** `PerformanceTabViewModel` loads only
+      in `init` and is a Koin `single` (`PerformanceTabViewModel.kt:50`, `di/Modules.kt:168`). Reload on tab
+      select or on holdings/price changes.
+- [ ] **0.38 Med — "Use" on a template does nothing but switch screens** (`App.kt:390-396`). Open
+      `AddTransactionDialog` pre-filled, or hide the action.
+- [ ] **0.39 Low–Med — Post-commit failures make a successful import look failed.** The subscription
+      rescan and notifies run inside the import's `try` (`ImportRepository.kt:283-286,384-385`); a retry
+      then reports "0 imported, N duplicates". Wrap post-commit steps separately.
+- [ ] **0.40 Low — Saving a holding's name rewrites its shares and cost basis** from the copy the dialog
+      opened with (`InvestmentRepositoryImpl.updateHolding`, :177-187). Update only symbol/name.
+- [ ] **0.41 Low — "Prices updated" is stamped even when every quote failed**
+      (`domain/service/PriceRefreshService.kt:82-84`). Only when `successCount > 0`.
+- [ ] **0.42 Low — Credit-card reconcile sign trap.** Card balances are negative but the dialog asks for
+      the statement balance, which banks show positive (`ui/reconcile/ReconcileScreen.kt:249-271`). The
+      statement date is also fixed to today. Flip/label the sign for cards; wire up the date picker.
+- [ ] **0.43 Low — Import parser edge cases.** One bad `DTPOSTED` fails the whole OFX file
+      (`OfxParser.kt:121,156-168`); SGML escapes (`&amp;`) aren't decoded (`:151-154`); the payee-mapping
+      dialog forgets earlier choices on Previous (`PayeeMappingDialog.kt:52-71`).
+- [ ] **0.44 Low — Misc.** Goal editor and filter sheet format ≥ $10M as "1.0E7" and then fail to parse
+      (`GoalsScreen.kt:233`, `TransactionFilterSheet.kt:32,35`); manual prices are overwritten by the next
+      auto-refresh (`InvestmentRepositoryImpl.kt:262-289`); legacy holdings converted to lots get today as
+      the acquired date (`:354`); no opening-balance field when adding an account; a transaction's
+      amount can't be edited (delete and re-add loses reconcile state).
+
+### Security, backup and export
+
+- [ ] **0.45 High — A failed keystore lookup leads to Setup over an existing database.** Any keystore
+      failure (Keychain "Deny", missing `secret-tool`) makes `needsMigration()` false, so Setup writes a
+      new `vault.json` with a random key that can't open `finance.mv.db`. Migration is then closed for
+      good (`ui/VaultViewModel.kt:79-83`, `security/vault/LegacyKeyMigration.kt:13-14`,
+      `desktopMain/.../EncryptionKeyManager.desktop.kt:101-115`). Refuse Setup when the DB file exists;
+      distinguish "lookup failed" from "no key".
+- [ ] **0.46 Med — Pre-unlock errors are invisible; a bad `vault.json` spins forever.** `AppErrorBus` is
+      only collected after unlock (`VaultViewModel.kt:77-106`, `App.kt:125-129`). Show errors on the
+      Setup/Migrate/Loading screens.
+- [ ] **0.47 Med — `vault.json` is replaced without fsync** (`desktopMain/.../DesktopVaultStore.kt:30-41`). A
+      power cut after setup or recovery reset can leave it empty → lockout. `fd.sync()` before the
+      atomic move, fsync the directory, keep a `.bak`. Same for `finance.config` and preferences.
+- [ ] **0.48 Med — Closing the window before unlock throws.** `Main.kt:32-37` resolves
+      `PriceRefreshService` (→ DB) on quit. Use `getOrNull` + `runCatching`; always `exitApplication()`.
+- [ ] **0.49 Med — Transaction export drops splits and transfer info** (`data/backup/ExportRepository.kt:32-65,103-122`).
+      Write one row per split and a transfer-account column.
+- [ ] **0.50 Med — CSV export allows formula injection** and doesn't quote `\r` (`ExportRepository.kt:261-267`).
+      Prefix `= + - @ \t \r` text values with `'`.
+- [ ] **0.51 Med — "Exported N transactions" shows even if the save was cancelled or failed**
+      (`ui/backup/BackupViewModel.kt:54-63`, `App.kt:368-370`).
+- [ ] **0.52 Low — Security odds and ends.** Argon2 runs on the UI thread (`KeyVault.kt` via
+      `VaultViewModel`); bank passwords are passed to `security … -w <value>`, visible in `ps`
+      (`SecureCredentialStore.desktop.kt:99-107`); `.fabackup` is written 0644 and a failed one leaves
+      `.partial` behind (`FullBackupService.kt:59-81`); Setup has no double-submit guard; default categories
+      are re-seeded after the user deletes them all (`DatabaseSeeder.kt:18-27`); the passphrase strength
+      check accepts "abc abc abc abc"; exported OFX lacks required 1.02 elements and claims CP1252 while
+      writing UTF-8.
+
+
 ## 1. Bugs and small fixes
 
-- [ ] **1.1 High — Verify the Chase CSV preset's amount sign.** `invertAmount` was never checked
-      against a real Chase export (left open from C6). If it's wrong, every imported Chase
-      transaction has the wrong sign. It takes one sample file to check.
-- [x] **1.2 High — The spending list stops at the top 10.** `take(10)` cuts the list, but the pie
-      draws every slice. Categories ranked below 10 have no row to click, and their selection
-      highlight is invisible (`ReportsScreen.kt`). It's a one-line cause, and it hides spending.
-- [x] **1.3 Med — Past-deadline goals say "need $X/mo".** The amount (the full remainder) is right
-      but "/mo" is wrong (`GoalsScreen.kt`). Trivial fix for a misleading label.
-- [x] **1.4 Med — Goals linked to a closed account.** The editor shows "(deleted account)" and the
-      card says "Needs an account — edit to relink" even though the goal is still linked
-      (`GoalsScreen.kt`). Decide how closed accounts should behave (probably show the name with
-      "(closed)"), then fix the wording.
+- [ ] **1.1 High — The Chase CSV preset probably flips every amount.** Chase's credit-card CSV
+      (`Transaction Date,Post Date,Description,Category,Type,Amount,Memo`) already signs purchases
+      negative and payments positive, which is this app's convention. `CsvPresets.CHASE_CREDIT`
+      sets `invertAmount = true`, so purchases would import as income and payments as charges
+      (`CsvParser.kt:180-187`). Confirm with one real export, then set `invertAmount = false` and add a
+      regression test using that sample's header and rows.
 - [ ] **1.5 Med — Fill in the security contact email.** `SECURITY.md` still says
       "[Add contact email]". Matters because the repo is public and invites reports.
-- [x] **1.6 Low — The drill-down header counts split lines as transactions.** Count distinct
-      transaction ids, or say "items" (`ReportsScreen.kt` `DrillDownHeader`).
-- [x] **1.7 Low — Latent stale closure in `PieChart`.** Add `onSliceClick` to the `pointerInput`
-      keys, or use `rememberUpdatedState` (`PieChart.kt`). There's no visible bug today, but it's a
-      one-line fix.
-- [x] **1.8 Low — Test gap.** Cover the null-payee/null-category join and the id-DESC tie-breaker
-      in `getTransactionsWithDetailsByDateRange`.
-- [x] **1.9 Low — The import preview doesn't list QIF split lines** (left open from M20). Splits
-      import correctly; you just can't preview them.
-- [x] **1.10 Low — `SecurityAuditLogger` keeps events in memory only.** Errors already go to
-      `CrashLog`. Simplest option: delete the `TODO: persist` comment. Only write audit events to
-      disk if you actually want to review them.
 
 ## 2. Reports and planning
 
