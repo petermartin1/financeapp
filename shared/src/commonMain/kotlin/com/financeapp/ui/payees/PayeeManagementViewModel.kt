@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class PayeeManagementUiState(
     val payees: List<PayeeWithStats> = emptyList(),
@@ -45,6 +47,10 @@ class PayeeManagementViewModel(
 ) {
     private val scope = supervisedViewModelScope()
     private val payeeMatcher = PayeeMatcher()
+
+    // Payee edits read the whole row and write it back. Serialize them so two edits saved together
+    // (the Edit dialog renames and sets the default category) can't overwrite each other.
+    private val payeeEditLock = Mutex()
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedPayeeId = MutableStateFlow<Long?>(null)
@@ -125,9 +131,11 @@ class PayeeManagementViewModel(
 
     fun setDefaultCategory(payeeId: Long, categoryId: Long?) {
         scope.launch {
-            val payee = payeeRepository.getPayeeById(payeeId)
-            payee?.let {
-                payeeRepository.updatePayee(it.copy(defaultCategoryId = categoryId))
+            payeeEditLock.withLock {
+                val payee = payeeRepository.getPayeeById(payeeId)
+                payee?.let {
+                    payeeRepository.updatePayee(it.copy(defaultCategoryId = categoryId))
+                }
             }
         }
     }
@@ -146,9 +154,11 @@ class PayeeManagementViewModel(
 
     fun renamePayee(id: Long, newName: String) {
         scope.launch {
-            val payee = payeeRepository.getPayeeById(id)
-            payee?.let {
-                payeeRepository.updatePayee(it.copy(name = newName))
+            payeeEditLock.withLock {
+                val payee = payeeRepository.getPayeeById(id)
+                payee?.let {
+                    payeeRepository.updatePayee(it.copy(name = newName))
+                }
             }
         }
     }

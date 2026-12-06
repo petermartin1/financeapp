@@ -426,4 +426,30 @@ class PayeeManagementViewModelTest {
         assertEquals("Unknown", name)
 
     }
+
+    // Regression (TODO 0.30): the Edit Payee dialog saves a new name and a new default category
+    // with two calls. Each was a separate read-modify-write of the whole row, so when they
+    // interleaved the second write restored the first one's stale field. The repository here gets
+    // its own dispatcher (same scheduler) so its DB work really suspends, as on Dispatchers.IO.
+    @Test
+    fun `renaming and recategorizing a payee together keeps both changes`() = runTest(testDispatcher) {
+        val ioDispatcher = StandardTestDispatcher(testDispatcher.scheduler)
+        val payees = PayeeRepositoryImpl(database, ioDispatcher)
+        val vm = PayeeManagementViewModel(
+            payees, categoryRepository, transactionRepository, tagRepository, payeeMatchingRepository
+        )
+        val shopping = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(name = "Shopping", type = CategoryType.EXPENSE)
+        )
+        val payeeId = payees.insertPayee(TestDataFactory.createTestPayee(name = "Amzn"))
+
+        vm.renamePayee(payeeId, "Amazon")
+        vm.setDefaultCategory(payeeId, shopping)
+        advanceUntilIdle()
+
+        val saved = payees.getPayeeById(payeeId)!!
+        assertEquals("Amazon", saved.name)
+        assertEquals(shopping, saved.defaultCategoryId)
+        vm.cleanup()
+    }
 }
