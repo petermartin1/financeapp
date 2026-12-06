@@ -3,18 +3,34 @@ package com.financeapp.security
 import java.util.concurrent.TimeUnit
 
 /**
+ * Runs external commands. [ProcessRunner] is the real implementation; the interface is a seam so
+ * key-store code can be tested without touching the real OS keychain / secret service.
+ */
+internal interface CommandRunner {
+    fun run(
+        command: List<String>,
+        timeoutSeconds: Long = 30L,
+        mergeStderr: Boolean = false
+    ): ProcessRunner.Result
+
+    fun runWithStdin(
+        command: List<String>,
+        stdinContent: String,
+        timeoutSeconds: Long = 30L
+    ): ProcessRunner.Result
+}
+
+/**
  * Shared utility for executing external processes with timeout and proper stream handling.
  * Prevents buffer deadlock by draining stdout and stderr on separate threads.
  */
-internal object ProcessRunner {
-    private const val DEFAULT_TIMEOUT_SECONDS = 30L
-
+internal object ProcessRunner : CommandRunner {
     data class Result(val exitCode: Int, val stdout: String, val stderr: String)
 
-    fun run(
+    override fun run(
         command: List<String>,
-        timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS,
-        mergeStderr: Boolean = false
+        timeoutSeconds: Long,
+        mergeStderr: Boolean
     ): Result {
         val process = ProcessBuilder(command)
             .redirectErrorStream(mergeStderr)
@@ -49,10 +65,10 @@ internal object ProcessRunner {
     /**
      * Run a process and write to its stdin before waiting for completion.
      */
-    fun runWithStdin(
+    override fun runWithStdin(
         command: List<String>,
         stdinContent: String,
-        timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS
+        timeoutSeconds: Long
     ): Result {
         val process = ProcessBuilder(command)
             .redirectErrorStream(false)
