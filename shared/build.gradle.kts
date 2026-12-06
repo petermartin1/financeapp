@@ -55,6 +55,8 @@ kotlin {
                 implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.turbine)
+                // Ktor MockEngine: exercise the real Yahoo client without the network.
+                implementation(libs.ktor.client.mock)
             }
         }
 
