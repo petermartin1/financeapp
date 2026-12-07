@@ -4,7 +4,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.di.sharedModule
+import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.CategoryRepository
+import com.financeapp.domain.repository.TransactionRepository
+import com.financeapp.test.TestDataFactory
 import com.financeapp.domain.service.PriceRefreshService
 import com.financeapp.domain.service.SnapshotScheduler
 import com.financeapp.security.vault.Argon2Params
@@ -30,7 +33,9 @@ import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
+import kotlin.test.Ignore
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -176,5 +181,98 @@ class AppUiTest {
         railItem("Backup").performClick()
         compose.waitUntil(10_000) { shown("Export Transactions") }
         compose.onNodeWithText("Full Backup").assertDoesNotExist()   // no FullBackup in this graph
+    }
+
+    /** A checking account with one uncleared -$50.00 transaction; returns the account id. */
+    private fun seedChecking(): Long = runBlocking {
+        val id = koin.get<AccountRepository>().insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+        koin.get<TransactionRepository>().insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = id, amount = -5_000, memo = "Groceries run")
+        )
+        id
+    }
+
+    private fun reconcileFromMenu(balance: String, expectRow: String = "Groceries run") {
+        compose.onNodeWithContentDescription("Menu").performClick()
+        compose.onNode(hasClickAction() and hasText("Reconcile")).performClick()
+        compose.waitUntil(10_000) { shown("Start Reconciliation") }
+        compose.onNode(hasSetTextAction() and hasText("Statement Ending Balance")).performTextInput(balance)
+        button("Start").performClick()
+        compose.waitUntil(10_000) { shown("Reconcile: Checking") && shown(expectRow) }
+    }
+
+    @Test
+    fun `an account opens its register, and reconciling from there marks the matched transaction`() {
+        existingVault()
+        startApp()
+        val checking = seedChecking()
+        compose.waitUntil(10_000) { shown("Enter your master password") }
+        unlock()
+
+        compose.waitUntil(10_000) { shown("Checking") }
+        compose.onAllNodes(hasClickAction() and hasText("Checking"))[0].performClick()
+        compose.waitUntil(10_000) { shown("Groceries run") }
+
+        reconcileFromMenu("-50.00")
+        compose.onNodeWithText("Groceries run").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasClickAction() and hasText("Finish") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        button("Finish").performClick()
+
+        // Finishing returns to the register, and the transaction is now reconciled.
+        compose.waitUntil(10_000) { !shown("Reconcile: Checking") }
+        val txn = runBlocking { koin.get<TransactionRepository>().getTransactionsByAccount(checking).first().single() }
+        assertTrue(txn.isReconciled)
+    }
+
+    @Test
+    fun `a second reconciliation in the same session opens normally`() {
+        // Regression (TODO 0.29): after one Finish, the next reconcile closed itself at once.
+        existingVault()
+        startApp()
+        val checking = seedChecking()
+        runBlocking {
+            koin.get<TransactionRepository>().insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = checking, amount = -1_000, memo = "Second item")
+            )
+        }
+        compose.waitUntil(10_000) { shown("Enter your master password") }
+        unlock()
+        compose.waitUntil(10_000) { shown("Checking") }
+        compose.onAllNodes(hasClickAction() and hasText("Checking"))[0].performClick()
+        compose.waitUntil(10_000) { shown("Groceries run") }
+
+        reconcileFromMenu("-50.00")
+        compose.onNodeWithText("Groceries run").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasClickAction() and hasText("Finish") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        button("Finish").performClick()
+        compose.waitUntil(10_000) { !shown("Reconcile: Checking") }
+
+        reconcileFromMenu("-60.00", expectRow = "Second item")
+        compose.waitForIdle()
+        assertTrue(shown("Reconcile: Checking"), "the second session must stay open")
+        compose.onNodeWithText("Second item").assertExists()
+    }
+
+    @Test
+    fun `the search button opens transaction search`() {
+        existingVault()
+        startApp()
+        compose.waitUntil(10_000) { shown("Enter your master password") }
+        unlock()
+        compose.onNodeWithContentDescription("Search transactions").performClick()
+        compose.waitUntil(10_000) { shown("Search Transactions") }
+    }
+
+    @Ignore("BUG NEW: DashboardScreen never calls onCustomize, so the Customize Dashboard dialog can't be opened")
+    @Test
+    fun `the dashboard can be customised`() {
+        existingVault()
+        startApp()
+        compose.waitUntil(10_000) { shown("Enter your master password") }
+        unlock()
+        railItem("Dashboard").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasClickAction() and (hasText("Customize") or hasContentDescription("Customize"))).performClick()
+        compose.waitUntil(10_000) { shown("Customize Dashboard") }
     }
 }
