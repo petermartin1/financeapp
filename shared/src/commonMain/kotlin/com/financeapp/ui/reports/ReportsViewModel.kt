@@ -38,7 +38,10 @@ class ReportsViewModel(
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
     private val tagRepository: TagRepository,
-    private val investmentRepository: InvestmentRepository? = null
+    private val investmentRepository: InvestmentRepository? = null,
+    private val today: () -> LocalDate = {
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    }
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -112,7 +115,7 @@ class ReportsViewModel(
     }
 
     private fun calculateDateRange(period: ReportPeriod): Pair<LocalDate, LocalDate> {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val now = today()
         return when (period) {
             // "All time" must cover every transaction, including imports older than the old
             // hardcoded 2000-01-01 floor and any future-dated/scheduled entries (R25).
@@ -253,7 +256,7 @@ class ReportsViewModel(
 
         // For historical data, we'd need snapshots which aren't currently tracked
         // For now, return current value only
-        val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val now = today()
         val history = listOf(
             NetWorthPoint(
                 year = now.year,
