@@ -171,7 +171,10 @@ class VaultViewModelTest {
         existingVault()
         val vm = vm()
         vm.unlock(password.toCharArray())
-        withTimeout(5_000) { vm.gate.first { it == VaultGate.Unlocked } }
+        // The lockout check runs on Dispatchers.IO, so wait in real time, not virtual time.
+        kotlinx.coroutines.withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(10_000) { vm.gate.first { it == VaultGate.Unlocked } }
+        }
     }
 
     @Test
