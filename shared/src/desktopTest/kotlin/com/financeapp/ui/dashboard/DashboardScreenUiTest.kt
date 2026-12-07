@@ -1,0 +1,250 @@
+package com.financeapp.ui.dashboard
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import com.financeapp.data.repository.AccountRepositoryImpl
+import com.financeapp.data.repository.BudgetRepositoryImpl
+import com.financeapp.data.repository.CategoryRepositoryImpl
+import com.financeapp.data.repository.TagRepositoryImpl
+import com.financeapp.data.repository.TransactionRepositoryImpl
+import com.financeapp.domain.model.AccountType
+import com.financeapp.domain.model.Budget
+import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.Payee
+import com.financeapp.domain.model.SplitItem
+import com.financeapp.domain.repository.PreferencesRepository
+import com.financeapp.data.repository.PayeeRepositoryImpl
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.clearAllTables
+import com.financeapp.test.createTestDatabase
+import com.financeapp.ui.components.textColor
+import com.financeapp.ui.theme.FinanceAppTheme
+import com.financeapp.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import androidx.compose.ui.graphics.Color
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Clock
+
+/** DashboardScreen driven by the real view model over an in-memory H2 database. */
+class DashboardScreenUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val dispatcher = UnconfinedTestDispatcher()
+    private lateinit var database: Database
+    private lateinit var accounts: AccountRepositoryImpl
+    private lateinit var transactions: TransactionRepositoryImpl
+    private lateinit var budgets: BudgetRepositoryImpl
+    private lateinit var categories: CategoryRepositoryImpl
+    private val viewModels = mutableListOf<DashboardViewModel>()
+    // getSpendingByCategory and the budget month follow the real clock, so data is dated today.
+    private val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+
+    private class Prefs : PreferencesRepository {
+        override suspend fun getThemeMode(): String? = null
+        override suspend fun setThemeMode(mode: String) = Unit
+        override suspend fun getDashboardConfig(): String? = null
+        override suspend fun setDashboardConfig(config: String) = Unit
+        override suspend fun isSubscriptionInitialScanDone() = false
+        override suspend fun markSubscriptionInitialScanDone() = Unit
+    }
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        database = createTestDatabase()
+        accounts = AccountRepositoryImpl(database, dispatcher)
+        transactions = TransactionRepositoryImpl(database, dispatcher)
+        budgets = BudgetRepositoryImpl(database, dispatcher)
+        categories = CategoryRepositoryImpl(database, dispatcher)
+    }
+
+    @After
+    fun teardown() {
+        viewModels.forEach { it.cleanup() }
+        database.clearAllTables()
+        Dispatchers.resetMain()
+    }
+
+    private fun account(name: String, type: AccountType = AccountType.CHECKING) =
+        runBlocking { accounts.insertAccount(TestDataFactory.createTestAccount(name = name, type = type)) }
+
+    private fun txn(accountId: Long, amount: Long, categoryId: Long? = null, payeeId: Long? = null, date: LocalDate = today) =
+        runBlocking { transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = accountId, amount = amount, categoryId = categoryId, payeeId = payeeId, date = date)) }
+
+    private fun expense(name: String, parentId: Long? = null) =
+        runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = name, type = CategoryType.EXPENSE, parentId = parentId)) }
+
+    private fun show(onAccountClick: (Long) -> Unit = {}, customize: Boolean = false): DashboardViewModel {
+        val vm = DashboardViewModel(accounts, transactions, Prefs(), budgets).also { viewModels += it }
+        compose.setContent {
+            FinanceAppTheme(ThemeMode.LIGHT) {
+                DashboardScreen(viewModel = vm, onAccountClick = onAccountClick, onCustomize = {})
+                if (customize) DashboardCustomizeDialog(viewModel = vm, onDismiss = { dismissed++ })
+            }
+        }
+        compose.waitForIdle()
+        return vm
+    }
+
+    private var dismissed = 0
+
+    private fun scrollTo(text: String) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text, substring = true))
+    }
+
+    @Test
+    fun `net worth settles on the exact total of all accounts`() {
+        val checking = account("Checking")
+        val card = account("Visa", AccountType.CREDIT_CARD)
+        txn(checking, 1_234_600_00)
+        txn(card, -32_11)
+        show()
+        compose.onNodeWithText("Net Worth").assertExists()
+        compose.onNodeWithText("$1,234,567.89").assertExists()
+    }
+
+    @Test
+    fun `a negative account balance shows a minus sign in the error color`() {
+        val card = account("Visa", AccountType.CREDIT_CARD)
+        txn(card, -250_00)
+        show()
+        // Net worth, the account row and the recent transaction all read -$250.00, all in red.
+        val nodes = compose.onAllNodesWithText("-$250.00", useUnmergedTree = true)
+        assertEquals(3, nodes.fetchSemanticsNodes().size)
+        (0 until 3).forEach { assertEquals(Color(0xFFD32F2F), nodes[it].textColor()) }
+    }
+
+    @Test
+    fun `clicking an account row opens that account, and extra accounts are summarized`() {
+        val ids = (1..7).map { account("Acct $it") }
+        val clicked = mutableListOf<Long>()
+        show(onAccountClick = { clicked += it })
+
+        compose.onAllNodes(hasText("Acct 2") and hasClickAction())[0].performClick()
+        assertEquals(listOf(ids[1]), clicked)
+        compose.onNodeWithText("+2 more").assertExists()
+    }
+
+    @Test
+    fun `recent transactions name unknown payees, missing categories and splits`() {
+        val checking = account("Checking")
+        val food = expense("Food")
+        val payee = runBlocking { PayeeRepositoryImpl(database, dispatcher).insertPayee(Payee(name = "Grocer")) }
+        txn(checking, -10_00, categoryId = food, payeeId = payee)
+        txn(checking, -20_00)
+        val split = txn(checking, -30_00, categoryId = food)
+        runBlocking {
+            TagRepositoryImpl(database, dispatcher).setSplitsForTransaction(split, listOf(
+                SplitItem(transactionId = split, categoryId = food, amount = -15_00),
+                SplitItem(transactionId = split, categoryId = null, amount = -15_00)
+            ))
+        }
+        show()
+        scrollTo("Recent Transactions")
+        compose.onNodeWithText("Grocer").assertExists()
+        compose.onNodeWithText("Uncategorized").assertExists()
+        compose.onNodeWithText("Split").assertExists()
+        assertEquals(2, compose.onAllNodesWithText("Unknown").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `empty widgets say there is nothing yet`() {
+        show()
+        scrollTo("No recent transactions")
+        scrollTo("No budget set")
+        scrollTo("No spending this month")
+    }
+
+    @Test
+    fun `budget widget shows spent of budgeted for this month`() {
+        val checking = account("Checking")
+        val food = expense("Food")
+        runBlocking { budgets.insertOrUpdateBudget(Budget(0, food, 200_00, today.year, today.monthNumber)) }
+        txn(checking, -50_00, categoryId = food)
+        show()
+        scrollTo("Monthly Budget")
+        compose.onNodeWithText("$50.00 of $200.00").assertExists()
+    }
+
+    @Ignore("BUG NEW: DashboardScreen has its own formatCurrency without thousands separators, so the budget reads \"$1234.56 of $2000.00\"")
+    @Test
+    fun `budget widget amounts use thousands separators`() {
+        val checking = account("Checking")
+        val food = expense("Food")
+        runBlocking { budgets.insertOrUpdateBudget(Budget(0, food, 2_000_00, today.year, today.monthNumber)) }
+        txn(checking, -1_234_56, categoryId = food)
+        show()
+        scrollTo("Monthly Budget")
+        compose.onNodeWithText("$1,234.56 of $2,000.00").assertExists()
+    }
+
+    @Test
+    fun `spending widget lists the five biggest categories this month`() {
+        val checking = account("Checking")
+        listOf("A" to 10_00L, "B" to 60_00L, "C" to 30_00L, "D" to 50_00L, "E" to 40_00L, "F" to 20_00L).forEach { (name, cents) ->
+            txn(checking, -cents, categoryId = expense("Cat $name"))
+        }
+        show()
+        scrollTo("Spending This Month")
+        scrollTo("$60.00")
+        // Spending rows show unsigned amounts (recent transactions show "-$..."), so exact matches
+        // pick out the widget: the five largest are listed and the sixth ($10.00) is not.
+        listOf("$60.00", "$50.00", "$40.00", "$30.00", "$20.00").forEach { compose.onNodeWithText(it).assertExists() }
+        compose.onNodeWithText("$10.00").assertDoesNotExist()
+    }
+
+    @Ignore("BUG 0.24: spending is keyed by category name, so Auto > Insurance and Home > Insurance merge and one amount disappears")
+    @Test
+    fun `same-named categories under different parents are not merged`() {
+        val checking = account("Checking")
+        val auto = expense("Auto")
+        val home = expense("Home")
+        txn(checking, -100_00, categoryId = expense("Insurance", parentId = auto))
+        txn(checking, -250_00, categoryId = expense("Insurance", parentId = home))
+        show()
+        scrollTo("Spending This Month")
+        scrollTo("Insurance")
+        compose.onNodeWithText("$100.00").assertExists()
+        compose.onNodeWithText("$250.00").assertExists()
+    }
+
+    @Test
+    fun `unchecking a widget in the customize dialog hides it, and reset brings it back`() {
+        show(customize = true)
+        compose.onNodeWithText("Customize Dashboard").assertExists()
+        // The dashboard's Net Worth label and the dialog's checkbox label share the text.
+        assertEquals(2, compose.onAllNodesWithText("Net Worth").fetchSemanticsNodes().size)
+
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable())[0].performClick()
+        compose.waitForIdle()
+        assertEquals(1, compose.onAllNodesWithText("Net Worth").fetchSemanticsNodes().size)
+
+        compose.onNodeWithText("Reset").performClick()
+        compose.waitForIdle()
+        assertEquals(2, compose.onAllNodesWithText("Net Worth").fetchSemanticsNodes().size)
+
+        compose.onNodeWithText("Done").performClick()
+        assertEquals(1, dismissed)
+    }
+}
