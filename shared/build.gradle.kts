@@ -75,3 +75,10 @@ kotlin {
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
     compilerOptions.freeCompilerArgs.add("-Xexpect-actual-classes")
 }
+
+// Run tests headless so UI tests never open windows or steal focus on the desktop.
+tasks.withType<Test>().configureEach {
+    systemProperty("java.awt.headless", "true")
+    // macOS: no Dock icon or focus stealing from test JVMs.
+    systemProperty("apple.awt.UIElement", "true")
+}
