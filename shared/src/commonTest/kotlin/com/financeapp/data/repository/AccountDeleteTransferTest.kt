@@ -50,10 +50,10 @@ class AccountDeleteTransferTest {
         val checking = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
         val savings = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Savings", type = AccountType.SAVINGS))
         val out = transactions.insertTransaction(
-            TestDataFactory.createTestTransaction(accountId = checking, amount = -50_000, transactionType = "TRANSFER")
+            TestDataFactory.createTestTransaction(accountId = checking, amount = -50_000)
         )
         val inn = transactions.insertTransaction(
-            TestDataFactory.createTestTransaction(accountId = savings, amount = 50_000, transferId = out, transactionType = "TRANSFER")
+            TestDataFactory.createTestTransaction(accountId = savings, amount = 50_000, transferId = out)
         )
         transactions.updateTransaction(assertNotNull(transactions.getTransactionById(out)).copy(transferId = inn))
         return Triple(checking, savings, inn)
@@ -90,7 +90,9 @@ class AccountDeleteTransferTest {
         val leg = assertNotNull(transactions.getTransactionById(savingsLeg))
         val categoryType = leg.categoryId?.let { categories.getCategoryById(it)?.type }
         assertTrue(
-            leg.transferId != null || leg.transactionType == "TRANSFER" || categoryType == CategoryType.TRANSFER,
+            // Reports (SpendingLines, IncomeExpense) treat a line as a transfer only via transferId or a
+            // TRANSFER-type category; transactionType is ignored.
+            leg.transferId != null || categoryType == CategoryType.TRANSFER,
             "a +$500 transfer into savings must not turn into $500 of income"
         )
     }
