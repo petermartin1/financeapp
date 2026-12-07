@@ -73,3 +73,16 @@ kotlin {
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
     compilerOptions.freeCompilerArgs.add("-Xexpect-actual-classes")
 }
+
+// The suite opens hundreds of in-memory H2 databases (DB_CLOSE_DELAY=-1 keeps each alive for the
+// JVM's lifetime) plus headless Compose UI tests; the 512m default test heap runs out.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
+}
+
+// Run tests headless so UI tests never open windows or steal focus on the desktop.
+tasks.withType<Test>().configureEach {
+    systemProperty("java.awt.headless", "true")
+    // macOS: no Dock icon or focus stealing from test JVMs.
+    systemProperty("apple.awt.UIElement", "true")
+}
