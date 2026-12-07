@@ -1,0 +1,172 @@
+package com.financeapp.ui.categories
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.financeapp.data.repository.CategoryRepositoryImpl
+import com.financeapp.data.repository.TransactionRepositoryImpl
+import com.financeapp.data.repository.AccountRepositoryImpl
+import com.financeapp.domain.model.CategoryType
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.clearAllTables
+import com.financeapp.test.createTestDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CategoriesScreenUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val dispatcher = UnconfinedTestDispatcher()
+    private lateinit var database: Database
+    private lateinit var categories: CategoryRepositoryImpl
+    private lateinit var vm: CategoriesViewModel
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        database = createTestDatabase()
+        categories = CategoryRepositoryImpl(database, dispatcher)
+        vm = CategoriesViewModel(categories)
+        startKoin { modules(module { single { vm } }) }
+    }
+
+    @After
+    fun teardown() {
+        stopKoin()
+        vm.cleanup()
+        database.clearAllTables()
+        Dispatchers.resetMain()
+    }
+
+    private fun show(onBack: () -> Unit = {}) =
+        compose.setContent { MaterialTheme { CategoriesScreen(onBack = onBack) } }
+
+    private fun names() = runBlocking { categories.getAllCategories().first().map { it.name } }
+
+    @Test
+    fun `an empty ledger offers to add the first category`() {
+        show()
+
+        compose.onNodeWithText("No categories yet").assertExists()
+        compose.onNodeWithText("Add Category").performClick()
+        compose.onNodeWithText("Category Name").assertExists()
+    }
+
+    @Test
+    fun `categories are grouped under Income and Expense headers`() {
+        runBlocking {
+            categories.insertCategory(TestDataFactory.createTestCategory(name = "Salary", type = CategoryType.INCOME))
+            categories.insertCategory(TestDataFactory.createTestCategory(name = "Rent", type = CategoryType.EXPENSE))
+        }
+        show()
+
+        compose.onNodeWithText("Income").assertExists()
+        compose.onNodeWithText("Expense").assertExists()
+        compose.onNodeWithText("Salary").assertExists()
+        compose.onNodeWithText("Rent").assertExists()
+        compose.onNodeWithText("Transfer").assertDoesNotExist()
+    }
+
+    @Test
+    fun `adding a category with a typed name saves it as an expense by default`() {
+        show()
+        compose.onNodeWithContentDescription("Add Category").performClick()
+
+        compose.onNodeWithText("Category Name").performTextInput("Groceries")
+        compose.onNodeWithText("Add").performClick()
+        compose.waitForIdle()
+
+        val saved = runBlocking { categories.getAllCategories().first() }.single()
+        assertEquals("Groceries", saved.name)
+        assertEquals(CategoryType.EXPENSE, saved.type)
+        assertNull(saved.parentId)
+        compose.onNodeWithText("Groceries").assertExists()
+    }
+
+    @Test
+    fun `the type picker saves an income category`() {
+        show()
+        compose.onNodeWithContentDescription("Add Category").performClick()
+        compose.onNodeWithText("Category Name").performTextInput("Bonus")
+
+        compose.onNodeWithText("Expense").performClick()
+        compose.onNodeWithText("Income").performClick()
+        compose.onNodeWithText("Add").performClick()
+        compose.waitForIdle()
+
+        assertEquals(CategoryType.INCOME, runBlocking { categories.getAllCategories().first() }.single().type)
+    }
+
+    @Test
+    fun `Add is disabled until a non-blank name is typed`() {
+        show()
+        compose.onNodeWithContentDescription("Add Category").performClick()
+
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+        compose.onNodeWithText("Category Name").performTextInput("   ")
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+        compose.onNodeWithText("Category Name").performTextInput("x")
+        compose.onNodeWithText("Add").assertIsEnabled()
+    }
+
+    @Test
+    fun `cancelling the dialog saves nothing`() {
+        show()
+        compose.onNodeWithContentDescription("Add Category").performClick()
+        compose.onNodeWithText("Category Name").performTextInput("Temp")
+
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+
+        assertTrue(names().isEmpty())
+        compose.onNodeWithText("Category Name").assertDoesNotExist()
+    }
+
+    @Test
+    fun `back calls onBack`() {
+        var back = 0
+        show(onBack = { back++ })
+
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        assertEquals(1, back)
+    }
+
+    @Ignore("BUG TODO 0.6: deleting a category is one click with no confirmation, silently uncategorizing its transactions")
+    @Test
+    fun `deleting a category asks for confirmation first`() {
+        runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = "Rent")) }
+        show()
+
+        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("Rent"), names(), "nothing may be deleted before the user confirms")
+    }
+}

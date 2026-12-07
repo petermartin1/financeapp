@@ -79,4 +79,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("java.awt.headless", "true")
     // macOS: no Dock icon or focus stealing from test JVMs.
     systemProperty("apple.awt.UIElement", "true")
+    // Each test keeps its in-memory H2 database alive (DB_CLOSE_DELAY=-1) and the Compose UI tests
+    // add more; the 512 MB default heap runs out.
+    maxHeapSize = "2g"
 }
