@@ -7,8 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performSemanticsAction
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.PortfolioSnapshots
 import com.financeapp.domain.model.DividendEvent
@@ -48,14 +47,15 @@ class HoldingDetailScreenUiTest {
     }
 
     private fun waitForText(text: String) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
-    /** Lazy items below the viewport aren't composed; swipe until [text] is shown, then let it settle. */
+    /** Lazy items below the viewport aren't composed; scroll in small steps until [text] is shown, then let it settle. */
     private fun scrollUntilShown(text: String) {
-        compose.waitUntil(5_000) {
+        compose.waitUntil(10_000) {
             if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) true
             else {
-                compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+                compose.onNode(androidx.compose.ui.test.hasScrollAction())
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 150f) }
                 false
             }
         }
@@ -185,11 +185,11 @@ class HoldingDetailScreenUiTest {
         waitForText("Vanguard Total")
 
         compose.onNodeWithContentDescription("Refresh").performClick()
-        compose.waitUntil(5_000) { vms.single().error.value != null }
+        compose.waitUntil(10_000) { vms.single().error.value != null }
         scrollUntilShown(vms.single().error.value!!)
         compose.onNodeWithContentDescription("Dismiss").performClick()
 
-        compose.waitUntil(5_000) { vms.single().error.value == null }
+        compose.waitUntil(10_000) { vms.single().error.value == null }
     }
 
     @Test

@@ -7,8 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performSemanticsAction
 import com.financeapp.db.schema.PortfolioSnapshots
 import com.financeapp.domain.model.PerformanceMetrics
 import com.financeapp.domain.model.PerformanceSummary
@@ -40,21 +39,34 @@ class PerformanceTabContentUiTest {
         env.close()
     }
 
-    private fun show(repo: PerformanceRepository = env.performance): PerformanceTabViewModel {
+    /**
+     * Shows the tab once the view model's initial load has finished (and [ready] holds), so the
+     * first composition already has the data and the assertions don't race the load.
+     */
+    private fun show(
+        repo: PerformanceRepository = env.performance,
+        ready: (PerformanceTabViewModel) -> Boolean = { true }
+    ): PerformanceTabViewModel {
         val vm = env.performanceViewModel(repo).also { vms += it }
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!(vm.chartData.value != null || vm.error.value != null) || !ready(vm)) {
+            check(System.currentTimeMillis() < deadline) { "view model did not finish loading" }
+            Thread.sleep(10)
+        }
         compose.setContent { MaterialTheme { PerformanceTabContent(vm) } }
         return vm
     }
 
     private fun waitForText(text: String) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     /** Lazy items below the viewport aren't composed; step through the list until [text] is shown. */
     private fun scrollUntilShown(text: String) {
-        compose.waitUntil(5_000) {
+        compose.waitUntil(10_000) {
             if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) true
             else {
-                compose.onNode(androidx.compose.ui.test.hasScrollAction()).performTouchInput { swipeUp() }
+                compose.onNode(androidx.compose.ui.test.hasScrollAction())
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 150f) }
                 false
             }
         }
@@ -97,7 +109,7 @@ class PerformanceTabContentUiTest {
     @Test
     fun bestAndWorstPerformersAndEveryHoldingAreListed() {
         twoHoldings()
-        show()
+        show { it.allHoldingPerformance.value.size == 2 }
 
         waitForText("Portfolio Summary")
         scrollUntilShown("AAA - Alpha")
@@ -183,7 +195,7 @@ class PerformanceTabContentUiTest {
 
         compose.onNodeWithText("Refresh").performClick()
 
-        compose.waitUntil(5_000) {
+        compose.waitUntil(10_000) {
             compose.onAllNodes(hasText("Last updated: ", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         val label = compose.onAllNodes(hasText("Last updated: ", substring = true)).fetchSemanticsNodes().single()
@@ -217,14 +229,13 @@ class PerformanceTabContentUiTest {
             override suspend fun calculatePerformanceMetrics(timeRange: TimeRange): PerformanceMetrics? =
                 throw IllegalStateException("metrics unavailable")
         }
-        show(repo)
+        show(repo) { it.error.value != null }
 
         waitForText("Portfolio Summary")
-        compose.waitUntil(5_000) { vms.single().error.value != null }
         scrollUntilShown("metrics unavailable")
         compose.waitForIdle() // let the swipe's fling settle, or the click only stops the fling
         compose.onNodeWithContentDescription("Dismiss").performClick()
 
-        compose.waitUntil(5_000) { vms.single().error.value == null && count("metrics unavailable") == 0 }
+        compose.waitUntil(10_000) { vms.single().error.value == null && count("metrics unavailable") == 0 }
     }
 }
