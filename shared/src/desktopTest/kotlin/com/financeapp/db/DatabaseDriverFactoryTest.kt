@@ -1,0 +1,119 @@
+package com.financeapp.db
+
+import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.ScheduledTransactions
+import com.financeapp.db.schema.Transactions
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
+import java.util.Base64
+import java.util.Properties
+import kotlin.test.*
+
+/** The real encrypted H2 database, in a temp directory. */
+class DatabaseDriverFactoryTest {
+
+    private lateinit var dir: File
+    private val key = "dGVzdC1kYXRhYmFzZS1rZXktMzItYnl0ZXMtbG9uZyE="
+
+    @BeforeTest fun setUp() { dir = Files.createTempDirectory("db-test").toFile() }
+    @AfterTest fun tearDown() { dir.deleteRecursively() }
+
+    private fun open(k: String = key): Database = DatabaseDriverFactory(k, dir).createDriver()
+
+    private fun Database.addAccount(name: String) = transaction(this) {
+        Accounts.insert {
+            it[Accounts.name] = name
+            it[Accounts.type] = "CHECKING"
+            it[Accounts.currency] = "USD"
+            it[Accounts.createdAt] = 0L
+            it[Accounts.updatedAt] = 0L
+        }
+    }
+
+    private fun Database.accountNames() = transaction(this) { Accounts.selectAll().map { it[Accounts.name] } }
+
+    private fun config() = Properties().apply { File(dir, "finance.config").inputStream().use { load(it) } }
+
+    private fun Database.columnNames(table: String): Set<String> = transaction(this) {
+        val names = mutableSetOf<String>()
+        exec("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE UPPER(TABLE_NAME) = '${table.uppercase()}'") { rs ->
+            while (rs.next()) names += rs.getString(1).lowercase()
+        }
+        names
+    }
+
+    @Test
+    fun `data written with the key is read back after reopening`() {
+        open().addAccount("Checking")
+        assertEquals(listOf("Checking"), open().accountNames())
+        assertTrue(File(dir, "finance.mv.db").exists())
+    }
+
+    @Test
+    fun `the database file does not open with a different key`() {
+        open().addAccount("Checking")
+        assertFails { open("c29tZS1vdGhlci1rZXktdGhhdC1pcy13cm9uZyEhISE=").accountNames() }
+    }
+
+    @Test
+    fun `the database file is encrypted on disk`() {
+        open().addAccount("Very Distinctive Account Name")
+        val bytes = File(dir, "finance.mv.db").readBytes()
+        assertFalse(String(bytes, Charsets.ISO_8859_1).contains("Very Distinctive Account Name"))
+    }
+
+    @Test
+    fun `the first open writes a key-derivation config that later opens reuse`() {
+        open()
+        val first = config()
+        assertEquals(16, Base64.getDecoder().decode(first.getProperty("salt")).size)
+        assertEquals("100000", first.getProperty("iterations"))
+        assertEquals("PBKDF2WithHmacSHA256", first.getProperty("algorithm"))
+
+        open()
+        assertEquals(first.getProperty("salt"), config().getProperty("salt"), "the salt must never change, or the DB is lost")
+    }
+
+    @Test
+    fun `the config file is readable by its owner only`() {
+        open()
+        val path = File(dir, "finance.config").toPath()
+        if (Files.getFileAttributeView(path, java.nio.file.attribute.PosixFileAttributeView::class.java) != null) {
+            assertEquals(setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE), Files.getPosixFilePermissions(path))
+        }
+    }
+
+    @Test
+    fun `a config with damaged iteration count or algorithm still opens the database`() {
+        open().addAccount("Checking")
+        val damaged = config().apply {
+            setProperty("iterations", "0")
+            setProperty("algorithm", "")
+        }
+        File(dir, "finance.config").outputStream().use { damaged.store(it, null) }
+        assertEquals(listOf("Checking"), open().accountNames())
+
+        damaged.setProperty("algorithm", "NoSuchKdf")
+        damaged.setProperty("iterations", "100000")
+        File(dir, "finance.config").outputStream().use { damaged.store(it, null) }
+        assertEquals(listOf("Checking"), open().accountNames())
+    }
+
+    @Test
+    fun `an older database gets the columns added since`() {
+        val db = open()
+        transaction(db) {
+            exec("ALTER TABLE ${Transactions.tableName} DROP COLUMN imported_name")
+        }
+        assertFalse("imported_name" in db.columnNames(Transactions.tableName))
+
+        val reopened = open()
+        assertTrue("imported_name" in reopened.columnNames(Transactions.tableName))
+        assertTrue("day_of_month" in reopened.columnNames(ScheduledTransactions.tableName))
+    }
+}
