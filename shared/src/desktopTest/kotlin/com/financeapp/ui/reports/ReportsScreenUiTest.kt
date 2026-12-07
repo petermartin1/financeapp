@@ -1,0 +1,273 @@
+package com.financeapp.ui.reports
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import com.financeapp.data.repository.AccountRepositoryImpl
+import com.financeapp.data.repository.CategoryRepositoryImpl
+import com.financeapp.data.repository.TagRepositoryImpl
+import com.financeapp.data.repository.TransactionRepositoryImpl
+import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.SplitItem
+import com.financeapp.domain.repository.TransactionRepository
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.clearAllTables
+import com.financeapp.test.createTestDatabase
+import com.financeapp.ui.categories.CategoriesViewModel
+import com.financeapp.ui.tags.TagsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** ReportsScreen driven by the real view model over an in-memory H2 database. */
+class ReportsScreenUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private lateinit var database: Database
+    private lateinit var transactions: TransactionRepositoryImpl
+    private lateinit var categories: CategoryRepositoryImpl
+    private lateinit var accounts: AccountRepositoryImpl
+    private lateinit var tags: TagRepositoryImpl
+    private val viewModels = mutableListOf<ReportsViewModel>()
+    private var checking = 0L
+    private val today = LocalDate(2026, 6, 10)
+
+    // Desktop tests have no Swing Main dispatcher. An unconfined test dispatcher for Main and the
+    // repositories makes every load finish synchronously, so the screen never races the view model.
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        database = createTestDatabase()
+        transactions = TransactionRepositoryImpl(database, dispatcher)
+        categories = CategoryRepositoryImpl(database, dispatcher)
+        accounts = AccountRepositoryImpl(database, dispatcher)
+        tags = TagRepositoryImpl(database, dispatcher)
+        // EditTransactionDialog (opened from the drill-down) injects these.
+        startKoin {
+            modules(module {
+                single { CategoriesViewModel(categories) }
+                single { TagsViewModel(tags) }
+                single<TransactionRepository> { transactions }
+            })
+        }
+        checking = runBlocking { accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking")) }
+    }
+
+    @After
+    fun teardown() {
+        viewModels.forEach { it.cleanup() }
+        stopKoin()
+        database.clearAllTables()
+        Dispatchers.resetMain()
+    }
+
+    private fun category(name: String, type: CategoryType = CategoryType.EXPENSE) =
+        runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = name, type = type)) }
+
+    private fun txn(amount: Long, day: Int, categoryId: Long?, month: Int = 6, memo: String? = null, payee: String? = null) = runBlocking {
+        transactions.insertTransaction(
+            TestDataFactory.createTestTransaction(
+                accountId = checking, amount = amount, categoryId = categoryId, date = LocalDate(2026, month, day),
+                memo = memo, importedName = payee
+            )
+        )
+    }
+
+    private fun show(onBack: () -> Unit = {}): ReportsViewModel {
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, today = { today }).also { viewModels += it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = onBack) } }
+        return vm
+    }
+
+    private fun waitForText(text: String, substring: Boolean = false) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun clickableRow(text: String): SemanticsNodeInteraction =
+        compose.onAllNodes(hasText(text) and hasClickAction(), useUnmergedTree = false)[0]
+
+    private fun scrollTo(text: String) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text, substring = true))
+    }
+
+    @Test
+    fun `spending rows show each category's amount and share, with the period total`() {
+        val rent = category("Rent")
+        val food = category("Food")
+        txn(-50_00, 1, rent)
+        txn(-25_00, 2, food)
+        show()
+        waitForText("Total:", substring = true)
+
+        compose.onNodeWithText("Total: $75.00").assertExists()
+        compose.onNodeWithText("$50.00").assertExists()
+        compose.onNodeWithText("66%").assertExists()
+        compose.onNodeWithText("33%").assertExists()
+    }
+
+    @Ignore("BUG NEW: ReportsScreen has its own formatCurrency without thousands separators, so totals read \"$1234.56\" while the drill-down header reads \"$1,234.56\"")
+    @Test
+    fun `report amounts use thousands separators like the rest of the app`() {
+        txn(-1_234_56, 1, category("Rent"))
+        show()
+        waitForText("Total:", substring = true)
+        compose.onNodeWithText("Total: $1,234.56").assertExists()
+    }
+
+    @Test
+    fun `an empty period says there is nothing to show`() {
+        show()
+        waitForText("No spending data for this period")
+    }
+
+    @Test
+    fun `clicking a category opens its drill-down, and clearing closes it`() {
+        val food = category("Food")
+        txn(-20_00, 3, food, memo = "weekly shop", payee = "MARKET 42")
+        txn(-5_00, 4, food)
+        show()
+        waitForText("Total:", substring = true)
+
+        clickableRow("Food").performClick()
+        waitForText("$25.00 · 2 transactions")
+        compose.onNodeWithText("MARKET 42").assertExists()
+        compose.onNodeWithText("6/3/2026 · Checking").assertExists()
+        compose.onNodeWithText("weekly shop").assertExists()
+
+        compose.onNodeWithContentDescription("Clear selection").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("$25.00 · 2 transactions").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a split line names its subcategory share of the whole purchase`() {
+        val food = category("Food")
+        val home = category("Home")
+        val id = txn(-100_00, 5, food, payee = "BIG BOX")
+        runBlocking {
+            tags.setSplitsForTransaction(id, listOf(
+                SplitItem(transactionId = id, categoryId = food, amount = -70_00),
+                SplitItem(transactionId = id, categoryId = home, amount = -30_00)
+            ))
+        }
+        show()
+        waitForText("Total:", substring = true)
+
+        clickableRow("Home").performClick()
+        waitForText("of $100.00 split")
+        compose.onNodeWithText("$30.00 · 1 transaction").assertExists()
+    }
+
+    @Test
+    fun `more than ten categories collapse behind a show-all button`() {
+        (1..11).forEach { i -> txn(-(100L + i), 1, category("Cat$i")) }
+        show()
+        waitForText("Total:", substring = true)
+
+        scrollTo("Show all 11 categories")
+        compose.onNodeWithText("Cat1").assertDoesNotExist() // the smallest, ranked 11th
+        compose.onNodeWithText("Show all 11 categories").performClick()
+        scrollTo("Show top 10")
+        scrollTo("Cat1")
+        compose.onAllNodes(hasText("Cat1") and hasClickAction()).fetchSemanticsNodes().let { assertEquals(1, it.size) }
+    }
+
+    @Test
+    fun `the period chips change the window`() {
+        val food = category("Food")
+        txn(-9_00, 1, food, month = 1) // outside 1 month, inside 1 year
+        val vm = show()
+        waitForText("No spending data for this period")
+
+        compose.onNodeWithText("1 Year").performClick()
+        waitForText("Total: $9.00")
+        assertEquals(com.financeapp.domain.model.ReportPeriod.ONE_YEAR, vm.uiState.value.selectedPeriod)
+    }
+
+    @Test
+    fun `income vs expenses shows totals, a negative net and each month with its year`() {
+        val salary = category("Salary", CategoryType.INCOME)
+        val food = category("Food")
+        txn(+100_00, 1, salary)
+        txn(-150_00, 2, food)
+        show()
+        compose.onNodeWithText("Income vs Expenses").performClick()
+        waitForText("Total Income:")
+
+        compose.onNodeWithText("Net:").assertExists()
+        compose.onNodeWithText("$100.00").assertExists()
+        compose.onNodeWithText("$150.00").assertExists()
+        compose.onNodeWithText("-$50.00").assertExists()
+        scrollTo("Jun 2026")
+        compose.onNodeWithText("Jun 2026").assertExists()
+    }
+
+    @Test
+    fun `income vs expenses with no transactions says so`() {
+        show()
+        compose.onNodeWithText("Income vs Expenses").performClick()
+        waitForText("No transaction data for this period")
+    }
+
+    @Test
+    fun `net worth tab shows the current net worth with its sign`() {
+        txn(-12_34, 1, null)
+        show()
+        compose.onNodeWithText("Net Worth Trend").performClick()
+        waitForText("Current Net Worth")
+        compose.onNodeWithText("-$12.34").assertExists()
+    }
+
+    @Test
+    fun `back calls the navigation callback`() {
+        var back = 0
+        show(onBack = { back++ })
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, back)
+    }
+
+    @Test
+    fun `deleting from the drill-down edit dialog removes the transaction`() {
+        val food = category("Food")
+        val id = txn(-20_00, 3, food, payee = "CAFE")
+        show()
+        waitForText("Total:", substring = true)
+        clickableRow("Food").performClick()
+        waitForText("CAFE")
+
+        clickableRow("CAFE").performClick()
+        waitForText("Edit Transaction")
+        compose.onNodeWithText("Delete Transaction").performClick()
+        waitForText("Delete")
+        compose.onAllNodes(hasText("Delete") and hasClickAction()).fetchSemanticsNodes().size.let { check(it >= 1) }
+        compose.onAllNodes(hasText("Delete") and hasClickAction())[0].performClick()
+
+        waitForText("No spending data for this period")
+        assertNull(runBlocking { transactions.getTransactionById(id) })
+    }
+}
