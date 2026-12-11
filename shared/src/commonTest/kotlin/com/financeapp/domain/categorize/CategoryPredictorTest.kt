@@ -135,4 +135,51 @@ class CategoryPredictorTest {
         )
         assertNull(predictor.predict(input("Whatever", amount = -100)))
     }
+
+    // Regression (TODO 0.7): the learned model picks a category *id*, but the predictor turned it
+    // into a name and looked the name up again. With two "Insurance" leaves (Auto and Home), that
+    // lookup could return the other one, and at high confidence auto-apply the wrong category.
+    @Test
+    fun `a learned prediction keeps its exact category when two categories share a name`() {
+        val home = Category(id = 40, name = "Home", parentId = null, type = CategoryType.EXPENSE)
+        val homeInsurance = Category(id = 41, name = "Insurance", parentId = 40, type = CategoryType.EXPENSE)
+        val auto = Category(id = 50, name = "Auto", parentId = null, type = CategoryType.EXPENSE)
+        val autoInsurance = Category(id = 51, name = "Insurance", parentId = 50, type = CategoryType.EXPENSE)
+        val dupResolver = CategoryNameResolver(listOf(home, homeInsurance, auto, autoInsurance))
+        val model = CategoryModelTrainer().train(
+            buildList {
+                repeat(10) { add(TrainingSample("Lemonade Home Policy $it", null, -9_000, homeInsurance.id)) }
+                repeat(10) { add(TrainingSample("Geico Auto Policy $it", null, -12_000, autoInsurance.id)) }
+            }
+        )
+        val predictor = CategoryPredictor(listOf(UserModelSignal(model, dupResolver)), dupResolver)
+
+        val forHome = predictor.predict(input("Lemonade Home Policy", amount = -9_000))!!
+        val forAuto = predictor.predict(input("Geico Auto Policy", amount = -12_000))!!
+
+        assertEquals(homeInsurance.id, forHome.categoryId)
+        assertEquals(autoInsurance.id, forAuto.categoryId)
+    }
+
+    @Test
+    fun `a cold-start name that matches two categories is not guessed`() {
+        val home = Category(id = 40, name = "Home", parentId = null, type = CategoryType.EXPENSE)
+        val homeInsurance = Category(id = 41, name = "Insurance", parentId = 40, type = CategoryType.EXPENSE)
+        val auto = Category(id = 50, name = "Auto", parentId = null, type = CategoryType.EXPENSE)
+        val autoInsurance = Category(id = 51, name = "Insurance", parentId = 50, type = CategoryType.EXPENSE)
+        val misc = Category(id = 98, name = "Miscellaneous", parentId = null, type = CategoryType.EXPENSE)
+        val dupResolver = CategoryNameResolver(listOf(home, homeInsurance, auto, autoInsurance, misc))
+        val lexicon = ColdStartKnowledge(
+            sicCsv = "sicCode,categoryName\n6300,Insurance",
+            keywordCsv = "keyword,categoryName"
+        )
+        val predictor = CategoryPredictor(
+            listOf(SicLexiconSignal(lexicon), AmountSignDefaultSignal()), dupResolver
+        )
+
+        val prediction = predictor.predict(input("SOME INSURER", sic = "6300"))!!
+
+        assertEquals(PredictionSource.AMOUNT_SIGN, prediction.source, "the ambiguous SIC name is skipped")
+        assertEquals(misc.id, prediction.categoryId)
+    }
 }

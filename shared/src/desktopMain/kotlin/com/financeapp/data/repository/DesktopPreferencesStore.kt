@@ -8,9 +8,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Properties
 
-class DesktopPreferencesStore : PreferencesStore {
+class DesktopPreferencesStore(
+    // Injectable so tests can use a temp file instead of the real ~/.financeapp.
+    private val prefsFile: File = File(System.getProperty("user.home"), ".financeapp/preferences.properties")
+) : PreferencesStore {
 
-    private val prefsFile = File(System.getProperty("user.home"), ".financeapp/preferences.properties")
     private val properties = Properties()
     private val mutex = Mutex()
 

@@ -23,7 +23,9 @@ class CategoryPredictor(
                 null
             } ?: continue
 
-            val categoryId = resolver.resolve(result.categoryName) ?: continue
+            val categoryId = result.categoryId?.takeIf { resolver.knows(it) }
+                ?: resolver.resolve(result.categoryName)
+                ?: continue
             return CategoryPrediction(
                 categoryId = categoryId,
                 confidence = result.confidence,

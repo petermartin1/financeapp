@@ -20,7 +20,12 @@ data class PredictionInput(
 data class SignalResult(
     val categoryName: String,
     val confidence: Double,
-    val reason: String
+    val reason: String,
+    /**
+     * The exact category, when the signal knows it (the learned model scores ids). Takes precedence
+     * over [categoryName], which can be ambiguous when two categories share a name.
+     */
+    val categoryId: Long? = null
 )
 
 /** Which layer of the cascade produced a prediction. */

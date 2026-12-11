@@ -1,0 +1,225 @@
+package com.financeapp.ui.accounts
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.financeapp.data.repository.*
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.clearAllTables
+import com.financeapp.test.createTestDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import com.financeapp.domain.model.AccountType
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AccountsScreenUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val dispatcher = UnconfinedTestDispatcher()
+    private lateinit var database: Database
+    private lateinit var accounts: AccountRepositoryImpl
+    private lateinit var transactions: TransactionRepositoryImpl
+    private lateinit var vm: AccountsViewModel
+
+    /** Waits for asynchronously loaded content (repositories that hop to Dispatchers.IO). */
+    private fun waitForText(text: String, substring: Boolean = false) =
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        database = createTestDatabase()
+        accounts = AccountRepositoryImpl(database, dispatcher)
+        transactions = TransactionRepositoryImpl(database, dispatcher)
+        vm = AccountsViewModel(accounts)
+        startKoin { modules(module { single { vm } }) }
+    }
+
+    @After
+    fun teardown() {
+        stopKoin()
+        vm.cleanup()
+        accounts.cleanup()
+        database.clearAllTables()
+        Dispatchers.resetMain()
+    }
+
+    private val clicked = mutableListOf<Long>()
+    private fun show() = compose.setContent { MaterialTheme { AccountsScreen(onAccountClick = { clicked += it }) } }
+
+    private fun account(name: String, type: AccountType = AccountType.CHECKING, institution: String? = null) =
+        runBlocking { accounts.insertAccount(TestDataFactory.createTestAccount(name = name, type = type, institution = institution)) }
+
+    private fun txn(accountId: Long, cents: Long, cleared: Boolean = true) = runBlocking {
+        transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = accountId, amount = cents, isCleared = cleared))
+    }
+
+    private fun savedAccounts() = runBlocking { accounts.getAllAccounts().first() }
+
+    @Test
+    fun `no accounts shows the getting-started prompt`() {
+        show()
+
+        waitForText("No accounts yet")
+        compose.onNodeWithText("Add Account").performClick()
+        compose.onNodeWithText("Account Name").assertExists()
+    }
+
+    @Test
+    fun `net worth sums positive and negative balances to the cent`() {
+        txn(account("Checking"), 123_456_789)
+        txn(account("Visa", AccountType.CREDIT_CARD), -50_025)
+        show()
+
+        waitForText("Net Worth")
+        compose.onNodeWithText("$1,234,067.64").assertExists()
+        compose.onNodeWithText("$1,234,567.89").assertExists()
+    }
+
+    @Test
+    fun `a negative balance shows a minus sign`() {
+        txn(account("Visa", AccountType.CREDIT_CARD), -50_025)
+        show()
+
+        waitForText("Visa")
+        compose.onAllNodesWithText("-$500.25").assertCountEquals(2) // the card and net worth
+    }
+
+    @Test
+    fun `the cleared balance is shown only when it differs from the balance`() {
+        val checking = account("Checking")
+        txn(checking, 10_000, cleared = true)
+        txn(checking, -2_550, cleared = false)
+        val savings = account("Savings", AccountType.SAVINGS)
+        txn(savings, 5_000, cleared = true)
+        show()
+
+        waitForText("Checking")
+        compose.onNodeWithText("Cleared: $100.00").assertExists()
+        compose.onAllNodesWithText("Cleared:", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `accounts are grouped under their type headers with the institution shown`() {
+        account("Everyday", AccountType.CHECKING, institution = "Chase")
+        account("Brokerage", AccountType.INVESTMENT)
+        show()
+
+        waitForText("Everyday")
+        compose.onNodeWithText("Checking").assertExists()
+        compose.onNodeWithText("Investments").assertExists()
+        compose.onNodeWithText("Chase").assertExists()
+        compose.onNodeWithText("Savings").assertDoesNotExist()
+    }
+
+    @Test
+    fun `clicking an account opens it by id`() {
+        val id = account("Everyday")
+        show()
+
+        waitForText("Everyday")
+        compose.onNodeWithText("Everyday").performClick()
+
+        assertEquals(listOf(id), clicked)
+    }
+
+    @Test
+    fun `adding an account saves name, type and blank optional fields as null`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+
+        compose.onNodeWithText("Account Name").performTextInput("Rainy day")
+        compose.onNodeWithText("Checking").performClick()
+        compose.onNodeWithText("Savings").performClick()
+        compose.onNodeWithText("Add").performClick()
+
+        compose.waitUntil(5_000) { savedAccounts().isNotEmpty() }
+        val saved = savedAccounts().single()
+        assertEquals("Rainy day", saved.name)
+        assertEquals(AccountType.SAVINGS, saved.type)
+        assertNull(saved.institution)
+        assertNull(saved.accountNumber)
+    }
+
+    @Test
+    fun `institution and account number are saved when entered`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+
+        compose.onNodeWithText("Account Name").performTextInput("Card")
+        compose.onNodeWithText("Institution (optional)").performTextInput("Amex")
+        compose.onNodeWithText("Account Number (optional)").performTextInput("1009")
+        compose.onNodeWithText("Add").performClick()
+
+        compose.waitUntil(5_000) { savedAccounts().isNotEmpty() }
+        val saved = savedAccounts().single()
+        assertEquals("Amex", saved.institution)
+        assertEquals("1009", saved.accountNumber)
+        assertEquals(AccountType.CHECKING, saved.type)
+    }
+
+    @Test
+    fun `the add button is disabled without a name`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `deleting asks for confirmation and cancel keeps the account`() {
+        account("Everyday")
+        show()
+        waitForText("Everyday")
+
+        compose.onNodeWithContentDescription("Delete account").performClick()
+        compose.onNodeWithText("Delete Account").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("Everyday"), savedAccounts().map { it.name })
+    }
+
+    @Test
+    fun `confirming the delete removes the account and its transactions`() {
+        val id = account("Everyday")
+        txn(id, -1_000)
+        show()
+        waitForText("Everyday")
+
+        compose.onNodeWithContentDescription("Delete account").performClick()
+        compose.onNodeWithText("Delete").performClick()
+
+        compose.waitUntil(5_000) { savedAccounts().isEmpty() }
+        assertEquals(0L, runBlocking { accounts.getAccountBalance(id) })
+    }
+
+    @Ignore("BUG TODO 0.44: the Add Account dialog has no opening-balance field")
+    @Test
+    fun `the add dialog offers an opening balance`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+
+        compose.onNodeWithText("opening balance", substring = true, ignoreCase = true).assertExists()
+    }
+}

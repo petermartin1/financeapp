@@ -19,11 +19,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.1–0.3 and 0.29–0.31: wrong dashboard totals, budgets, duplicate scheduled+imported entries,
-   reconcile stuck, payee edits lost, uneditable splits
+1. 0.3, 0.31 and 0.45: duplicate scheduled+imported entries, uneditable signed splits, and Setup
+   over an existing database (0.1, 0.2, 0.7, 0.12, 0.29 and 0.30 are fixed)
 2. 1.1 Confirm the Chase CSV sign with one real export
-3. 0.45 Refuse Setup over an existing database (can lock you out of your data)
-4. 0.11 and 0.12 Amount parsing (comma decimals, zero debit column)
+3. 0.4 and 0.5 Investment net worth double count and performance returns
+4. 0.11 Comma decimal separator inflates typed amounts 100x
 5. 2.1 Custom report date ranges (also fixes 0.21)
 
 ---
@@ -35,15 +35,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Wrong money or misleading numbers
 
-- [ ] **0.1 High — Dashboard amounts above ~$167k are off by cents.** `AnimatedCurrency` animates
-      cents as a `Float` (exact only to 16,777,216 cents) and shows `animatedAmount.roundToLong()`, so
-      net worth of $1,234,567.89 shows $1,234,567.92 permanently (`ui/animations/AnimatedCurrency.kt:39-49`,
-      used by `DashboardScreen.kt:103,142,206`). Show the exact target once settled (or don't animate
-      money), and use the shared `formatCurrency` so separators match the rest of the app.
-- [ ] **0.2 High — Parent-category budgets ignore subcategory spending.** Budget "spent" groups by exact
-      `categoryId` (`data/repository/BudgetRepositoryImpl.kt:100-103`), while reports roll children up
-      (M21). A "Housing" budget shows $0 spent when rent is "Housing > Rent". Roll lines up with
-      `rootCategoryId`, and define what happens when parent and child are both budgeted.
 - [ ] **0.3 High — Schedule-posted entries are duplicated by the later bank import.** Import dedups only
       by `importId`, and scheduled entries carry `SCHEDULED_…` ids (`data/fileimport/ImportRepository.kt:166,314`).
       Rent posted by "Enter due" on the 1st plus the bank's rent row on the 5th = -$4,000. Match incoming
@@ -63,10 +54,7 @@ commit 7769afd. Fix each one with a failing regression test first.
       transaction/split, clears payee defaults, schedules and templates, and deletes its budgets
       (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
       affected counts and offer to reassign. Same for tags, templates and bank connections (Low).
-- [ ] **0.7 High — Learned categorizer can apply the wrong category when names repeat.** The model's
-      category id becomes a leaf name and is looked up again by name (`domain/categorize/CategorySignal.kt:37-41`,
-      `CategoryPredictor.kt:26`). With "Auto:Insurance" and "Home:Insurance", a 0.9 prediction for Home
-      can auto-apply Auto. Carry the id in `SignalResult`; skip ambiguous names for cold-start signals.
+
 - [ ] **0.8 Med — Refunds don't reduce budget "spent".** Only negative lines are summed
       (`BudgetRepositoryImpl.kt:101`); buy and return $200 of clothes and the budget shows 100% used,
       while Income vs Expenses nets it to $0. Net signed lines per category, clamp at 0.
@@ -83,9 +71,7 @@ commit 7769afd. Fix each one with a failing regression test first.
       comma (`ui/components/CurrencyText.kt:273`): "12,50" → $1,250.00 in Budget, Scheduled, Templates,
       Reconcile, cost basis and price fields. Accept commas only in thousands positions. Also guard
       `wholePart * 100` overflow (line 295) and `formatCurrency(Long.MIN_VALUE)` (line 225).
-- [ ] **0.12 Med — Debit/Credit CSVs: a "0.00" debit hides the credit.** `parseDebitCredit` returns the
-      parsed 0 and never reads the credit column (`data/fileimport/CsvParser.kt:147`). Debit 0.00 /
-      Credit 25.00 imports as $0. Use the debit only when non-zero.
+
 - [ ] **0.13 Med — QIF `L` category (and lone splits) are dropped.** `QifTransaction.category` is parsed
       (`QifParser.kt:80`) but never passed on, and a single split equal to the total is discarded. A
       Quicken export imports 100% uncategorized; `L[Account]` transfers come in as plain amounts.
@@ -138,14 +124,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.29 High — Reconcile works only once per app session.** After Finish the state is
-      `ReconcileUiState(isCompleted = true)`, and `startReconciliation` `.copy()`s it, keeping
-      `isCompleted` (`ui/reconcile/ReconcileViewModel.kt:30-37,122`; VM is app-scoped, `App.kt:169`). The next
-      reconcile closes itself immediately. Build a fresh state in `startReconciliation`.
-- [ ] **0.30 High — Editing a payee loses the new name or the new default category.** The dialog fires
-      `renamePayee` and `setDefaultCategory` as two concurrent read-modify-write coroutines
-      (`ui/payees/PayeeManagementScreen.kt:232-234`, `PayeeManagementViewModel.kt:126-154`). Add one
-      `updatePayee(id, name, categoryId)` in one DB transaction.
 - [ ] **0.31 High — Imported mixed-sign splits can't be edited, and the escape deletes them.** The split
       editor only takes positive amounts and one sign (`ui/transactions/SplitDraft.kt:33-57`), but QIF
       splits are signed (salary +2000 / taxes −400). Save stays disabled, even for a memo change, unless
@@ -224,7 +202,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       are re-seeded after the user deletes them all (`DatabaseSeeder.kt:18-27`); the passphrase strength
       check accepts "abc abc abc abc"; exported OFX lacks required 1.02 elements and claims CP1252 while
       writing UTF-8.
-
 
 ## 1. Bugs and small fixes
 

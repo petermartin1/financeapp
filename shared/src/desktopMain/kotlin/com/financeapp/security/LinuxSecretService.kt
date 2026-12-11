@@ -1,25 +1,36 @@
 package com.financeapp.security
 
+/** The key-store operations the app needs from the freedesktop.org Secret Service. */
+internal interface SecretServiceBackend {
+    fun isAvailable(): Boolean
+    fun store(attribute: String, label: String, value: String): Boolean
+    fun lookup(attribute: String): String?
+    fun clear(attribute: String): Boolean
+}
+
 /**
  * Wrapper around the freedesktop.org `secret-tool` CLI for Linux keyring integration.
  * Falls back gracefully if secret-tool is not installed.
  */
-internal object LinuxSecretService {
+internal object LinuxSecretService : SecretServiceBackend by SecretToolCli(ProcessRunner)
+
+/** [SecretServiceBackend] over the `secret-tool` CLI, run through [runner]. */
+internal class SecretToolCli(private val runner: CommandRunner) : SecretServiceBackend {
     private var available: Boolean? = null
 
-    fun isAvailable(): Boolean {
+    override fun isAvailable(): Boolean {
         available?.let { return it }
         val result = try {
-            ProcessRunner.run(listOf("which", "secret-tool"), timeoutSeconds = 5)
+            runner.run(listOf("which", "secret-tool"), timeoutSeconds = 5)
         } catch (e: Exception) {
             return false.also { available = it }
         }
         return (result.exitCode == 0).also { available = it }
     }
 
-    fun store(attribute: String, label: String, value: String): Boolean {
+    override fun store(attribute: String, label: String, value: String): Boolean {
         return try {
-            val result = ProcessRunner.runWithStdin(
+            val result = runner.runWithStdin(
                 command = listOf(
                     "secret-tool", "store",
                     "--label", label,
@@ -35,9 +46,9 @@ internal object LinuxSecretService {
         }
     }
 
-    fun lookup(attribute: String): String? {
+    override fun lookup(attribute: String): String? {
         return try {
-            val result = ProcessRunner.run(
+            val result = runner.run(
                 listOf(
                     "secret-tool", "lookup",
                     "application", "com.financeapp",
@@ -51,9 +62,9 @@ internal object LinuxSecretService {
         }
     }
 
-    fun clear(attribute: String): Boolean {
+    override fun clear(attribute: String): Boolean {
         return try {
-            val result = ProcessRunner.run(
+            val result = runner.run(
                 listOf(
                     "secret-tool", "clear",
                     "application", "com.financeapp",

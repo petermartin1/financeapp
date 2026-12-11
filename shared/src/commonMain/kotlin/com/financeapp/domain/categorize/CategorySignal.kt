@@ -38,7 +38,8 @@ class UserModelSignal(
             return SignalResult(
                 categoryName = name,
                 confidence = top.value,
-                reason = "Similar to transactions you categorized as $name"
+                reason = "Similar to transactions you categorized as $name",
+                categoryId = top.key
             )
         }
 
@@ -54,7 +55,8 @@ class UserModelSignal(
             return SignalResult(
                 categoryName = name,
                 confidence = topParent.value,
-                reason = "Looks like $name based on your history"
+                reason = "Looks like $name based on your history",
+                categoryId = topParent.key
             )
         }
         return null

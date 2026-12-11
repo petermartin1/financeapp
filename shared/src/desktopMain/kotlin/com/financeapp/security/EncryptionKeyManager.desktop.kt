@@ -6,11 +6,22 @@ import java.util.Base64
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-actual class EncryptionKeyManager {
+actual class EncryptionKeyManager internal constructor(
+    // Seams for tests (defaults are the real OS, key file and key stores).
+    private val osName: String,
+    private val keyFile: File,
+    private val runner: CommandRunner,
+    private val secretService: SecretServiceBackend
+) {
+    constructor() : this(
+        osName = System.getProperty("os.name"),
+        keyFile = File(System.getProperty("user.home"), ".financeapp/.dbkey"),
+        runner = ProcessRunner,
+        secretService = LinuxSecretService
+    )
+
     private val serviceName = "com.financeapp"
     private val accountName = "database-encryption-key"
-
-    private val keyFile = File(System.getProperty("user.home"), ".financeapp/.dbkey")
 
     actual fun getOrCreateKey(): String = when {
         isMacOS() -> keyFromKeystore(
@@ -27,10 +38,10 @@ actual class EncryptionKeyManager {
             // plaintext file to delete after migration.
             keystoreIsFile = true
         )
-        LinuxSecretService.isAvailable() -> keyFromKeystore(
+        secretService.isAvailable() -> keyFromKeystore(
             keystoreName = "Secret Service",
-            lookup = { LinuxSecretService.lookup(LINUX_KEY_ATTRIBUTE) },
-            store = { LinuxSecretService.store(LINUX_KEY_ATTRIBUTE, "FinanceApp Database Key", it) },
+            lookup = { secretService.lookup(LINUX_KEY_ATTRIBUTE) },
+            store = { secretService.store(LINUX_KEY_ATTRIBUTE, "FinanceApp Database Key", it) },
             keystoreIsFile = false
         )
         else -> throw KeyStorageException(NO_KEYSTORE_MESSAGE)
@@ -87,11 +98,11 @@ actual class EncryptionKeyManager {
     // ==============================================================
 
     private fun isMacOS(): Boolean {
-        return System.getProperty("os.name").lowercase().contains("mac")
+        return osName.lowercase().contains("mac")
     }
 
     private fun isWindows(): Boolean {
-        return System.getProperty("os.name").lowercase().contains("win")
+        return osName.lowercase().contains("win")
     }
 
     // ==============================================================
@@ -100,7 +111,7 @@ actual class EncryptionKeyManager {
 
     private fun getFromKeychain(): String? {
         return try {
-            val result = ProcessRunner.run(
+            val result = runner.run(
                 listOf(
                     "security", "find-generic-password",
                     "-s", serviceName,
@@ -116,7 +127,7 @@ actual class EncryptionKeyManager {
 
     private fun storeInKeychain(key: String): Boolean {
         return try {
-            val result = ProcessRunner.run(
+            val result = runner.run(
                 listOf(
                     "security", "add-generic-password",
                     "-s", serviceName,
@@ -140,7 +151,7 @@ actual class EncryptionKeyManager {
         val encodedCommand = Base64.getEncoder().encodeToString(
             script.toByteArray(Charsets.UTF_16LE)
         )
-        val result = ProcessRunner.run(
+        val result = runner.run(
             listOf(
                 "powershell.exe", "-NoProfile", "-NonInteractive",
                 "-ExecutionPolicy", "Bypass",
@@ -237,7 +248,7 @@ actual class EncryptionKeyManager {
     fun peekExistingKey(): String? = when {
         isMacOS() -> getFromKeychain()
         isWindows() -> getFromDpapi()
-        LinuxSecretService.isAvailable() -> LinuxSecretService.lookup(LINUX_KEY_ATTRIBUTE)
+        secretService.isAvailable() -> secretService.lookup(LINUX_KEY_ATTRIBUTE)
         else -> null
     }
 
@@ -245,11 +256,11 @@ actual class EncryptionKeyManager {
     fun deleteKey() {
         try {
             when {
-                isMacOS() -> ProcessRunner.run(
+                isMacOS() -> runner.run(
                     listOf("security", "delete-generic-password", "-s", serviceName, "-a", accountName)
                 )
                 isWindows() -> if (keyFile.exists()) secureDeleteFile(keyFile)
-                LinuxSecretService.isAvailable() -> LinuxSecretService.clear(LINUX_KEY_ATTRIBUTE)
+                secretService.isAvailable() -> secretService.clear(LINUX_KEY_ATTRIBUTE)
             }
         } catch (_: Exception) { /* best effort */ }
     }

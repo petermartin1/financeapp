@@ -14,10 +14,23 @@ import javax.crypto.spec.SecretKeySpec
  * - Windows: Uses DPAPI via PowerShell (tied to Windows user account)
  * - Linux: Uses freedesktop Secret Service via secret-tool, with encrypted file fallback
  */
-actual class SecureCredentialStore actual constructor() {
+actual class SecureCredentialStore internal constructor(
+    // Seams for tests (defaults are the real OS, ~/.financeapp and key stores).
+    private val osName: String,
+    dataDir: File,
+    private val runner: CommandRunner,
+    private val secretService: SecretServiceBackend
+) {
+    actual constructor() : this(
+        osName = System.getProperty("os.name"),
+        dataDir = File(System.getProperty("user.home"), ".financeapp"),
+        runner = ProcessRunner,
+        secretService = LinuxSecretService
+    )
+
     private val serviceName = "com.financeapp.credentials"
-    private val credentialsDir = File(System.getProperty("user.home"), ".financeapp/credentials")
-    private val masterKeyFile = File(System.getProperty("user.home"), ".financeapp/.credkey")
+    private val credentialsDir = File(dataDir, "credentials")
+    private val masterKeyFile = File(dataDir, ".credkey")
 
     private fun isValidKey(key: String): Boolean {
         if (key.length > 128) return false
@@ -83,11 +96,11 @@ actual class SecureCredentialStore actual constructor() {
     // ==============================================================
 
     private fun isMacOS(): Boolean {
-        return System.getProperty("os.name").lowercase().contains("mac")
+        return osName.lowercase().contains("mac")
     }
 
     private fun isWindows(): Boolean {
-        return System.getProperty("os.name").lowercase().contains("win")
+        return osName.lowercase().contains("win")
     }
 
     // ==============================================================
@@ -96,7 +109,7 @@ actual class SecureCredentialStore actual constructor() {
 
     private fun storeInKeychain(key: String, value: String): Boolean {
         return try {
-            val result = ProcessRunner.run(
+            val result = runner.run(
                 listOf(
                     "security", "add-generic-password",
                     "-s", serviceName,
@@ -114,7 +127,7 @@ actual class SecureCredentialStore actual constructor() {
 
     private fun retrieveFromKeychain(key: String): String? {
         return try {
-            val result = ProcessRunner.run(
+            val result = runner.run(
                 listOf(
                     "security", "find-generic-password",
                     "-s", serviceName,
@@ -130,7 +143,7 @@ actual class SecureCredentialStore actual constructor() {
 
     private fun deleteFromKeychain(key: String): Boolean {
         return try {
-            val result = ProcessRunner.run(
+            val result = runner.run(
                 listOf(
                     "security", "delete-generic-password",
                     "-s", serviceName,
@@ -152,7 +165,7 @@ actual class SecureCredentialStore actual constructor() {
         val encodedCommand = Base64.getEncoder().encodeToString(
             script.toByteArray(Charsets.UTF_16LE)
         )
-        val result = ProcessRunner.run(
+        val result = runner.run(
             listOf(
                 "powershell.exe", "-NoProfile", "-NonInteractive",
                 "-ExecutionPolicy", "Bypass",
@@ -310,21 +323,21 @@ actual class SecureCredentialStore actual constructor() {
      * Service is available rather than silently writing an unprotected key.
      */
     private fun getOrCreateMasterKey(): ByteArray {
-        if (!LinuxSecretService.isAvailable()) {
+        if (!secretService.isAvailable()) {
             throw KeyStorageException(
                 "No Secret Service is available to protect the credential master key; " +
                     "refusing to store it on disk in plaintext."
             )
         }
 
-        LinuxSecretService.lookup(CRED_KEY_ATTRIBUTE)?.let { existing ->
+        secretService.lookup(CRED_KEY_ATTRIBUTE)?.let { existing ->
             runCatching { Base64.getDecoder().decode(existing) }.getOrNull()?.let { return it }
         }
 
         // Adopt a legacy plaintext master key if present, otherwise mint a fresh one.
         val key = readLegacyPlaintextMasterKey() ?: ByteArray(32).also { SecureRandom().nextBytes(it) }
         val encoded = Base64.getEncoder().encodeToString(key)
-        if (!LinuxSecretService.store(CRED_KEY_ATTRIBUTE, "FinanceApp Credential Key", encoded)) {
+        if (!secretService.store(CRED_KEY_ATTRIBUTE, "FinanceApp Credential Key", encoded)) {
             throw KeyStorageException(
                 "Failed to store the credential master key in the Secret Service; refusing to " +
                     "fall back to a plaintext key file."

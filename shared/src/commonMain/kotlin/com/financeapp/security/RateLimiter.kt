@@ -58,7 +58,12 @@ class RateLimiter(
     /**
      * Duration after which to reset failure count if no activity (default: 1 hour)
      */
-    private val resetAfter: Duration = (60 * 60).seconds
+    private val resetAfter: Duration = (60 * 60).seconds,
+
+    /**
+     * Time source (injectable so lockout expiry and idle reset are testable).
+     */
+    private val clock: Clock = Clock.System
 ) {
     private data class AttemptRecord(
         var consecutiveFailures: Int = 0,
@@ -78,7 +83,7 @@ class RateLimiter(
      */
     suspend fun checkAndWait(key: String) {
         val delayDuration = mutex.withLock {
-            val now = Clock.System.now()
+            val now = clock.now()
             val record = attemptsByKey.getOrPut(key) { AttemptRecord() }
 
             // Reset if enough time has passed since last attempt
@@ -142,7 +147,7 @@ class RateLimiter(
 
         // Check if we've exceeded max attempts
         if (record.consecutiveFailures >= maxAttempts) {
-            record.lockedUntil = Clock.System.now() + lockoutDuration
+            record.lockedUntil = clock.now() + lockoutDuration
         }
     }
 
@@ -153,7 +158,7 @@ class RateLimiter(
      * @return true if currently locked out
      */
     suspend fun isLockedOut(key: String): Boolean = mutex.withLock {
-        val now = Clock.System.now()
+        val now = clock.now()
         val record = attemptsByKey[key] ?: return@withLock false
 
         record.lockedUntil?.let { it > now } ?: false
