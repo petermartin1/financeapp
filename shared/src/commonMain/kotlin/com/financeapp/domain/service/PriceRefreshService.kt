@@ -16,7 +16,8 @@ import kotlin.time.Clock
 class PriceRefreshService(
     private val quoteRepository: QuoteRepository,
     private val investmentRepository: InvestmentRepository,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) {
     private var refreshJob: Job? = null
     private val refreshMutex = Mutex()
@@ -79,7 +80,7 @@ class PriceRefreshService(
                 _lastError.value = errorMessages
             }
 
-            val now = Clock.System.now().toEpochMilliseconds()
+            val now = clock()
             _lastRefreshTime.value = now
             quoteRepository.setLastRefreshTime(now)
 
@@ -110,7 +111,7 @@ class PriceRefreshService(
      */
     suspend fun getMinutesSinceLastRefresh(): Long? {
         val lastRefresh = quoteRepository.getLastRefreshTime() ?: return null
-        val now = Clock.System.now().toEpochMilliseconds()
+        val now = clock()
         return (now - lastRefresh) / (60 * 1000L)
     }
 

@@ -1,0 +1,78 @@
+package com.financeapp.ui.investments
+
+import com.financeapp.data.repository.AccountRepositoryImpl
+import com.financeapp.data.repository.InvestmentRepositoryImpl
+import com.financeapp.data.repository.PerformanceRepositoryImpl
+import com.financeapp.data.repository.QuoteRepositoryImpl
+import com.financeapp.domain.model.Holding
+import com.financeapp.domain.repository.PerformanceRepository
+import com.financeapp.domain.service.PriceRefreshService
+import com.financeapp.test.InMemoryPreferencesStore
+import com.financeapp.test.clearAllTables
+import com.financeapp.test.createTestDatabase
+import com.financeapp.test.insertAccountRow
+import com.financeapp.test.mockYahooClient
+import com.financeapp.test.respondJson
+import com.financeapp.test.yahooChartJson
+import com.financeapp.test.yahooSymbol
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import java.util.concurrent.Executors
+
+/**
+ * Real repositories over an in-memory H2 database plus a mocked Yahoo endpoint, for the
+ * investment screens' UI tests. [quotes] maps a symbol to the price Yahoo should return;
+ * unknown symbols get HTTP 404.
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class InvestmentUiTestEnv {
+    /** The view models launch on Dispatchers.Main; the headless test JVM has none, so give it one thread. */
+    private val mainExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "test-main").apply { isDaemon = true } }
+    private val mainDispatcher = mainExecutor.asCoroutineDispatcher()
+    init { Dispatchers.setMain(mainDispatcher) }
+
+    val database = createTestDatabase()
+    val investments = InvestmentRepositoryImpl(database)
+    val quotes = mutableMapOf<String, String>()
+    private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val client = mockYahooClient { request ->
+        quotes[request.yahooSymbol]?.let { respondJson(yahooChartJson(price = it)) }
+            ?: respondJson("{}", HttpStatusCode.NotFound)
+    }.first
+    val quoteRepository = QuoteRepositoryImpl(client, investments, InMemoryPreferencesStore())
+    val performance = PerformanceRepositoryImpl(database, investments, quoteRepository)
+    val refreshService = PriceRefreshService(quoteRepository, investments, serviceScope)
+
+    fun account(name: String = "Brokerage", type: String = "INVESTMENT"): Long = database.insertAccountRow(name, type)
+
+    /** A holding bought as one lot, optionally priced today. */
+    fun purchase(accountId: Long, symbol: String, shares: Double, cost: Long, price: Long? = null, name: String? = null): Long =
+        runBlocking {
+            val id = investments.addHoldingPurchase(accountId, symbol, name, shares, cost, 1_000L, null, null)
+            if (price != null) investments.updatePrice(symbol, price, System.currentTimeMillis())
+            id
+        }
+
+    fun legacyHolding(accountId: Long, symbol: String, shares: Double, cost: Long): Long = runBlocking {
+        investments.insertHolding(Holding(accountId = accountId, symbol = symbol, name = null, shares = shares, costBasis = cost))
+    }
+
+    fun investmentViewModel() = InvestmentViewModel(investments, AccountRepositoryImpl(database), refreshService)
+    fun performanceViewModel(repo: PerformanceRepository = performance) = PerformanceTabViewModel(repo, refreshService)
+    fun holdingDetailViewModel(holdingId: Long, repo: PerformanceRepository = performance) =
+        HoldingDetailViewModel(holdingId, investments, repo, refreshService)
+
+    fun close() {
+        serviceScope.cancel()
+        database.clearAllTables()
+        Dispatchers.resetMain()
+        mainDispatcher.close()
+    }
+}

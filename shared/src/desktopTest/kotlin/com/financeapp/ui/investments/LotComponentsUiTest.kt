@@ -1,0 +1,243 @@
+package com.financeapp.ui.investments
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import com.financeapp.domain.model.Holding
+import com.financeapp.domain.model.HoldingLot
+import com.financeapp.domain.model.LotAnalytics
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import org.junit.Rule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class LotComponentsUiTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val tz = TimeZone.currentSystemDefault()
+    private val leapDay = LocalDateTime(2024, 2, 29, 0, 0).toInstant(tz).toEpochMilliseconds()
+
+    private fun lot(id: Long = 7, shares: Double = 2.0, cost: Long = 150_00L, purpose: String? = "Roth", notes: String? = null) =
+        HoldingLot(id = id, holdingId = 1, acquiredDate = leapDay, purpose = purpose, shares = shares, costBasis = cost, notes = notes)
+
+    private val vti = Holding(id = 1, accountId = 1, symbol = "VTI", name = "Total Market", shares = 2.0, costBasis = 150_00L)
+
+    // --- LotRow ---
+
+    @Test
+    fun lotRowShowsDateSharesCostAndASignedGain() {
+        compose.setContent {
+            MaterialTheme { LotRow(LotAnalytics(lot(), 200_00L, 50_00L, 33.333), onEdit = {}, onDelete = {}) }
+        }
+
+        compose.onNodeWithText("February 29, 2024").assertExists()
+        compose.onNodeWithText("Roth").assertExists()
+        compose.onNodeWithText("2.0000").assertExists()
+        compose.onNodeWithText("$150.00").assertExists()
+        compose.onNodeWithText("$200.00").assertExists()
+        compose.onNodeWithText("+$50.00 +33.33%").assertExists()
+    }
+
+    @Test
+    fun lotRowShowsALossWithAMinusSign() {
+        compose.setContent {
+            MaterialTheme { LotRow(LotAnalytics(lot(cost = 120_00L), 100_00L, -20_00L, -16.6667), onEdit = {}, onDelete = {}) }
+        }
+
+        compose.onNodeWithText("-$20.00 -16.67%").assertExists()
+    }
+
+    @Test
+    fun lotRowWithoutAPriceHidesMarketValueAndShowsNotes() {
+        compose.setContent {
+            MaterialTheme {
+                LotRow(LotAnalytics(lot(purpose = null, notes = "gift from grandma"), null, null, null), onEdit = {}, onDelete = {})
+            }
+        }
+
+        compose.onNodeWithText("Market Value").assertDoesNotExist()
+        compose.onNodeWithText("No purpose").assertExists()
+        compose.onNodeWithText("gift from grandma").assertExists()
+    }
+
+    @Test
+    fun lotRowLargeCostUsesThousandsSeparators() {
+        compose.setContent {
+            MaterialTheme { LotRow(LotAnalytics(lot(cost = 123_456_789L, shares = 1234.5), null, null, null), onEdit = {}, onDelete = {}) }
+        }
+
+        compose.onNodeWithText("$1,234,567.89").assertExists()
+        compose.onNodeWithText("1,234.5000").assertExists()
+    }
+
+    @Test
+    fun lotRowEditAndDeleteButtonsCallBack() {
+        var edits = 0
+        var deletes = 0
+        compose.setContent {
+            MaterialTheme { LotRow(LotAnalytics(lot(), null, null, null), onEdit = { edits++ }, onDelete = { deletes++ }) }
+        }
+
+        compose.onNodeWithContentDescription("Edit lot").performClick()
+        compose.onNodeWithContentDescription("Delete lot").performClick()
+
+        assertEquals(1, edits)
+        assertEquals(1, deletes)
+    }
+
+    // --- LotEditorDialog ---
+
+    private data class Saved(val date: LocalDate, val purpose: String?, val shares: Double, val cost: Long, val notes: String?)
+
+    private fun showEditor(onSave: (Saved) -> Unit, shares: String = "", cost: String = "") {
+        compose.setContent {
+            MaterialTheme {
+                LotEditorDialog(
+                    title = "Add Lot", initialDate = LocalDate(2025, 3, 31), initialPurpose = "",
+                    initialShares = shares, initialCostBasis = cost, initialNotes = "",
+                    onDismiss = {}, onConfirm = { d, p, s, c, n -> onSave(Saved(d, p, s, c, n)) }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun editorSaveIsDisabledUntilSharesAndCostAreValid() {
+        showEditor({})
+
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Shares *").performTextInput("2.5")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Cost Basis *").performTextInput("abc")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("abc").performTextReplacement("1,234.56")
+        compose.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    @Test
+    fun editorRejectsZeroAndNegativeShares() {
+        showEditor({}, cost = "10.00")
+
+        compose.onNodeWithText("Shares *").performTextInput("0")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("0").performTextReplacement("-3")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun editorSavesParsedCentsAndTurnsBlankTextIntoNull() {
+        var saved: Saved? = null
+        showEditor({ saved = it })
+
+        compose.onNodeWithText("Shares *").performTextInput("2.5")
+        compose.onNodeWithText("Cost Basis *").performTextInput("1,234.56")
+        compose.onNodeWithText("Purpose / Lot Label").performTextInput("   ")
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(Saved(LocalDate(2025, 3, 31), null, 2.5, 1_234_56L, null), saved)
+    }
+
+    // --- ManageLotsDialog ---
+
+    private val calls = mutableListOf<String>()
+
+    private fun showManager(analytics: List<LotAnalytics>) {
+        compose.setContent {
+            MaterialTheme {
+                ManageLotsDialog(
+                    holding = vti,
+                    analytics = analytics,
+                    onDismiss = { calls += "dismiss" },
+                    onAddLot = { d, p, s, c, n -> calls += listOf("add", d, p, s, c, n).joinToString(" ") },
+                    onUpdateLot = { l, d, p, s, c, n -> calls += listOf("update", l.id, d, p, s, c, n).joinToString(" ") },
+                    onDeleteLot = { calls += "delete $it" }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun managerWithNoLotsSaysSo() {
+        showManager(emptyList())
+
+        compose.onNodeWithText("Lots · VTI").assertExists()
+        compose.onNodeWithText("No lots recorded for this holding yet.").assertExists()
+    }
+
+    @Test
+    fun managerAddsALotThroughTheEditor() {
+        showManager(emptyList())
+
+        compose.onNodeWithText("Add Lot").performClick()
+        compose.onNodeWithText("Shares *").performTextInput("3")
+        compose.onNodeWithText("Cost Basis *").performTextInput("99.99")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, calls.size)
+        assertEquals(true, calls.single().startsWith("add "))
+        assertEquals(true, calls.single().endsWith(" null 3.0 9999 null"))
+        compose.onNodeWithText("Shares *").assertDoesNotExist() // the editor closed
+    }
+
+    @Test
+    fun managerEditsAnExistingLotPrefilledWithItsValues() {
+        showManager(listOf(LotAnalytics(lot(id = 42, shares = 2.0, cost = 150_00L, purpose = "Roth"), null, null, null)))
+
+        compose.onNodeWithContentDescription("Edit lot").performClick()
+        compose.onNodeWithText("Edit Lot").assertExists()
+        compose.onNodeWithText("Shares *").assert(androidx.compose.ui.test.hasText("2.0000"))
+        compose.onNodeWithText("150.00").performTextReplacement("175.25")
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("update 42 2024-02-29 Roth 2.0 17525 null"), calls)
+    }
+
+    @Test
+    fun managerDeletesTheChosenLot() {
+        showManager(
+            listOf(
+                LotAnalytics(lot(id = 1), null, null, null),
+                LotAnalytics(lot(id = 2, purpose = "Second"), null, null, null)
+            )
+        )
+
+        compose.onAllNodesWithContentDescription("Delete lot")[1].performClick()
+
+        assertEquals(listOf("delete 2"), calls)
+    }
+
+    @Test
+    fun managerDoneDismisses() {
+        showManager(emptyList())
+
+        compose.onNodeWithText("Done").performClick()
+
+        assertEquals(listOf("dismiss"), calls)
+    }
+
+    @Test
+    fun cancellingTheEditorAddsNothing() {
+        showManager(emptyList())
+
+        compose.onNodeWithText("Add Lot").performClick()
+        compose.onNodeWithText("Shares *").performTextInput("3")
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.onNodeWithText("Shares *").assertDoesNotExist()
+        assertEquals(emptyList(), calls)
+    }
+}

@@ -1,0 +1,332 @@
+package com.financeapp.ui.investments
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Rule
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** InvestmentScreen driven through real view models, repositories (H2) and a mocked Yahoo. */
+class InvestmentScreenUiTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val env = InvestmentUiTestEnv()
+    private val performanceVms = mutableListOf<PerformanceTabViewModel>()
+    private var backPresses = 0
+
+    @After
+    fun tearDown() {
+        performanceVms.forEach { it.onDispose() }
+        env.close()
+    }
+
+    private fun show(investmentAccounts: Int? = null) {
+        val vm = env.investmentViewModel()
+        if (investmentAccounts != null) runBlocking {
+            kotlinx.coroutines.withTimeout(5_000) { vm.uiState.first { it.investmentAccounts.size == investmentAccounts } }
+        }
+        val perf = env.performanceViewModel().also { performanceVms += it }
+        compose.setContent { MaterialTheme { InvestmentScreen(vm, perf, onBack = { backPresses++ }) } }
+    }
+
+    private fun waitForText(text: String) =
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun waitFor(condition: suspend () -> Boolean) =
+        compose.waitUntil(5_000) { runBlocking { condition() } }
+
+    private fun openMenuItem(item: String) {
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText(item).performClick()
+    }
+
+    @Test
+    fun summaryShowsValueCostAndGainOfPricedHoldings() {
+        env.purchase(env.account("Brokerage"), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        show()
+
+        waitForText("10.0000 shares @ $120.00")
+        compose.onAllNodesWithText("$1,200.00").fetchSemanticsNodes().let { assertEquals(2, it.size) } // card + row
+        compose.onNodeWithText("$1,000.00").assertExists()
+        compose.onAllNodesWithText("$200.00 (20.00%)").fetchSemanticsNodes().let { assertEquals(2, it.size) }
+        compose.onNodeWithText("Brokerage").assertExists()
+    }
+
+    @Test
+    @Ignore("BUG TODO 0.25: gain/loss dollar amounts lose their minus sign on the Investments screen")
+    fun aLossShowsAMinusSign() {
+        env.purchase(env.account(), "DOWN", shares = 4.0, cost = 400_00L, price = 75_00L)
+        show()
+
+        waitForText("4.0000 shares @ $75.00")
+        compose.onAllNodesWithText("-$100.00 (-25.00%)").fetchSemanticsNodes().let { assertEquals(2, it.size) }
+    }
+
+    @Test
+    fun anUnpricedHoldingShowsDashesAndStaysOutOfTheTotals() {
+        val account = env.account()
+        env.purchase(account, "PRICED", shares = 1.0, cost = 50_00L, price = 60_00L)
+        env.purchase(account, "NEWCO", shares = 3.0, cost = 500_00L)
+        show()
+
+        waitForText("NEWCO")
+        assertEquals(2, compose.onAllNodesWithText("—", useUnmergedTree = true).fetchSemanticsNodes().size) // value and gain
+        compose.onAllNodesWithText("$60.00").fetchSemanticsNodes().let { assertEquals(2, it.size) } // total = priced only
+        compose.onNodeWithText("$50.00").assertExists()
+    }
+
+    @Test
+    @Ignore("BUG NEW: an unpriced holding's row shows its price as '@ $0.00' instead of '—'")
+    fun anUnpricedHoldingDoesNotClaimAZeroPrice() {
+        env.purchase(env.account(), "NEWCO", shares = 3.0, cost = 500_00L)
+        show()
+
+        waitForText("NEWCO")
+        compose.onNodeWithText("3.0000 shares @ —").assertExists()
+    }
+
+    @Test
+    fun noHoldingsShowsTheEmptyState() {
+        show()
+
+        waitForText("No holdings yet. Tap + to add one.")
+    }
+
+    @Test
+    fun addingAHoldingStoresItAndListsIt() {
+        env.account("Brokerage")
+        show()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Add Holding").performClick()
+        compose.onNodeWithText("Symbol *").performTextInput("vti")
+        compose.onNodeWithText("Symbol *").assert(hasText("VTI"))
+        compose.onNodeWithText("Name").performTextInput("Total Market")
+        compose.onNodeWithText("Shares *").performTextInput("1.5")
+        compose.onNodeWithText("Total Cost Basis *").performTextInput("1,234.56")
+        compose.onNodeWithText("Add").performClick()
+
+        waitFor { env.investments.getAllHoldings().isNotEmpty() }
+        val stored = runBlocking { env.investments.getAllHoldings().single() }
+        assertEquals("VTI", stored.symbol)
+        assertEquals("Total Market", stored.name)
+        assertEquals(1.5, stored.shares, 1e-9)
+        assertEquals(1_234_56L, stored.costBasis)
+        waitForText("Total Market")
+    }
+
+    @Test
+    fun addIsDisabledForInvalidSharesOrCost() {
+        env.account()
+        show()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Add Holding").performClick()
+        compose.onNodeWithText("Symbol *").performTextInput("VTI")
+        compose.onNodeWithText("Shares *").performTextInput("abc")
+        compose.onNodeWithText("Total Cost Basis *").performTextInput("100")
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+
+        compose.onNodeWithText("abc").performTextReplacement("2")
+        compose.onNodeWithText("100").performTextReplacement("0")
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+    }
+
+    @Test
+    fun addingRequiresAnInvestmentAccount() {
+        env.account("Checking", type = "CHECKING")
+        show()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Add Holding").performClick()
+
+        compose.onNodeWithText("No investment accounts found. Create an investment account first.").assertExists()
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+    }
+
+    @Test
+    fun theHoldingGoesIntoTheChosenAccount() {
+        env.account("IRA") // listed first (accounts sort by name), so it is the default
+        val taxable = env.account("Taxable")
+        show(investmentAccounts = 2)
+
+        compose.onNodeWithContentDescription("Add Holding").performClick()
+        compose.onNodeWithText("IRA").performClick()      // open the account menu
+        compose.onNodeWithText("Taxable").performClick()  // choose the other account
+        compose.onNodeWithText("Symbol *").performTextInput("BND")
+        compose.onNodeWithText("Shares *").performTextInput("1")
+        compose.onNodeWithText("Total Cost Basis *").performTextInput("70")
+        compose.onNodeWithText("Add").performClick()
+
+        waitFor { env.investments.getAllHoldings().isNotEmpty() }
+        assertEquals(taxable, runBlocking { env.investments.getAllHoldings().single().accountId })
+    }
+
+    @Test
+    fun editingShowsTotalsAndSavesTheName() {
+        val id = env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L, name = "Old name")
+        show()
+        waitForText("Old name")
+
+        openMenuItem("Edit")
+        compose.onNodeWithText("Edit VTI").assertExists()
+        compose.onNodeWithText("Total Shares: 10.0000").assertExists()
+        compose.onNodeWithText("Total Cost Basis: $1,000.00").assertExists()
+        compose.onNodeWithText("Name").performTextReplacement("Vanguard Total")
+        compose.onNodeWithText("Save").performClick()
+
+        waitFor { env.investments.getHoldingById(id)?.name == "Vanguard Total" }
+        assertEquals(1_000_00L, runBlocking { env.investments.getHoldingById(id)!!.costBasis })
+    }
+
+    @Test
+    fun deletingAHoldingRemovesItAndItsLots() {
+        env.purchase(env.account(), "VTI", shares = 1.0, cost = 100_00L, price = 100_00L)
+        show()
+        waitForText("VTI")
+
+        openMenuItem("Edit")
+        compose.onNodeWithText("Delete Holding").performClick()
+
+        waitFor { env.investments.getAllHoldings().isEmpty() }
+        waitForText("No holdings yet. Tap + to add one.")
+    }
+
+    @Test
+    fun updatingThePriceRevaluesTheHolding() {
+        env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        show()
+        waitForText("VTI")
+
+        openMenuItem("Update Price")
+        compose.onNodeWithText("Update Price: VTI").assertExists()
+        compose.onNodeWithText("120.0").performTextReplacement("130.50")
+        compose.onNodeWithText("Update").performClick()
+
+        waitFor { env.investments.getLatestPrice("VTI")?.price == 130_50L }
+        waitForText("10.0000 shares @ $130.50")
+        compose.onAllNodesWithText("$1,305.00").fetchSemanticsNodes().let { assertEquals(2, it.size) }
+    }
+
+    @Test
+    fun anInvalidPriceCannotBeSaved() {
+        env.purchase(env.account(), "VTI", shares = 1.0, cost = 1_00L, price = 1_00L)
+        show()
+        waitForText("VTI")
+
+        openMenuItem("Update Price")
+        compose.onNodeWithText("1.0").performTextReplacement("-5")
+
+        compose.onNodeWithText("Update").assertIsNotEnabled()
+    }
+
+    @Test
+    fun lotsCanBeAddedFromTheEditDialog() {
+        val id = env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        show()
+        waitForText("VTI")
+
+        openMenuItem("Edit")
+        compose.onNodeWithText("Manage Lots").performClick()
+        compose.onNodeWithText("Lots · VTI").assertExists()
+        waitForText("+$200.00 +20.00%") // the existing lot valued at the current price
+        compose.onNodeWithText("Add Lot").performClick()
+        compose.onNodeWithText("Shares *").performTextInput("2")
+        compose.onNodeWithText("Cost Basis *").performTextInput("300")
+        compose.onNodeWithText("Save").performClick()
+
+        waitFor { env.investments.getHoldingById(id)?.costBasis == 1_300_00L }
+        assertEquals(12.0, runBlocking { env.investments.getHoldingById(id)!!.shares }, 1e-9)
+        waitForText("-$60.00 -20.00%") // 2 x $120 = $240 against $300
+    }
+
+    @Test
+    fun lotsCanBeDeletedFromTheLotsDialog() {
+        val id = env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        show()
+        waitForText("VTI")
+
+        openMenuItem("Edit")
+        compose.onNodeWithText("Manage Lots").performClick()
+        waitForText("+$200.00 +20.00%")
+        compose.onNodeWithContentDescription("Delete lot").performClick()
+
+        waitFor { env.investments.getLots(id).first().isEmpty() }
+        assertEquals(0L, runBlocking { env.investments.getHoldingById(id)!!.costBasis })
+    }
+
+    @Test
+    fun allocationTabShowsEachHoldingsShare() {
+        val account = env.account()
+        env.purchase(account, "SMALL", shares = 1.0, cost = 1L, price = 1_000_00L)
+        env.purchase(account, "BIG", shares = 3.0, cost = 1L, price = 1_000_00L)
+        show()
+        waitForText("BIG")
+
+        compose.onNodeWithText("Allocation").performClick()
+
+        waitForText("75.0%")
+        compose.onNodeWithText("25.0%").assertExists()
+        compose.onNodeWithText("$3,000.00").assertExists()
+    }
+
+    @Test
+    fun allocationTabWithoutPricedHoldingsSaysSo() {
+        env.purchase(env.account(), "NEWCO", shares = 1.0, cost = 1L)
+        show()
+        waitForText("NEWCO")
+
+        compose.onNodeWithText("Allocation").performClick()
+
+        waitForText("No holdings to display")
+    }
+
+    @Test
+    fun performanceTabShowsThePortfolioSummary() {
+        env.purchase(env.account(), "VTI", shares = 2.0, cost = 100_00L, price = 75_00L)
+        show()
+        waitForText("VTI")
+
+        compose.onNodeWithText("Performance").performClick()
+
+        waitForText("Portfolio Summary")
+    }
+
+    @Test
+    fun refreshingPricesPullsNewQuotes() {
+        env.purchase(env.account(), "VTI", shares = 2.0, cost = 100_00L)
+        env.quotes["VTI"] = "61.25"
+        show()
+        waitForText("VTI")
+
+        compose.onNodeWithContentDescription("Refresh Prices").performClick()
+
+        waitForText("2.0000 shares @ $61.25")
+        compose.onAllNodesWithText("$122.50").fetchSemanticsNodes().let { assertEquals(2, it.size) }
+    }
+
+    @Test
+    fun backNavigates() {
+        show()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        assertEquals(1, backPresses)
+    }
+}
