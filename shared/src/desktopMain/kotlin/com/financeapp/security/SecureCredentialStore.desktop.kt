@@ -210,11 +210,12 @@ actual class SecureCredentialStore internal constructor(
             val credentialFile = File(credentialsDir, sanitizeFilename(key))
             if (!credentialFile.exists()) return null
 
-            val encryptedBase64 = credentialFile.readText().trim()
+            val encryptedBase64 = credentialFile.readText(Charsets.ISO_8859_1).trim()
             if (encryptedBase64.isEmpty()) return null
 
-            // Validate file contents are safe Base64 before interpolating into PowerShell
-            if (!isValidBase64(encryptedBase64)) return null
+            // Only safe Base64 is ever interpolated into PowerShell. Anything else (the binary file
+            // storeWithDpapi's fallback writes when DPAPI fails) is read as an encrypted file.
+            if (!isValidBase64(encryptedBase64)) return retrieveFromEncryptedFile(key)
 
             val script = """
                 Add-Type -AssemblyName System.Security
@@ -373,6 +374,8 @@ actual class SecureCredentialStore internal constructor(
             file.setWritable(false, false)
             file.setWritable(true, true)
             file.setExecutable(false, false)
+            // A directory needs its owner's execute bit (0700) or nothing inside it can be created or opened.
+            if (file.isDirectory) file.setExecutable(true, true)
         } catch (e: Exception) {
             // Ignore on systems that don't support POSIX permissions
         }

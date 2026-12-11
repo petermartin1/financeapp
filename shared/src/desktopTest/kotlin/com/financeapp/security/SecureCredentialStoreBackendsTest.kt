@@ -194,7 +194,6 @@ class SecureCredentialStoreBackendsTest {
         assertTrue(creds.delete("bank_connection_1"))
     }
 
-    @Ignore("BUG NEW: setRestrictedPermissions() strips the owner's execute bit from the credentials directory, so on Linux no credential file can ever be created")
     @Test
     fun `on Linux a login round-trips through an encrypted file whose key is in the Secret Service`() {
         val creds = store("Linux")
@@ -253,7 +252,6 @@ class SecureCredentialStoreBackendsTest {
         assertTrue(runner.calls.isEmpty())
     }
 
-    @Ignore("BUG NEW: on Windows a login saved by the encrypted-file fallback can't be read back: retrieveWithDpapi returns null for the binary file instead of falling back")
     @Test
     fun `on Windows a login saved by the encrypted-file fallback is read back`() {
         secretService.secrets["credential-master-key"] = masterKeyB64
@@ -261,7 +259,6 @@ class SecureCredentialStoreBackendsTest {
         assertEquals("hunter2", store("Windows 10", dpapi(fails = true)).retrieve("bank_connection_1"))
     }
 
-    @Ignore("BUG NEW: setRestrictedPermissions() strips the owner's execute bit from the credentials directory (on POSIX file systems no credential file can be created)")
     @Test
     fun `on Windows a login is protected with DPAPI and read back`() {
         val runner = dpapi()

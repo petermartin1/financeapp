@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.67 Bank logins can't be saved on Linux (credentials dir loses its exec bit), plus 0.45, 0.31, 0.3
+1. 0.45, 0.31 and 0.3: Setup over an existing database, uneditable signed splits, duplicate scheduled+imported entries
 2. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
 3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
 4. 1.1 Confirm the Chase CSV sign with one real export
@@ -241,12 +241,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       (two identical rows) crash LazyColumn with a duplicate key (`LazyListOptimizationsUiTest`).
 - [ ] **0.66 Low — `Modifier.shake` and `Modifier.hoverElevation` do nothing** (shake animates toward
       an offset that starts at 0; hover is never detected) (`AnimationsUiTest`).
-- [ ] **0.67 High — Bank logins can't be saved on Linux/POSIX.** `setRestrictedPermissions()` strips
-      the owner's execute bit from the credentials directory, so no credential file can be created
-      (`SecureCredentialStoreBackendsTest`).
-- [ ] **0.68 Med — On Windows a login saved by the encrypted-file fallback can't be read back.**
-      `retrieveWithDpapi` returns null for the binary file instead of falling back
-      (`SecureCredentialStoreBackendsTest`).
 - [ ] **0.69 Low — Flaky tests.** `AppViewModelTest` and `VaultViewModelAutoLockTest` sometimes fail
       with "Dispatchers.Main is used concurrently with setting it" (a coroutine leaking from an
       earlier test); `AccountRepositoryTest` races `AccountRepositoryImpl`'s init refresh on
