@@ -25,13 +25,6 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
-/** In-memory [PreferencesStore] for tests. */
-class InMemoryPreferencesStore : PreferencesStore {
-    private val map = mutableMapOf<String, String>()
-    override suspend fun getString(key: String): String? = map[key]
-    override suspend fun putString(key: String, value: String) { map[key] = value }
-    override suspend fun remove(key: String) { map.remove(key) }
-}
 
 /**
  * The real import stack (repositories + [ImportRepository]) over [database], with every repository
