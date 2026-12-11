@@ -5,6 +5,7 @@ import com.financeapp.data.backup.FullBackupService
 import com.financeapp.data.repository.DesktopPreferencesStore
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.db.DatabaseDriverFactory
+import com.financeapp.db.defaultDataDir
 import com.financeapp.security.BiometricAuth
 import com.financeapp.security.EncryptionKeyManager
 import com.financeapp.security.vault.DesktopVaultStore
@@ -22,7 +23,8 @@ actual fun platformModule(): Module = module {
         LegacyKeyMigration(
             keyVault = get(),
             legacyKeyProvider = { get<EncryptionKeyManager>().peekExistingKey() },
-            onMigrated = { get<EncryptionKeyManager>().deleteKey() }
+            onMigrated = { get<EncryptionKeyManager>().deleteKey() },
+            databaseExists = { java.io.File(defaultDataDir(), "finance.mv.db").exists() }
         )
     }
     // The DB driver is built from the unlocked DEK; resolving it before unlock is a bug.

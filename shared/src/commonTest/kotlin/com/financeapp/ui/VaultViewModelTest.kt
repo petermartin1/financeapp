@@ -61,6 +61,49 @@ class VaultViewModelTest {
 
     private suspend fun existingVault() = KeyVault(store, cheap).setUp(password.toCharArray())
 
+    private fun vmWith(
+        legacyKeyProvider: () -> String?,
+        databaseExists: () -> Boolean = { false }
+    ): VaultViewModel {
+        val keyVault = KeyVault(store, cheap)
+        return VaultViewModel(
+            keyVault,
+            LegacyKeyMigration(keyVault, legacyKeyProvider, onMigrated = {}, databaseExists = databaseExists),
+            lock,
+            now = { t }
+        )
+    }
+
+    // --- TODO 0.45: never offer Setup over a database whose key we just failed to find ---
+
+    @Test
+    fun `a keystore lookup that fails is reported and Setup is not offered`() = runTest {
+        val vm = vmWith(legacyKeyProvider = { throw IllegalStateException("Keychain access denied") })
+        assertNotEquals(VaultGate.Setup, vm.gate.value)
+        assertNotEquals(VaultGate.Migrate, vm.gate.value)
+        assertTrue(vm.error.value!!.contains("Setup is blocked"), vm.error.value)
+        assertNull(store.read(), "no vault may be written")
+    }
+
+    @Test
+    fun `an existing database with no vault and no old key is reported instead of offering Setup`() {
+        val vm = vmWith(legacyKeyProvider = { null }, databaseExists = { true })
+        assertNotEquals(VaultGate.Setup, vm.gate.value)
+        assertTrue(vm.error.value!!.contains("Setup is blocked"), vm.error.value)
+    }
+
+    @Test
+    fun `an existing database with its old key still migrates`() {
+        assertEquals(VaultGate.Migrate, vmWith(legacyKeyProvider = { "legacyKey==" }, databaseExists = { true }).gate.value)
+    }
+
+    @Test
+    fun `a first launch with no database still offers Setup`() {
+        val vm = vmWith(legacyKeyProvider = { null }, databaseExists = { false })
+        assertEquals(VaultGate.Setup, vm.gate.value)
+        assertNull(vm.error.value)
+    }
+
     // --- which screen the gate opens on ---
 
     @Test
@@ -240,7 +283,6 @@ class VaultViewModelTest {
         assertTrue(vm.checkStrength(password.toCharArray()).acceptable)
     }
 
-    @Ignore("BUG 0.46: a damaged vault.json leaves the gate on Loading with no error shown")
     @Test
     fun `a damaged vault file is reported instead of spinning forever`() = runTest {
         existingVault()

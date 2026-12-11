@@ -8,10 +8,18 @@ package com.financeapp.security.vault
 class LegacyKeyMigration(
     private val keyVault: KeyVault,
     private val legacyKeyProvider: () -> String?,
-    private val onMigrated: () -> Unit
+    private val onMigrated: () -> Unit,
+    /** Whether an encrypted database file is already on disk. */
+    private val databaseExists: () -> Boolean = { false }
 ) {
     suspend fun needsMigration(): Boolean =
-        keyVault.status() == KeyVault.Status.NoVault && legacyKeyProvider() != null
+        keyVault.status() == KeyVault.Status.NoVault && hasLegacyKey()
+
+    /** Whether the OS keystore holds an old DB key. Throws if the keystore couldn't be read. */
+    fun hasLegacyKey(): Boolean = legacyKeyProvider() != null
+
+    /** Whether an encrypted database file is already on disk. */
+    fun databaseExists(): Boolean = databaseExists.invoke()
 
     suspend fun migrate(password: CharArray, generateRecovery: Boolean = true): KeyVault.SetupResult {
         val legacyKey = legacyKeyProvider()

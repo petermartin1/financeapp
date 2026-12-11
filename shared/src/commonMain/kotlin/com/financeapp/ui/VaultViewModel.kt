@@ -76,13 +76,51 @@ class VaultViewModel(
 
     private fun refresh() {
         scope.launch {
-            _gate.value = when {
-                keyVault.status() == KeyVault.Status.Unlocked -> VaultGate.Unlocked
-                migration.needsMigration() -> VaultGate.Migrate
-                keyVault.status() == KeyVault.Status.NoVault -> VaultGate.Setup
-                else -> VaultGate.Locked
+            try {
+                _gate.value = decideGate()
+            } catch (e: GateException) {
+                // Stay on Loading; App shows the error there instead of a spinner (TODO 0.46).
+                _error.value = e.message
             }
         }
+    }
+
+    private class GateException(message: String) : Exception(message)
+
+    private suspend fun decideGate(): VaultGate {
+        val status = try {
+            keyVault.status()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            throw GateException(
+                "Couldn't read your vault file (vault.json): ${e.message}. " +
+                    "Restore it from a backup to open your data."
+            )
+        }
+        if (status == KeyVault.Status.Unlocked) return VaultGate.Unlocked
+        if (status != KeyVault.Status.NoVault) return VaultGate.Locked
+
+        // No vault yet. Setup mints a new key, so it must never run over an existing database
+        // whose key we failed to read or couldn't find (TODO 0.45).
+        val hasLegacyKey = try {
+            migration.hasLegacyKey()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            throw GateException(
+                "Couldn't read the existing database key from the system key store (${e.message}). " +
+                    "Setup is blocked so your existing data isn't overwritten. " +
+                    "Allow access to the key store and restart the app."
+            )
+        }
+        if (hasLegacyKey) return VaultGate.Migrate
+        if (migration.databaseExists()) {
+            throw GateException(
+                "Found an existing database (finance.mv.db) but no key to open it. " +
+                    "Setup is blocked so your data isn't overwritten. Restore vault.json from a " +
+                    "backup, or move finance.mv.db aside to start fresh."
+            )
+        }
+        return VaultGate.Setup
     }
 
     fun checkStrength(password: CharArray): PasswordStrength.Result = PasswordStrength.evaluate(password)

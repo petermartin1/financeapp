@@ -83,7 +83,20 @@ fun App(onRequestExit: () -> Unit = {}) {
                     VaultGate.Loading -> Box(
                         Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
-                    ) { CircularProgressIndicator() }
+                    ) {
+                        // A failure before unlock (unreadable vault or key store) is shown here;
+                        // the app-wide error bus only runs after unlock.
+                        val message = vaultError
+                        if (message == null) {
+                            CircularProgressIndicator()
+                        } else {
+                            Text(
+                                message,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(32.dp)
+                            )
+                        }
+                    }
                     VaultGate.Setup -> VaultSetupScreen(
                         vaultViewModel::checkStrength,
                         vaultViewModel::setUp

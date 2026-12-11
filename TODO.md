@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.45, 0.31 and 0.3: Setup over an existing database, uneditable signed splits, duplicate scheduled+imported entries
+1. 0.31 and 0.3: uneditable signed splits, duplicate scheduled+imported entries
 2. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
 3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
 4. 1.1 Confirm the Chase CSV sign with one real export
@@ -177,15 +177,9 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Security, backup and export
 
-- [ ] **0.45 High — A failed keystore lookup leads to Setup over an existing database.** *(test ready)* Any keystore
-      failure (Keychain "Deny", missing `secret-tool`) makes `needsMigration()` false, so Setup writes a
-      new `vault.json` with a random key that can't open `finance.mv.db`. Migration is then closed for
-      good (`ui/VaultViewModel.kt:79-83`, `security/vault/LegacyKeyMigration.kt:13-14`,
-      `desktopMain/.../EncryptionKeyManager.desktop.kt:101-115`). Refuse Setup when the DB file exists;
-      distinguish "lookup failed" from "no key".
-- [ ] **0.46 Med — Pre-unlock errors are invisible; a bad `vault.json` spins forever.** *(test ready)* `AppErrorBus` is
-      only collected after unlock (`VaultViewModel.kt:77-106`, `App.kt:125-129`). Show errors on the
-      Setup/Migrate/Loading screens.
+- [ ] **0.46 Med — Errors from Setup, Migrate and recovery are invisible.** `AppErrorBus` is only
+      collected after unlock (`App.kt`), so a failure in `VaultViewModel.setUp`/`migrate` shows nothing.
+      (An unreadable vault or key store at launch is now shown on the loading screen.)
 - [ ] **0.47 Med — `vault.json` is replaced without fsync** (`desktopMain/.../DesktopVaultStore.kt:30-41`). A
       power cut after setup or recovery reset can leave it empty → lockout. `fd.sync()` before the
       atomic move, fsync the directory, keep a `.bak`. Same for `finance.config` and preferences.

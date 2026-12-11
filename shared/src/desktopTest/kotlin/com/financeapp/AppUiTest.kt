@@ -67,11 +67,11 @@ class AppUiTest {
         Dispatchers.resetMain()
     }
 
-    private fun startApp(legacyKey: String? = null) {
+    private fun startApp(legacyKey: String? = null, legacyKeyProvider: () -> String? = { legacyKey }) {
         val testPlatform = module {
             single<VaultStore> { vaultStore }
             single { KeyVault(get(), cheap) }
-            single { LegacyKeyMigration(get(), legacyKeyProvider = { legacyKey }, onMigrated = {}) }
+            single { LegacyKeyMigration(get(), legacyKeyProvider = legacyKeyProvider, onMigrated = {}) }
             single<Database> { createTestDatabase() }
             single<PreferencesStore> { MapPreferencesStore() }
         }
@@ -131,6 +131,13 @@ class AppUiTest {
         field("Master password").performTextClearance()
         unlock()
         railItem("Accounts").assertIsSelected()
+    }
+
+    @Test
+    fun `a keystore that can't be read shows why instead of offering Setup`() {
+        startApp(legacyKeyProvider = { throw IllegalStateException("Keychain access denied") })
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Setup is blocked", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(!shown("Create your master password"), "Setup must not be offered over an existing database")
     }
 
     @Test

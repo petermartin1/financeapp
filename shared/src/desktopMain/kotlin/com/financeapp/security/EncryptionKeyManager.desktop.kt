@@ -119,7 +119,15 @@ actual class EncryptionKeyManager internal constructor(
                     "-w"
                 )
             )
-            if (result.exitCode == 0 && result.stdout.isNotEmpty()) result.stdout else null
+            when {
+                result.exitCode == 0 -> result.stdout.ifEmpty { null }
+                result.exitCode == KEYCHAIN_ITEM_NOT_FOUND -> null
+                // Any other failure (the user clicked Deny, the Keychain is locked) is not "no key":
+                // reporting it as absent would let Setup create a new key over the existing database.
+                else -> throw KeyStorageException("The macOS Keychain lookup failed (security exit code ${result.exitCode}).")
+            }
+        } catch (e: KeyStorageException) {
+            throw e
         } catch (e: Exception) {
             null
         }
@@ -267,6 +275,8 @@ actual class EncryptionKeyManager internal constructor(
 
     private companion object {
         private const val LINUX_KEY_ATTRIBUTE = "database-encryption-key"
+        /** errSecItemNotFound, as returned by `security find-generic-password`. */
+        private const val KEYCHAIN_ITEM_NOT_FOUND = 44
         private const val NO_KEYSTORE_MESSAGE =
             "No OS key store is available to protect the database encryption key " +
                 "(Secret Service / Keychain / DPAPI). Refusing to write the key to disk in " +

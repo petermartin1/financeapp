@@ -126,7 +126,6 @@ class EncryptionKeyManagerTest {
         manager("Mac OS X", runner).deleteKey()   // best effort: must not throw
     }
 
-    @Ignore("BUG 0.45: a failed Keychain lookup (e.g. the user clicked Deny) is reported as 'no key', which leads to Setup over an existing database")
     @Test
     fun `a Keychain lookup that fails for a reason other than not-found is not mistaken for no key`() {
         val keychain = Keychain(item = "existing-key", findExitCode = 51)   // user denied access
