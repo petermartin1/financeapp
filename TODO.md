@@ -14,17 +14,19 @@ section.
 
 Finished items are removed (see git history). Item numbers are never reused, so gaps are expected.
 Section 0 holds the findings of the 2026-12-06 full-app audit; each was confirmed by reading the code path.
+Items marked *(test ready)* already have a failing regression test checked in under
+`@Ignore("BUG <id>: …")`. To fix one, remove the `@Ignore`, watch it fail, then fix the code
+(`rg '@Ignore\("BUG' shared` lists them all).
 
 Workflow: fix bugs TDD-style. Write the failing regression test first, then the minimal fix.
 
 ## Suggested next five
 
-1. 0.3, 0.31 and 0.45: duplicate scheduled+imported entries, uneditable signed splits, and Setup
-   over an existing database (0.1, 0.2, 0.7, 0.12, 0.29 and 0.30 are fixed)
-2. 1.1 Confirm the Chase CSV sign with one real export
-3. 0.4 and 0.5 Investment net worth double count and performance returns
-4. 0.11 Comma decimal separator inflates typed amounts 100x
-5. 2.1 Custom report date ranges (also fixes 0.21)
+1. 0.67 Bank logins can't be saved on Linux (credentials dir loses its exec bit), plus 0.45, 0.31, 0.3
+2. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
+3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
+4. 1.1 Confirm the Chase CSV sign with one real export
+5. 0.4 Investment net worth double count (needs a design choice)
 
 ---
 
@@ -45,20 +47,20 @@ commit 7769afd. Fix each one with a failing regression test first.
       is cash balance + holdings (`domain/reporting/NetWorth.kt:15-20`). Fund the brokerage by transfer,
       add the lot, and the $10k counts twice. Offer a matching "Buy" cash debit in the same DB
       transaction (or at least warn in the dialog). Interacts with 3.1.
-- [ ] **0.5 High — Performance returns count new/removed positions and cost-basis edits as gains.**
+- [ ] **0.5 High — Performance returns count new/removed positions and cost-basis edits as gains.** *(test ready)*
       Period return is `(Δvalue − ΔcostBasis) / prevValue` (`data/repository/PerformanceRepositoryImpl.kt:226-238`).
       Entering an existing position (cost $2k, value $6k) shows +80% on a flat day; deleting one (the
       only way to "sell") shows a loss. Compute per-holding returns from `HoldingSnapshots` over holdings
       present in both snapshots.
-- [ ] **0.6 High — Deleting a category is one click, no confirmation.** It uncategorizes every
+- [ ] **0.6 High — Deleting a category is one click, no confirmation.** *(test ready)* It uncategorizes every
       transaction/split, clears payee defaults, schedules and templates, and deletes its budgets
       (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
       affected counts and offer to reassign. Same for tags, templates and bank connections (Low).
 
-- [ ] **0.8 Med — Refunds don't reduce budget "spent".** Only negative lines are summed
+- [ ] **0.8 Med — Refunds don't reduce budget "spent".** *(test ready)* Only negative lines are summed
       (`BudgetRepositoryImpl.kt:101`); buy and return $200 of clothes and the budget shows 100% used,
       while Income vs Expenses nets it to $0. Net signed lines per category, clamp at 0.
-- [ ] **0.9 Med — Deleting an account turns its transfers' other legs into income/expense.** The
+- [ ] **0.9 Med — Deleting an account turns its transfers' other legs into income/expense.** *(test ready)* The
       surviving legs get `transferId = null` and have no category (`data/repository/AccountRepositoryImpl.kt:167-175`),
       so reports classify them by sign. Historical income/expense changes. Mark surviving legs as
       transfers (TRANSFER-type category), or steer users to deactivate instead of delete.
@@ -67,7 +69,7 @@ commit 7769afd. Fix each one with a failing regression test first.
       `AccountRepositoryImpl.kt:278,300`). Change the OS timezone westward (travel, move) and every date
       shifts back a day; the 1st moves into the prior month. Store UTC midnight or epoch days, with a
       one-time migration.
-- [ ] **0.11 Med — A comma decimal separator inflates amounts 100x.** `parseDecimalToCents` strips every
+- [ ] **0.11 Med — A comma decimal separator inflates amounts 100x.** *(test ready)* `parseDecimalToCents` strips every
       comma (`ui/components/CurrencyText.kt:273`): "12,50" → $1,250.00 in Budget, Scheduled, Templates,
       Reconcile, cost basis and price fields. Accept commas only in thousands positions. Also guard
       `wholePart * 100` overflow (line 295) and `formatCurrency(Long.MIN_VALUE)` (line 225).
@@ -92,14 +94,14 @@ commit 7769afd. Fix each one with a failing regression test first.
       outside the write transaction and there's no unique index on `(accountId, importId)`
       (`ImportRepository.kt:166/314`, `db/schema/Tables.kt:61`). A file import racing a sync can double-insert.
       Re-check inside the transaction and add the unique index.
-- [ ] **0.19 Med — Confirming a stale subscription as a schedule can post months of phantom charges.**
+- [ ] **0.19 Med — Confirming a stale subscription as a schedule can post months of phantom charges.** *(test ready)*
       The schedule starts at `nextExpectedDate`, possibly far in the past, and Confirm is offered on
       "(looks cancelled)" rows (`SubscriptionRepositoryImpl.kt:170`, `SubscriptionsScreen.kt:159`). Start at the
       first occurrence ≥ today; don't offer scheduling for inactive subscriptions.
 - [ ] **0.20 Med — Subscription detection never ages out.** `SubscriptionDetector.detect()` has no "today"
       (`domain/subscriptions/SubscriptionDetector.kt:52-108`), so a gym cancelled two years ago stays active
       in the ~$/mo total. Mark inactive once `nextExpectedDate` is more than one cadence + tolerance past.
-- [ ] **0.21 Med — Income vs Expenses draws partial months as full ones.** The window is rolling (today −
+- [ ] **0.21 Med — Income vs Expenses draws partial months as full ones.** *(test ready)* The window is rolling (today −
       N months) but bars are calendar months (`ReportsViewModel.kt:120`, `IncomeExpense.kt:26`), so "1M" on
       Dec 6 shows "Nov" = Nov 6–30. Align to month starts (fits with 2.1). Bars also lack the year
       ("Dec" twice in 1Y) and negative-expense months draw downward over labels (`BarChart.kt:150,203`).
@@ -109,12 +111,12 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.23 Med — "Today's Change" compares against whatever price row came before.** `priceHistory[1]`
       (`PerformanceRepositoryImpl.kt:314-315`) can be a week old, or an intraday price. Store and use
       Yahoo's `previousClose`.
-- [ ] **0.24 Low — Dashboard spending widget merges same-named categories.** `getSpendingByCategory`
+- [ ] **0.24 Low — Dashboard spending widget merges same-named categories.** *(test ready)* `getSpendingByCategory`
       `.toMap()` is keyed by name (`TransactionRepositoryImpl.kt` ~393-430); "Auto > Insurance" or
       "Home > Insurance" disappears. Key by id (root id to match reports).
-- [ ] **0.25 Low — Gain/loss dollar amounts lose their minus sign.** `ui/investments/InvestmentScreen.kt:715`
+- [ ] **0.25 Low — Gain/loss dollar amounts lose their minus sign.** *(test ready)* `ui/investments/InvestmentScreen.kt:715`
       (`abs()`, no "-"), used for total and per-holding gain/loss; only color shows a loss.
-- [ ] **0.26 Low — "Net Worth Trend" is a single point.** `ReportsViewModel.kt:247-268` builds only the
+- [ ] **0.26 Low — "Net Worth Trend" is a single point.** *(test ready)* `ReportsViewModel.kt:247-268` builds only the
       current month. Rebuild month-end history from transactions + snapshots, or rename it.
 - [ ] **0.27 Low — Schedule's "already imported" check can reuse an old real charge.** Across runs a Dec 3
       charge can also suppress a weekly Dec 8 occurrence (`ui/scheduled/ScheduledEntryPlanner.kt:103-116`).
@@ -124,32 +126,32 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.31 High — Imported mixed-sign splits can't be edited, and the escape deletes them.** The split
+- [ ] **0.31 High — Imported mixed-sign splits can't be edited, and the escape deletes them.** *(test ready)* The split
       editor only takes positive amounts and one sign (`ui/transactions/SplitDraft.kt:33-57`), but QIF
       splits are signed (salary +2000 / taxes −400). Save stays disabled, even for a memo change, unless
       the user turns Split off, which silently deletes the splits. Support signed lines, or keep
       mixed-sign splits read-only and pass `splits = null`.
-- [ ] **0.32 Med — Transaction edits and adds aren't atomic.** Update, tags and splits are three DB
+- [ ] **0.32 Med — Transaction edits and adds aren't atomic.** *(test ready)* Update, tags and splits are three DB
       transactions (`TransactionsViewModel.kt:219-227,282-296`, `SearchViewModel.kt:113-125`,
       `ReportsViewModel.kt:217-228`). A split failure leaves a half-applied edit. One repository method,
       one transaction. Search also never calls `notifyTransactionsChanged()` after splits/tags, so other
       screens show stale splits.
-- [ ] **0.33 Med — Transactions get silently un-reconciled.** `updateTransaction` saves
+- [ ] **0.33 Med — Transactions get silently un-reconciled.** *(test ready)* `updateTransaction` saves
       `isReconciled && isCleared` (`TransactionRepositoryImpl.kt:284`). The row toggle confirms (M13), but the
       Edit dialog's Cleared checkbox and bulk "Mark Uncleared" (`TransactionsScreen.kt:187-193`) don't.
-- [ ] **0.34 Med — Payee names differing only by case break adding transactions.** The unique index is
+- [ ] **0.34 Med — Payee names differing only by case break adding transactions.** *(test ready)* The unique index is
       case-sensitive and rename has no case-insensitive check; `getPayeeByName` then matches two rows,
       `singleOrNull()` gives null, and the insert hits the unique index → "Couldn't save the
       transaction" after the dialog has closed (`PayeeRepositoryImpl.kt:85-90`). Reject case/whitespace
       duplicates on rename; resolve multiple matches deterministically.
-- [ ] **0.35 Med — Scheduled-transaction dialog can't set category, payee, start or end date.**
+- [ ] **0.35 Med — Scheduled-transaction dialog can't set category, payee, start or end date.** *(test ready)*
       `selectedCategoryId` is never changed, payee is hard-coded null, start = today, end = null
       (`ui/scheduled/ScheduledScreen.kt:141,242,248,350-351`). Every posted entry is uncategorized (invisible
       to budgets), and H12's already-imported protection never applies without a payee.
 - [ ] **0.36 Med — Cancelling "Analyzing…" doesn't stop the import.** `cancelMapping()` resets state but
       not the running job, which may go on to `importWithMappings` (`ui/fileimport/ImportViewModel.kt:155-206`).
       Keep and cancel the `Job`.
-- [ ] **0.37 Med — Performance tab is stale for the whole session.** `PerformanceTabViewModel` loads only
+- [ ] **0.37 Med — Performance tab is stale for the whole session.** *(test ready)* `PerformanceTabViewModel` loads only
       in `init` and is a Koin `single` (`PerformanceTabViewModel.kt:50`, `di/Modules.kt:168`). Reload on tab
       select or on holdings/price changes.
 - [ ] **0.38 Med — "Use" on a template does nothing but switch screens** (`App.kt:390-396`). Open
@@ -157,17 +159,17 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.39 Low–Med — Post-commit failures make a successful import look failed.** The subscription
       rescan and notifies run inside the import's `try` (`ImportRepository.kt:283-286,384-385`); a retry
       then reports "0 imported, N duplicates". Wrap post-commit steps separately.
-- [ ] **0.40 Low — Saving a holding's name rewrites its shares and cost basis** from the copy the dialog
+- [ ] **0.40 Low — Saving a holding's name rewrites its shares and cost basis** *(test ready)* from the copy the dialog
       opened with (`InvestmentRepositoryImpl.updateHolding`, :177-187). Update only symbol/name.
-- [ ] **0.41 Low — "Prices updated" is stamped even when every quote failed**
+- [ ] **0.41 Low — "Prices updated" is stamped even when every quote failed** *(test ready)*
       (`domain/service/PriceRefreshService.kt:82-84`). Only when `successCount > 0`.
 - [ ] **0.42 Low — Credit-card reconcile sign trap.** Card balances are negative but the dialog asks for
       the statement balance, which banks show positive (`ui/reconcile/ReconcileScreen.kt:249-271`). The
       statement date is also fixed to today. Flip/label the sign for cards; wire up the date picker.
-- [ ] **0.43 Low — Import parser edge cases.** One bad `DTPOSTED` fails the whole OFX file
+- [ ] **0.43 Low — Import parser edge cases.** *(test ready)* One bad `DTPOSTED` fails the whole OFX file
       (`OfxParser.kt:121,156-168`); SGML escapes (`&amp;`) aren't decoded (`:151-154`); the payee-mapping
       dialog forgets earlier choices on Previous (`PayeeMappingDialog.kt:52-71`).
-- [ ] **0.44 Low — Misc.** Goal editor and filter sheet format ≥ $10M as "1.0E7" and then fail to parse
+- [ ] **0.44 Low — Misc.** *(test ready)* Goal editor and filter sheet format ≥ $10M as "1.0E7" and then fail to parse
       (`GoalsScreen.kt:233`, `TransactionFilterSheet.kt:32,35`); manual prices are overwritten by the next
       auto-refresh (`InvestmentRepositoryImpl.kt:262-289`); legacy holdings converted to lots get today as
       the acquired date (`:354`); no opening-balance field when adding an account; a transaction's
@@ -175,13 +177,13 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Security, backup and export
 
-- [ ] **0.45 High — A failed keystore lookup leads to Setup over an existing database.** Any keystore
+- [ ] **0.45 High — A failed keystore lookup leads to Setup over an existing database.** *(test ready)* Any keystore
       failure (Keychain "Deny", missing `secret-tool`) makes `needsMigration()` false, so Setup writes a
       new `vault.json` with a random key that can't open `finance.mv.db`. Migration is then closed for
       good (`ui/VaultViewModel.kt:79-83`, `security/vault/LegacyKeyMigration.kt:13-14`,
       `desktopMain/.../EncryptionKeyManager.desktop.kt:101-115`). Refuse Setup when the DB file exists;
       distinguish "lookup failed" from "no key".
-- [ ] **0.46 Med — Pre-unlock errors are invisible; a bad `vault.json` spins forever.** `AppErrorBus` is
+- [ ] **0.46 Med — Pre-unlock errors are invisible; a bad `vault.json` spins forever.** *(test ready)* `AppErrorBus` is
       only collected after unlock (`VaultViewModel.kt:77-106`, `App.kt:125-129`). Show errors on the
       Setup/Migrate/Loading screens.
 - [ ] **0.47 Med — `vault.json` is replaced without fsync** (`desktopMain/.../DesktopVaultStore.kt:30-41`). A
@@ -189,19 +191,66 @@ commit 7769afd. Fix each one with a failing regression test first.
       atomic move, fsync the directory, keep a `.bak`. Same for `finance.config` and preferences.
 - [ ] **0.48 Med — Closing the window before unlock throws.** `Main.kt:32-37` resolves
       `PriceRefreshService` (→ DB) on quit. Use `getOrNull` + `runCatching`; always `exitApplication()`.
-- [ ] **0.49 Med — Transaction export drops splits and transfer info** (`data/backup/ExportRepository.kt:32-65,103-122`).
+- [ ] **0.49 Med — Transaction export drops splits and transfer info** *(test ready)* (`data/backup/ExportRepository.kt:32-65,103-122`).
       Write one row per split and a transfer-account column.
-- [ ] **0.50 Med — CSV export allows formula injection** and doesn't quote `\r` (`ExportRepository.kt:261-267`).
+- [ ] **0.50 Med — CSV export allows formula injection** *(test ready)* and doesn't quote `\r` (`ExportRepository.kt:261-267`).
       Prefix `= + - @ \t \r` text values with `'`.
 - [ ] **0.51 Med — "Exported N transactions" shows even if the save was cancelled or failed**
       (`ui/backup/BackupViewModel.kt:54-63`, `App.kt:368-370`).
-- [ ] **0.52 Low — Security odds and ends.** Argon2 runs on the UI thread (`KeyVault.kt` via
+- [ ] **0.52 Low — Security odds and ends.** *(test ready)* Argon2 runs on the UI thread (`KeyVault.kt` via
       `VaultViewModel`); bank passwords are passed to `security … -w <value>`, visible in `ps`
       (`SecureCredentialStore.desktop.kt:99-107`); `.fabackup` is written 0644 and a failed one leaves
       `.partial` behind (`FullBackupService.kt:59-81`); Setup has no double-submit guard; default categories
       are re-seeded after the user deletes them all (`DatabaseSeeder.kt:18-27`); the passphrase strength
       check accepts "abc abc abc abc"; exported OFX lacks required 1.02 elements and claims CP1252 while
       writing UTF-8.
+
+### Found by the 2026-12 coverage tests
+
+Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
+
+- [ ] **0.53 Med — The register's category filter skips split transactions** that have a line in
+      that category (`TransactionsViewModelBehaviorTest`). Filtering by Groceries hides a split
+      Costco run.
+- [ ] **0.54 Low — Register, Reports and Dashboard format amounts without thousands separators**
+      ("-$1234.56", "$1234.56 of $2000.00"). Each has its own `formatCurrency`. Use the shared one
+      (`TransactionsScreenUiTest`, `ReportsScreenUiTest`, `DashboardScreenUiTest`).
+- [ ] **0.55 Low–Med — AmountRangeFilter drops the minus sign,** so a -$500.00 bound reads $500.00
+      (`AdvancedFiltersUiTest`).
+- [ ] **0.56 Med — Holding detail doesn't reload performance after a lot change,** so shares,
+      cost and gain go stale (`HoldingDetailViewModelIntegrationTest`). Related to 0.37.
+- [ ] **0.57 Low — Unpriced holdings:** the detail title stays "Loading..." forever, and the row shows
+      "@ $0.00" instead of "—" (`HoldingDetailScreenUiTest`, `InvestmentScreenUiTest`).
+- [ ] **0.58 Low — A tiny negative percentage is shown as "-0.0%"** (`CurrencyFormattingEdgeTest`).
+- [ ] **0.59 Med — The dashboard layout can't be customized or saved.** `DashboardScreen` never
+      calls `onCustomize`, so the dialog can't open (`AppUiTest`), and `DashboardConfig`/`DashboardWidget`
+      aren't `@Serializable`, so every toggle or reorder throws and shows an error
+      (`DashboardViewModelWidgetsTest`).
+- [ ] **0.60 Low — Bulk "Mark Uncleared" is unreachable.** `BulkActionToolbarExtended` takes
+      `onMarkUncleared` but renders no control (`BulkActionToolbarUiTest`). Needs the 0.33 confirm.
+- [ ] **0.61 Med — PayeePicker's "Create" never fires with no matching payee.** Pressing it moves
+      focus off the field, the list hides, and `onNewPayee` is never called (`PayeePickerUiTest`).
+- [ ] **0.62 Med — AmountFieldCents fights the user's typing.** It resets its text to the formatted
+      value whenever the parent feeds the cents back, so "1" becomes "1.00" and a typed "." is refused
+      (`ComponentsUiTest`).
+- [ ] **0.63 Low — ValidatedTextField only "blurs" on dispose,** so with `validateOnChange=false`
+      leaving the field never shows its error (`ValidatedTextFieldUiTest`).
+- [ ] **0.64 Med — The navigation rail doesn't scroll.** In a 768px-tall window Investments, Import,
+      Connections, Backup and Settings are clipped off and can't be clicked (`AppNavigationRailUiTest`).
+- [ ] **0.65 Med — `optimizedItems`/`optimizedItemsIndexed` key by `hashCode()`,** so two equal items
+      (two identical rows) crash LazyColumn with a duplicate key (`LazyListOptimizationsUiTest`).
+- [ ] **0.66 Low — `Modifier.shake` and `Modifier.hoverElevation` do nothing** (shake animates toward
+      an offset that starts at 0; hover is never detected) (`AnimationsUiTest`).
+- [ ] **0.67 High — Bank logins can't be saved on Linux/POSIX.** `setRestrictedPermissions()` strips
+      the owner's execute bit from the credentials directory, so no credential file can be created
+      (`SecureCredentialStoreBackendsTest`).
+- [ ] **0.68 Med — On Windows a login saved by the encrypted-file fallback can't be read back.**
+      `retrieveWithDpapi` returns null for the binary file instead of falling back
+      (`SecureCredentialStoreBackendsTest`).
+- [ ] **0.69 Low — Flaky tests.** `AppViewModelTest` and `VaultViewModelAutoLockTest` sometimes fail
+      with "Dispatchers.Main is used concurrently with setting it" (a coroutine leaking from an
+      earlier test); `AccountRepositoryTest` races `AccountRepositoryImpl`'s init refresh on
+      `Dispatchers.IO`; `TransactionsViewModelTest` has an `@Ignore("Timing issue")` test.
 
 ## 1. Bugs and small fixes
 
