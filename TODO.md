@@ -45,6 +45,13 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 
 
+- [ ] **0.44 Low — Misc (remaining; each needs a product decision).** Manual prices are overwritten by the
+      next auto-refresh (`InvestmentRepositoryImpl.updatePrice`; needs a "manual" flag on the price row, i.e. a
+      schema change, and a rule for when a quote may replace it); legacy holdings converted to lots get today as the
+      acquired date (`ensureLotsExist`; there is no stored purchase date to use, so pick a fallback or ask the user);
+      a transaction's amount can't be edited (delete and re-add loses reconcile state; needs rules for splits,
+      transfers' other side and reconciled rows). The $10M "1.0E7" input bug and the opening-balance field are fixed.
+
 ### Security, backup and export
 
 
@@ -75,6 +82,12 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       clickable legend entries, compare two categories.
 - [ ] **2.8 Low — Dashboard and Budget screen visuals.** Mini-charts in widgets, a goals tile, a
       subscriptions card, better budget charts.
+
+- [ ] **2.9 Low — Loan follow-ups (after 2.3).** Loan accounts, terms, the
+      amortization schedule, payoff projections and "Record payment" (transfer + "Loan Interest"
+      charge) exist under Accounts > Loan details. Not done: an escrow (tax/insurance) part of the
+      payment, a scheduled loan payment that splits itself when entered, adjustable-rate (ARM)
+      rate changes, and OFX export of loan accounts (they export as a CHECKING bank account).
 
 ## 3. Investments
 
