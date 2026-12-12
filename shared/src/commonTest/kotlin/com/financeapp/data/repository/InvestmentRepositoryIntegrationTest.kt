@@ -29,7 +29,6 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import app.cash.turbine.test
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -340,7 +339,6 @@ class InvestmentRepositoryIntegrationTest {
     }
 
     @Test
-    @Ignore("BUG TODO 0.40: saving a holding's name rewrites shares/cost basis from the dialog's stale copy")
     fun `renaming a holding from a stale copy keeps the lot totals`() = runTest {
         val id = holding(database.insertAccountRow(), "VTI", shares = 0.0, cost = 0L)
         val staleCopy = repository.getHoldingById(id)!! // dialog opened before the lot was added

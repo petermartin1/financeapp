@@ -33,6 +33,7 @@ interface InvestmentRepository {
         notes: String?,
         paidFromCash: Boolean = false
     ): Long
+    /** Saves the holding's symbol and name only; shares and cost basis come from its lots. */
     suspend fun updateHolding(holding: Holding)
     suspend fun deleteHolding(id: Long)
     fun getLots(holdingId: Long): Flow<List<HoldingLot>>

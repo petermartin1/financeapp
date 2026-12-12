@@ -190,8 +190,8 @@ class InvestmentRepositoryImpl(
             Holdings.update({ Holdings.id eq holding.id.toInt() }) {
                 it[symbol] = holding.symbol
                 it[name] = holding.name
-                it[shares] = holding.shares
-                it[costBasis] = holding.costBasis
+                // Shares and cost basis are derived from the lots; writing the caller's copy would
+                // roll back lot changes made since it was read (TODO 0.40).
             }
         }
         notifyHoldingsChanged()

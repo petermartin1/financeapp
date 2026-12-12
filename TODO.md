@@ -53,8 +53,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.39 Low–Med — Post-commit failures make a successful import look failed.** The subscription
       rescan and notifies run inside the import's `try` (`ImportRepository.kt:283-286,384-385`); a retry
       then reports "0 imported, N duplicates". Wrap post-commit steps separately.
-- [ ] **0.40 Low — Saving a holding's name rewrites its shares and cost basis** *(test ready)* from the copy the dialog
-      opened with (`InvestmentRepositoryImpl.updateHolding`, :177-187). Update only symbol/name.
 - [ ] **0.41 Low — "Prices updated" is stamped even when every quote failed** *(test ready)*
       (`domain/service/PriceRefreshService.kt:82-84`). Only when `successCount > 0`.
 - [ ] **0.42 Low — Credit-card reconcile sign trap.** Card balances are negative but the dialog asks for
