@@ -104,16 +104,18 @@ class BudgetRepositoryImpl(
                     it[Categories.id].value.toLong() to it[Categories.parentId]?.value?.toLong()
                 }
 
-                // Spending per category = sum of outflow (negative) lines in that category or any of
-                // its subcategories, so a "Housing" budget includes "Housing > Rent" (as reports do).
-                val spendingByCategory = HashMap<Long, Long>()
+                // Spending per category = net outflow of the lines in that category or any of its
+                // subcategories, so a "Housing" budget includes "Housing > Rent" (as reports do).
+                // Refunds (inflows) reduce it; a month where refunds exceed purchases counts as 0.
+                val netOutflowByCategory = HashMap<Long, Long>()
                 expandSpendingLines(monthSources, splitsByTransactionId)
-                    .filter { it.amount < 0 && it.categoryId != null }
+                    .filter { it.categoryId != null }
                     .forEach { line ->
                         for (categoryId in selfAndAncestors(line.categoryId!!, parentOf)) {
-                            spendingByCategory[categoryId] = (spendingByCategory[categoryId] ?: 0L) - line.amount
+                            netOutflowByCategory[categoryId] = (netOutflowByCategory[categoryId] ?: 0L) - line.amount
                         }
                     }
+                val spendingByCategory = netOutflowByCategory.mapValues { (_, net) -> maxOf(0L, net) }
                 val budgetedCategoryIds = budgets.map { it.categoryId }.toSet()
 
                     // Combine budgets with spending

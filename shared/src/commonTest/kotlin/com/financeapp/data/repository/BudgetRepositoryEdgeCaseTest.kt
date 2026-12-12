@@ -142,7 +142,6 @@ class BudgetRepositoryEdgeCaseTest {
         assertTrue(budgets.getBudgetsWithSpendingByMonth(2025, 5).first().isEmpty())
     }
 
-    @Ignore("BUG TODO 0.8: refunds are ignored, so buying and returning $200 shows the budget 100% used")
     @Test
     fun `a refund in the same category reduces spent`() = runBlocking<Unit> {
         budgets.insertOrUpdateBudget(Budget(0, groceries, 20_000, 2025, 5))

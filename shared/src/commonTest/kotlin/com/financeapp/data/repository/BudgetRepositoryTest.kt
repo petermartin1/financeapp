@@ -369,7 +369,7 @@ class BudgetRepositoryTest {
     }
 
     @Test
-    fun `getBudgetsWithSpendingByMonth should only count negative amounts`() = runTest {
+    fun `getBudgetsWithSpendingByMonth nets inflows in the category as refunds, never below zero`() = runTest {
         budgetRepository.insertOrUpdateBudget(Budget(0, testCategoryId, 50000, 2024, 8))
 
         // Expense (negative - should count)
@@ -382,7 +382,7 @@ class BudgetRepositoryTest {
             )
         )
 
-        // Income (positive - should NOT count)
+        // An inflow in the same category is a refund (TODO 0.8): it offsets the expense
         transactionRepository.insertTransaction(
             TestDataFactory.createTestTransaction(
                 accountId = testAccountId,
@@ -398,7 +398,7 @@ class BudgetRepositoryTest {
         budgetRepository.getBudgetsWithSpendingByMonth(2024, 8).test(timeout = 5.seconds) {
             val budgets = awaitItem()
             assertEquals(1, budgets.size)
-            assertEquals(10000L, budgets[0].spent) // Only expense amount
+            assertEquals(0L, budgets[0].spent) // -100 + 200 nets to a 100 inflow, clamped to 0
             cancelAndConsumeRemainingEvents()
         }
     }
