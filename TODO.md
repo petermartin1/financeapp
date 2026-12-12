@@ -22,11 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.36–0.44: remaining data-integrity and broken-flow items (import cancel, stale Performance tab, template "Use", …)
-2. 0.46–0.52: security, backup and export (invisible Setup errors, vault fsync, export splits, CSV formula injection)
-3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
-4. 1.1 Confirm the Chase CSV sign with one real export
-5. 2.1 Custom report date ranges
+1. 2.3 Loan and mortgage accounts, 2.4 Tax summary (in progress)
+2. 3.1 Record sales, then 3.2 Realized capital-gains report
+3. 2.5 Report export, 2.6 Year-over-year comparison
+4. Waiting on Peter: 0.13 (QIF `L[Account]` transfers), the rest of 0.44, 1.1 (one real Chase CSV), 1.5 (security contact email)
+5. 4.1 Budget rollover, 4.2 Alerts
 
 ---
 
