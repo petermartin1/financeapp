@@ -1,5 +1,6 @@
 package com.financeapp.data.fileimport
 
+import com.financeapp.domain.model.ImportedInvestmentTransaction
 import kotlinx.datetime.LocalDate
 
 data class ImportedTransaction(
@@ -128,7 +129,9 @@ data class ParsedImport(
      * QIF). Then [transactions] is empty and the user must pick one section to import, so one
      * account's rows are never merged into another.
      */
-    val sections: List<ImportSection> = emptyList()
+    val sections: List<ImportSection> = emptyList(),
+    /** Brokerage statement rows (OFX INVSTMTRS), imported as trades rather than as register rows (TODO 3.3). */
+    val investmentTransactions: List<ImportedInvestmentTransaction> = emptyList()
 )
 
 /** One account's part of a file that holds several accounts. */
@@ -136,9 +139,12 @@ data class ImportSection(
     val label: String,
     val accountNumber: String?,
     val transactions: List<ImportedTransaction>,
-    val skippedRows: Int
+    val skippedRows: Int,
+    val investmentTransactions: List<ImportedInvestmentTransaction> = emptyList()
 ) {
-    fun toParsedImport() = ParsedImport(transactions, skippedRows, accountNumber)
+    val rowCount: Int get() = transactions.size + investmentTransactions.size
+
+    fun toParsedImport() = ParsedImport(transactions, skippedRows, accountNumber, investmentTransactions = investmentTransactions)
 }
 
 sealed class ImportError : Exception() {

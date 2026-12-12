@@ -2,6 +2,7 @@ package com.financeapp.data.repository
 
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.LotSales
@@ -12,6 +13,9 @@ import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
+import com.financeapp.domain.model.ImportedInvestmentTransaction
+import com.financeapp.domain.model.InvestmentAction
+import com.financeapp.domain.model.InvestmentImportResult
 import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.SecurityPrice
 import com.financeapp.domain.repository.InvestmentRepository
@@ -28,6 +32,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
@@ -151,39 +156,9 @@ class InvestmentRepositoryImpl(
         accountId: Long, symbol: String, name: String?, shares: Double, costBasis: Long,
         acquiredDate: Long, purpose: String?, notes: String?, paidFromCash: Boolean
     ): Long = withContext(ioDispatcher) {
-        val normalizedSymbol = symbol.trim().uppercase()
         val holdingId = transaction(database) {
-            val existing = Holdings.selectAll()
-                .where { (Holdings.accountId eq accountId.toInt()) and (Holdings.symbol eq normalizedSymbol) }
-                .singleOrNull()
-            val id = if (existing != null) {
-                val id = existing[Holdings.id].value
-                // A legacy holding may carry shares with no lots yet; materialize them as a lot
-                // first, or recalculating totals from lots would drop them.
-                ensureLotsExist(id)
-                if (existing[Holdings.name] == null && !name.isNullOrBlank()) {
-                    Holdings.update({ Holdings.id eq id }) { it[Holdings.name] = name }
-                }
-                id
-            } else {
-                Holdings.insert {
-                    it[Holdings.accountId] = accountId.toInt()
-                    it[Holdings.symbol] = normalizedSymbol
-                    it[Holdings.name] = name?.ifBlank { null }
-                    it[Holdings.shares] = 0.0
-                    it[Holdings.costBasis] = 0L
-                }[Holdings.id].value
-            }
-            HoldingLots.insert {
-                it[HoldingLots.holdingId] = id
-                it[HoldingLots.acquiredDate] = acquiredDate
-                it[HoldingLots.purpose] = purpose
-                it[HoldingLots.shares] = shares
-                it[HoldingLots.costBasis] = costBasis
-                it[HoldingLots.notes] = notes
-            }
-            recalculateHoldingTotals(id)
-            if (paidFromCash) insertBuyDebit(accountId.toInt(), normalizedSymbol, costBasis, acquiredDate)
+            val id = recordPurchase(accountId.toInt(), symbol, name, shares, costBasis, acquiredDate, purpose, notes)
+            if (paidFromCash) insertBuyDebit(accountId.toInt(), normalizeSymbol(symbol), costBasis, acquiredDate)
             id.toLong()
         }
         notifyLotsChanged()
@@ -284,76 +259,9 @@ class InvestmentRepositoryImpl(
             val accountId = holding[Holdings.accountId].value
             val symbol = holding[Holdings.symbol]
             ensureLotsExist(hid)
-
-            val candidates = HoldingLots.selectAll()
-                .where {
-                    val ofHolding = HoldingLots.holdingId eq hid
-                    if (lotId != null) ofHolding and (HoldingLots.id eq lotId.toInt()) else ofHolding
-                }
-                .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
-                .toList()
-            if (lotId != null) {
-                val lot = candidates.singleOrNull() ?: throw IllegalArgumentException("That lot no longer exists.")
-                require(lot[HoldingLots.acquiredDate] <= saleDate) { "That lot was bought after the sale date." }
-            }
-            val lots = candidates.filter { it[HoldingLots.acquiredDate] <= saleDate }
-            val available = lots.sumOf { it[HoldingLots.shares] }
-            require(shares <= available + SHARE_EPSILON) {
-                "Only ${formatShares(available)} shares " +
-                    (if (lotId != null) "are in that lot." else "of $symbol were held on the sale date.")
-            }
-
-            var sharesLeft = shares
-            var proceedsLeft = proceeds
-            val recorded = mutableListOf<LotSale>()
-            for (lot in lots) {
-                if (sharesLeft <= SHARE_EPSILON) break
-                val lotShares = lot[HoldingLots.shares]
-                val lotCost = lot[HoldingLots.costBasis]
-                val take = minOf(lotShares, sharesLeft)
-                val usesUpLot = lotShares - take <= SHARE_EPSILON
-                val isLast = sharesLeft - take <= SHARE_EPSILON
-                // Cost and proceeds are split by shares; the last slice takes the remainder so the
-                // pieces add up to the cent.
-                val cost = if (usesUpLot) lotCost else kotlin.math.round(lotCost * (take / lotShares)).toLong()
-                val lotProceeds = if (isLast) proceedsLeft else kotlin.math.round(proceeds * (take / shares)).toLong()
-                val sale = LotSale(
-                    accountId = accountId.toLong(),
-                    symbol = symbol,
-                    acquiredDate = lot[HoldingLots.acquiredDate],
-                    saleDate = saleDate,
-                    shares = take,
-                    costBasis = cost,
-                    proceeds = lotProceeds,
-                    lotPurpose = lot[HoldingLots.purpose]
-                )
-                val saleId = LotSales.insert {
-                    it[LotSales.accountId] = accountId
-                    it[LotSales.symbol] = symbol
-                    it[LotSales.acquiredDate] = sale.acquiredDate
-                    it[LotSales.saleDate] = saleDate
-                    it[LotSales.shares] = take
-                    it[LotSales.costBasis] = cost
-                    it[LotSales.proceeds] = lotProceeds
-                    it[LotSales.lotPurpose] = sale.lotPurpose
-                }[LotSales.id].value.toLong()
-                recorded += sale.copy(id = saleId)
-
-                val id = lot[HoldingLots.id]
-                if (usesUpLot) {
-                    HoldingLots.deleteWhere { HoldingLots.id eq id }
-                } else {
-                    HoldingLots.update({ HoldingLots.id eq id }) {
-                        it[HoldingLots.shares] = lotShares - take
-                        it[HoldingLots.costBasis] = lotCost - cost
-                    }
-                }
-                sharesLeft -= take
-                proceedsLeft -= lotProceeds
-            }
-            recalculateHoldingTotals(hid)
+            val recorded = recordSale(hid, accountId, symbol, shares, proceeds, saleDate, lotId)
             if (depositToCash) insertSellCredit(accountId, symbol, proceeds, saleDate)
-            recorded.toList()
+            recorded
         }
         notifyLotsChanged()
         notifySalesChanged()
@@ -381,6 +289,114 @@ class InvestmentRepositoryImpl(
             LotSales.selectAll()
                 .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
                 .map { it.toSaleDomain() }
+        }
+    }
+
+    override suspend fun importInvestmentTransactions(
+        accountId: Long,
+        rows: List<ImportedInvestmentTransaction>
+    ): InvestmentImportResult = withContext(ioDispatcher) {
+        val account = accountId.toInt()
+        val result = transaction(database) {
+            val existing = rows.map { it.fitId }.distinct().chunked(1000).flatMap { chunk ->
+                Transactions.select(Transactions.importId)
+                    .where { (Transactions.accountId eq account) and (Transactions.importId inList chunk) }
+                    .mapNotNull { it[Transactions.importId] }
+            }
+            val taken = existing.toMutableSet()
+            val fresh = rows.filter { taken.add(it.fitId) }
+            val notApplied = mutableListOf<String>()
+            var imported = 0
+            // Date order, and a day's sales after its buys, so a sale finds the shares bought before it.
+            for (row in fresh.sortedWith(compareBy({ it.date }, { it.action == InvestmentAction.SELL }))) {
+                val problem = applyImportedRow(account, row)
+                if (problem == null) imported++ else notApplied += problem
+            }
+            InvestmentImportResult(imported, rows.size - fresh.size, notApplied)
+        }
+        if (result.imported > 0) {
+            notifyLotsChanged()
+            notifySalesChanged()
+            notifyHoldingsChanged()
+            onCashChanged()
+        }
+        result
+    }
+
+    /** Applies one statement row; returns why it couldn't be applied (having written nothing), or null. */
+    private fun Transaction.applyImportedRow(accountId: Int, row: ImportedInvestmentTransaction): String? {
+        val date = row.date.toStoredMillis()
+        val symbol = row.symbol?.let(::normalizeSymbol)?.ifEmpty { null }
+        val action = row.action.name.lowercase().replaceFirstChar { it.uppercase() }
+        val what = listOfNotNull(action, symbol, "on ${row.date}").joinToString(" ")
+        val noSecurity = "$what: the file gives no security or share count."
+        when (row.action) {
+            InvestmentAction.BUY -> {
+                if (symbol == null || row.shares <= 0.0) return noSecurity
+                recordPurchase(accountId, symbol, row.securityName, row.shares, row.amount, date, null, IMPORTED_NOTE)
+                insertBuyDebit(accountId, symbol, row.amount, date, row.fitId)
+            }
+            InvestmentAction.SELL -> {
+                if (symbol == null || row.shares <= 0.0) return noSecurity
+                val holding = Holdings.selectAll()
+                    .where { (Holdings.accountId eq accountId) and (Holdings.symbol eq symbol) }
+                    .singleOrNull()
+                    ?: return "$what: no $symbol is held in this account. Enter the purchase, then import again."
+                val hid = holding[Holdings.id].value
+                ensureLotsExist(hid)
+                val held = HoldingLots.selectAll()
+                    .where { (HoldingLots.holdingId eq hid) and (HoldingLots.acquiredDate lessEq date) }
+                    .sumOf { it[HoldingLots.shares] }
+                if (row.shares > held + SHARE_EPSILON) {
+                    return "$what: sells ${formatShares(row.shares)} shares but only ${formatShares(held)} were held. " +
+                        "Enter the earlier purchases, then import again."
+                }
+                recordSale(hid, accountId, symbol, row.shares, row.amount, date, lotId = null)
+                insertSellCredit(accountId, symbol, row.amount, date, row.fitId)
+            }
+            InvestmentAction.INCOME -> insertIncome(accountId, row, symbol, date, reinvested = false)
+            InvestmentAction.REINVEST -> {
+                if (symbol == null || row.shares <= 0.0) return noSecurity
+                insertIncome(accountId, row, symbol, date, reinvested = true)
+                recordPurchase(accountId, symbol, row.securityName, row.shares, row.amount, date, "Dividend reinvestment", IMPORTED_NOTE)
+                // Its own import id: the FITID is already the income row's.
+                insertBuyDebit(accountId, symbol, row.amount, date, row.fitId + REINVEST_BUY_SUFFIX)
+            }
+            InvestmentAction.CASH -> insertCashRow(accountId, row.amount, date, row.memo, "CASH", null, row.fitId)
+        }
+        return null
+    }
+
+    /** The cash credit of an income row, filed under the matching income category, plus the holding's dividend record. */
+    private fun Transaction.insertIncome(
+        accountId: Int, row: ImportedInvestmentTransaction, symbol: String?, date: Long, reinvested: Boolean
+    ) {
+        val (label, categoryName) = when (row.incomeType?.uppercase()) {
+            "DIV" -> "Dividend" to "Dividend Income"
+            "INTEREST" -> "Interest" to "Interest Income"
+            "CGLONG", "CGSHORT" -> "Capital gain" to "Investment Gains"
+            else -> "Income" to null
+        }
+        val category = categoryName?.let { name ->
+            Categories.select(Categories.id)
+                .where { (Categories.name eq name) and (Categories.type eq "INCOME") }
+                .firstOrNull()?.get(Categories.id)
+        }
+        insertCashRow(accountId, row.amount, date, listOfNotNull(label, symbol).joinToString(" "), "INCOME", category, row.fitId)
+
+        if (symbol == null || row.incomeType?.uppercase() != "DIV") return
+        val holding = Holdings.selectAll()
+            .where { (Holdings.accountId eq accountId) and (Holdings.symbol eq symbol) }
+            .singleOrNull() ?: return
+        val shares = holding[Holdings.shares]
+        DividendEvents.insert {
+            it[DividendEvents.holdingId] = holding[Holdings.id]
+            it[DividendEvents.symbol] = symbol
+            it[DividendEvents.paymentDate] = date
+            it[DividendEvents.amount] = row.amount
+            it[DividendEvents.perShare] = if (shares > SHARE_EPSILON) kotlin.math.round(row.amount / shares).toLong() else 0L
+            it[DividendEvents.shares] = shares
+            it[DividendEvents.isReinvested] = reinvested
         }
     }
 
@@ -434,6 +450,128 @@ class InvestmentRepositoryImpl(
                 .limit(limit)
                 .map { it.toPriceDomain() }
         }
+    }
+
+    private fun normalizeSymbol(symbol: String) = symbol.trim().uppercase()
+
+    /**
+     * Adds a lot to the account's holding of [symbol], creating the holding first. Returns the
+     * holding id. Call inside a DB transaction.
+     */
+    private fun Transaction.recordPurchase(
+        accountId: Int, symbol: String, name: String?, shares: Double, costBasis: Long,
+        acquiredDate: Long, purpose: String?, notes: String?
+    ): Int {
+        val normalizedSymbol = normalizeSymbol(symbol)
+        val existing = Holdings.selectAll()
+            .where { (Holdings.accountId eq accountId) and (Holdings.symbol eq normalizedSymbol) }
+            .singleOrNull()
+        val id = if (existing != null) {
+            val id = existing[Holdings.id].value
+            // A legacy holding may carry shares with no lots yet; materialize them as a lot
+            // first, or recalculating totals from lots would drop them.
+            ensureLotsExist(id)
+            if (existing[Holdings.name] == null && !name.isNullOrBlank()) {
+                Holdings.update({ Holdings.id eq id }) { it[Holdings.name] = name }
+            }
+            id
+        } else {
+            Holdings.insert {
+                it[Holdings.accountId] = accountId
+                it[Holdings.symbol] = normalizedSymbol
+                it[Holdings.name] = name?.ifBlank { null }
+                it[Holdings.shares] = 0.0
+                it[Holdings.costBasis] = 0L
+            }[Holdings.id].value
+        }
+        HoldingLots.insert {
+            it[HoldingLots.holdingId] = id
+            it[HoldingLots.acquiredDate] = acquiredDate
+            it[HoldingLots.purpose] = purpose
+            it[HoldingLots.shares] = shares
+            it[HoldingLots.costBasis] = costBasis
+            it[HoldingLots.notes] = notes
+        }
+        recalculateHoldingTotals(id)
+        return id
+    }
+
+    /**
+     * The sale core of [sellShares]: draws [shares] from the holding's lots (FIFO, or only [lotId])
+     * and records a [LotSale] per lot. Throws [IllegalArgumentException] before writing anything
+     * when the shares weren't held. Call inside a DB transaction, after [ensureLotsExist].
+     */
+    private fun Transaction.recordSale(
+        hid: Int, accountId: Int, symbol: String, shares: Double, proceeds: Long, saleDate: Long, lotId: Long?
+    ): List<LotSale> {
+        val candidates = HoldingLots.selectAll()
+            .where {
+                val ofHolding = HoldingLots.holdingId eq hid
+                if (lotId != null) ofHolding and (HoldingLots.id eq lotId.toInt()) else ofHolding
+            }
+            .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
+            .toList()
+        if (lotId != null) {
+            val lot = candidates.singleOrNull() ?: throw IllegalArgumentException("That lot no longer exists.")
+            require(lot[HoldingLots.acquiredDate] <= saleDate) { "That lot was bought after the sale date." }
+        }
+        val lots = candidates.filter { it[HoldingLots.acquiredDate] <= saleDate }
+        val available = lots.sumOf { it[HoldingLots.shares] }
+        require(shares <= available + SHARE_EPSILON) {
+            "Only ${formatShares(available)} shares " +
+                (if (lotId != null) "are in that lot." else "of $symbol were held on the sale date.")
+        }
+
+        var sharesLeft = shares
+        var proceedsLeft = proceeds
+        val recorded = mutableListOf<LotSale>()
+        for (lot in lots) {
+            if (sharesLeft <= SHARE_EPSILON) break
+            val lotShares = lot[HoldingLots.shares]
+            val lotCost = lot[HoldingLots.costBasis]
+            val take = minOf(lotShares, sharesLeft)
+            val usesUpLot = lotShares - take <= SHARE_EPSILON
+            val isLast = sharesLeft - take <= SHARE_EPSILON
+            // Cost and proceeds are split by shares; the last slice takes the remainder so the
+            // pieces add up to the cent.
+            val cost = if (usesUpLot) lotCost else kotlin.math.round(lotCost * (take / lotShares)).toLong()
+            val lotProceeds = if (isLast) proceedsLeft else kotlin.math.round(proceeds * (take / shares)).toLong()
+            val sale = LotSale(
+                accountId = accountId.toLong(),
+                symbol = symbol,
+                acquiredDate = lot[HoldingLots.acquiredDate],
+                saleDate = saleDate,
+                shares = take,
+                costBasis = cost,
+                proceeds = lotProceeds,
+                lotPurpose = lot[HoldingLots.purpose]
+            )
+            val saleId = LotSales.insert {
+                it[LotSales.accountId] = accountId
+                it[LotSales.symbol] = symbol
+                it[LotSales.acquiredDate] = sale.acquiredDate
+                it[LotSales.saleDate] = saleDate
+                it[LotSales.shares] = take
+                it[LotSales.costBasis] = cost
+                it[LotSales.proceeds] = lotProceeds
+                it[LotSales.lotPurpose] = sale.lotPurpose
+            }[LotSales.id].value.toLong()
+            recorded += sale.copy(id = saleId)
+
+            val id = lot[HoldingLots.id]
+            if (usesUpLot) {
+                HoldingLots.deleteWhere { HoldingLots.id eq id }
+            } else {
+                HoldingLots.update({ HoldingLots.id eq id }) {
+                    it[HoldingLots.shares] = lotShares - take
+                    it[HoldingLots.costBasis] = lotCost - cost
+                }
+            }
+            sharesLeft -= take
+            proceedsLeft -= lotProceeds
+        }
+        recalculateHoldingTotals(hid)
+        return recorded.toList()
     }
 
     private fun ResultRow.toHoldingDomain(): Holding {
@@ -516,32 +654,27 @@ class InvestmentRepositoryImpl(
      * cost, dated the acquired date and filed under the TRANSFER-type category so it is neither
      * income nor expense. Call inside the transaction that writes the lot (TODO 0.4).
      */
-    private fun insertBuyDebit(accountId: Int, symbol: String, cost: Long, date: Long) {
-        val now = Clock.System.now().toEpochMilliseconds()
-        val category = transferCategoryId()
-        Transactions.insert {
-            it[Transactions.accountId] = accountId
-            it[Transactions.date] = date
-            it[Transactions.amount] = -cost
-            it[Transactions.categoryId] = category
-            it[Transactions.memo] = "Buy $symbol"
-            it[Transactions.transactionType] = "BUY"
-            it[Transactions.createdAt] = now
-            it[Transactions.updatedAt] = now
-        }
-    }
+    private fun insertBuyDebit(accountId: Int, symbol: String, cost: Long, date: Long, importId: String? = null) =
+        insertCashRow(accountId, -cost, date, "Buy $symbol", "BUY", transferCategoryId(), importId)
 
     /** The cash side of a sale: a "Sell SYMBOL" credit of the proceeds, like [insertBuyDebit] (TODO 3.1). */
-    private fun insertSellCredit(accountId: Int, symbol: String, proceeds: Long, date: Long) {
+    private fun insertSellCredit(accountId: Int, symbol: String, proceeds: Long, date: Long, importId: String? = null) =
+        insertCashRow(accountId, proceeds, date, "Sell $symbol", "SELL", transferCategoryId(), importId)
+
+    /** One row of the account's cash. [importId] is the statement row's FITID for imported rows (TODO 3.3). */
+    private fun insertCashRow(
+        accountId: Int, amount: Long, date: Long, memo: String?, type: String,
+        categoryId: EntityID<Int>?, importId: String?
+    ) {
         val now = Clock.System.now().toEpochMilliseconds()
-        val category = transferCategoryId()
         Transactions.insert {
             it[Transactions.accountId] = accountId
             it[Transactions.date] = date
-            it[Transactions.amount] = proceeds
-            it[Transactions.categoryId] = category
-            it[Transactions.memo] = "Sell $symbol"
-            it[Transactions.transactionType] = "SELL"
+            it[Transactions.amount] = amount
+            it[Transactions.categoryId] = categoryId
+            it[Transactions.memo] = memo
+            it[Transactions.importId] = importId
+            it[Transactions.transactionType] = type
             it[Transactions.createdAt] = now
             it[Transactions.updatedAt] = now
         }
@@ -568,6 +701,9 @@ class InvestmentRepositoryImpl(
     private companion object {
         // Shares are Doubles; treat anything within this of zero as nothing left.
         const val SHARE_EPSILON = 1e-6
+        const val IMPORTED_NOTE = "Imported from brokerage statement"
+        // Import id of a reinvestment's Buy row; the income row carries the FITID itself.
+        const val REINVEST_BUY_SUFFIX = ":reinvest-buy"
 
         fun formatShares(shares: Double): String =
             java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

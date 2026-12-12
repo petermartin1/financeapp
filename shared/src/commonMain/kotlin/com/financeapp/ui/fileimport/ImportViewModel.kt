@@ -11,6 +11,7 @@ import com.financeapp.data.fileimport.ImportRepository
 import com.financeapp.data.fileimport.ImportSummary
 import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeMapping
 import com.financeapp.domain.model.Tag
@@ -125,6 +126,7 @@ class ImportViewModel(
                 _uiState.value = _uiState.value.copy(
                     isImporting = false,
                     previewTransactions = parsed.transactions,
+                    previewInvestmentTransactions = parsed.investmentTransactions,
                     previewSkippedRows = parsed.skippedRows,
                     previewAccountNumber = parsed.accountNumber,
                     previewSections = parsed.sections,
@@ -146,6 +148,7 @@ class ImportViewModel(
         _uiState.value = state.copy(
             selectedSectionIndex = index,
             previewTransactions = section.transactions,
+            previewInvestmentTransactions = section.investmentTransactions,
             previewSkippedRows = section.skippedRows,
             previewAccountNumber = section.accountNumber
         )
@@ -157,9 +160,40 @@ class ImportViewModel(
         previewFile(content)
     }
 
-    // Import previewed transactions - initiates payee mapping flow
+    // Import previewed transactions - initiates payee mapping flow (a brokerage statement has no payees)
     fun confirmImport() {
-        startPayeeMapping()
+        if (_uiState.value.previewInvestmentTransactions.isNotEmpty()) importInvestments() else startPayeeMapping()
+    }
+
+    /** Applies a previewed brokerage statement's trades, income and cash rows to the selected account (TODO 3.3). */
+    private fun importInvestments() {
+        val state = _uiState.value
+        val accountId = state.selectedAccountId ?: return
+        val rows = state.previewInvestmentTransactions
+        _uiState.value = state.copy(isImporting = true, error = null)
+
+        scope.launch {
+            val result = importRepository.importInvestmentTransactions(rows, accountId)
+            _uiState.value = result.fold(
+                onSuccess = { summary ->
+                    _uiState.value.copy(
+                        isImporting = false,
+                        lastImportSummary = summary.copy(
+                            totalInFile = summary.totalInFile + state.previewSkippedRows,
+                            errors = summary.errors + state.previewSkippedRows
+                        ),
+                        previewTransactions = emptyList(),
+                        previewInvestmentTransactions = emptyList(),
+                        previewSkippedRows = 0,
+                        previewAccountNumber = null,
+                        previewSections = emptyList(),
+                        selectedSectionIndex = null,
+                        fileContent = null
+                    )
+                },
+                onFailure = { _uiState.value.copy(isImporting = false, error = it.message ?: "Import failed") }
+            )
+        }
     }
 
     // Start payee mapping flow
@@ -543,6 +577,7 @@ class ImportViewModel(
     fun cancelPreview() {
         _uiState.value = _uiState.value.copy(
             previewTransactions = emptyList(),
+            previewInvestmentTransactions = emptyList(),
             previewSkippedRows = 0,
             previewAccountNumber = null,
             previewSections = emptyList(),
@@ -567,6 +602,8 @@ data class ImportUiState(
     val lastImportSummary: ImportSummary? = null,
     val error: String? = null,
     val previewTransactions: List<ImportedTransaction> = emptyList(),
+    // Rows of a brokerage statement (OFX INVSTMTRS), imported as trades instead of register rows (TODO 3.3).
+    val previewInvestmentTransactions: List<ImportedInvestmentTransaction> = emptyList(),
     // Records in the previewed file that couldn't be read; shown before import and counted as
     // errors in the resulting summary so nothing is dropped silently.
     val previewSkippedRows: Int = 0,

@@ -151,6 +151,9 @@ class HoldingDetailViewModelTest {
         ): List<com.financeapp.domain.model.LotSale> = emptyList()
         override fun getSales(holdingId: Long): Flow<List<com.financeapp.domain.model.LotSale>> = flowOf(emptyList())
         override suspend fun getAllSales(): List<com.financeapp.domain.model.LotSale> = emptyList()
+        override suspend fun importInvestmentTransactions(
+            accountId: Long, rows: List<com.financeapp.domain.model.ImportedInvestmentTransaction>
+        ) = com.financeapp.domain.model.InvestmentImportResult(0, 0)
         override suspend fun updatePrice(symbol: String, price: Long, date: Long, previousClose: Long?) {}
         override suspend fun getPriceHistory(symbol: String, limit: Int): List<SecurityPrice> = emptyList()
         override fun notifyHoldingsChanged() {}

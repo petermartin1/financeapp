@@ -103,8 +103,14 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       lists each lot sale as short- or long-term by tax year, with a CSV export. Not done: wash-sale
       adjustments (a loss disallowed by a repurchase within 30 days), the Form 8949 box
       (covered/noncovered basis) and a TXF export for tax software.
-- [ ] **3.3 Med — Import brokerage statements** (OFX `INVSTMTRS`: buys, sells, dividends).
-      Removes hand-entry of trades. Large job; do it after 3.1.
+- [ ] **NEW (unnumbered) Low — Brokerage import follow-ups (after 3.3).** Import &gt; OFX/QFX now reads
+      `INVSTMTRS` statements: buys add lots, sells draw lots down FIFO (a sale of shares not held is listed
+      and skipped until the purchase is entered), income and reinvestments credit "Dividend/Interest Income",
+      cash rows go to the register, all deduped by FITID. Not done: bank sync (OFX Direct Connect) of an
+      investment connection still goes through `importOfxFileUnattended`, which reads only the cash
+      (`INVBANKTRAN`) rows; transfers in kind, stock splits, return of capital, options and journal rows are
+      counted as skipped; QIF `!Type:Invst` sections are still skipped (0.14); per-lot sale selection from the
+      file (`<SELLTYPE>`/specific-lot instructions) is ignored in favour of FIFO.
 - [ ] **3.4 Low — Rebalancing suggestions** against a target allocation. The allocation view
       already shows the drift.
 

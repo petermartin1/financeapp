@@ -20,7 +20,9 @@ import com.financeapp.domain.model.PayeeAlias
 import com.financeapp.domain.model.PayeeMapping
 import com.financeapp.domain.model.PayeeResolutionResult
 import com.financeapp.domain.model.Transaction
+import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.repository.AccountRepository
+import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.repository.PayeeMatchingRepository
 import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.TagRepository
@@ -62,19 +64,48 @@ class ImportRepository(
     private val csvParser: CsvParser = CsvParser(),
     private val qifParser: QifParser = QifParser(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val categoryPredictionService: CategoryPredictionService? = null
+    private val categoryPredictionService: CategoryPredictionService? = null,
+    private val investmentRepository: InvestmentRepository? = null
 ) {
 
     // Preview functions - parse without importing
     // Preview results carry the count of records that couldn't be read, so the user is told
     // before importing instead of rows vanishing silently.
     suspend fun previewOfxFile(content: String): Result<ParsedImport> = withContext(ioDispatcher) {
-        ofxParser.parseStatements(content).map { statements ->
-            val sections = statements.map { s ->
-                ImportSection(ofxSectionLabel(s.account), s.account.accountId, s.transactions, s.skippedTransactions)
-            }
-            sections.singleOrNull()?.toParsedImport()
-                ?: ParsedImport(emptyList(), 0, sections = sections)
+        val investment = ofxParser.parseInvestmentStatements(content).getOrElse { return@withContext Result.failure(it) }
+        // A brokerage-only file has no bank statement; don't read its cash rows as one.
+        val bank = if (investment.isEmpty() || ofxParser.hasBankStatements(content)) {
+            ofxParser.parseStatements(content).getOrElse { return@withContext Result.failure(it) }
+        } else emptyList()
+        val sections = bank.map { s ->
+            ImportSection(ofxSectionLabel(s.account), s.account.accountId, s.transactions, s.skippedTransactions)
+        } + investment.map { s ->
+            ImportSection(ofxSectionLabel(s.account), s.account.accountId, emptyList(), s.skippedTransactions, s.transactions)
+        }
+        Result.success(sections.singleOrNull()?.toParsedImport() ?: ParsedImport(emptyList(), 0, sections = sections))
+    }
+
+    /**
+     * Applies previewed brokerage rows to [accountId] (TODO 3.3): trades, income and cash rows, in
+     * one DB transaction, skipping rows already imported. Rows that can't be applied (a sale of
+     * shares not held) are listed in [ImportSummary.notApplied] and counted as errors.
+     */
+    suspend fun importInvestmentTransactions(
+        rows: List<ImportedInvestmentTransaction>,
+        accountId: Long
+    ): Result<ImportSummary> = withContext(ioDispatcher) {
+        val investments = investmentRepository
+            ?: return@withContext Result.failure(IllegalStateException("Investment import is not available."))
+        runCatching { investments.importInvestmentTransactions(accountId, rows) }.map { result ->
+            afterCommit { accountRepository.notifyBalancesChanged() }
+            afterCommit { transactionRepository.notifyTransactionsChanged() }
+            ImportSummary(
+                totalInFile = rows.size,
+                imported = result.imported,
+                duplicates = result.duplicates,
+                errors = result.notApplied.size,
+                notApplied = result.notApplied
+            )
         }
     }
 
@@ -510,7 +541,9 @@ data class ImportSummary(
      * Rows merged into an entry a schedule had already posted (TODO 0.3), each listed so the user
      * can see exactly what was combined.
      */
-    val merges: List<ScheduledMerge> = emptyList()
+    val merges: List<ScheduledMerge> = emptyList(),
+    /** Brokerage rows that couldn't be applied, each with the reason (TODO 3.3). */
+    val notApplied: List<String> = emptyList()
 ) {
     val matchedScheduled: Int get() = merges.size
 }

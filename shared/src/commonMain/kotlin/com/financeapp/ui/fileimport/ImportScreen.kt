@@ -25,6 +25,8 @@ import com.financeapp.data.fileimport.CsvImportConfig
 import com.financeapp.data.fileimport.DateFormat
 import com.financeapp.data.fileimport.ImportedTransaction
 import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.ImportedInvestmentTransaction
+import com.financeapp.domain.model.InvestmentAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,7 +43,9 @@ fun ImportScreen(
                 title = { Text("Import Transactions") },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (uiState.previewTransactions.isNotEmpty() || uiState.previewSections.isNotEmpty()) {
+                        if (uiState.previewTransactions.isNotEmpty() || uiState.previewInvestmentTransactions.isNotEmpty() ||
+                            uiState.previewSections.isNotEmpty()
+                        ) {
                             viewModel.cancelPreview()
                         } else {
                             onBack()
@@ -166,7 +170,7 @@ fun ImportScreen(
                         )
                     ) {
                         RadioButton(selected = uiState.selectedSectionIndex == index, onClick = null)
-                        Text("${section.label} (${section.transactions.size} transactions)")
+                        Text("${section.label} (${section.rowCount} transactions)")
                     }
                 }
             }
@@ -176,14 +180,27 @@ fun ImportScreen(
             }
 
             // Show preview or import button
-            if (uiState.previewTransactions.isNotEmpty()) {
+            val previewCount = uiState.previewTransactions.size + uiState.previewInvestmentTransactions.size
+            if (previewCount > 0) {
                 // Preview mode
-                Text("Preview (${uiState.previewTransactions.size} transactions)", style = MaterialTheme.typography.titleMedium)
+                Text("Preview ($previewCount transactions)", style = MaterialTheme.typography.titleMedium)
+                if (uiState.previewInvestmentTransactions.isNotEmpty()) {
+                    Text(
+                        "Brokerage statement: buys and sells update your holdings and lots, and every row " +
+                            "updates the account's cash.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 Card(modifier = Modifier.fillMaxWidth().height(300.dp)) {
                     LazyColumn(modifier = Modifier.padding(8.dp)) {
                         items(uiState.previewTransactions) { txn ->
                             TransactionPreviewItem(txn, uiState.allCategories)
+                            HorizontalDivider()
+                        }
+                        items(uiState.previewInvestmentTransactions) { row ->
+                            InvestmentPreviewItem(row)
                             HorizontalDivider()
                         }
                     }
@@ -210,7 +227,7 @@ fun ImportScreen(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Text("Import ${uiState.previewTransactions.size}")
+                            Text("Import $previewCount")
                         }
                     }
                 }
@@ -287,6 +304,10 @@ fun ImportScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
+                            // Brokerage rows that couldn't be applied, each with its reason (TODO 3.3).
+                            for (problem in summary.notApplied) {
+                                Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
                             if (summary.errors > 0) {
                                 Text(
                                     "${summary.errors} errors",
@@ -341,7 +362,7 @@ fun ImportScreen(
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        "• OFX/QFX - Standard bank export format\n" +
+                        "• OFX/QFX - Standard bank export format, including brokerage statements (buys, sells, dividends)\n" +
                         "• QIF - Quicken Interchange Format\n" +
                         "• CSV - With preset or custom column mapping",
                         style = MaterialTheme.typography.bodySmall
@@ -414,6 +435,51 @@ fun ImportScreen(
                 // No dialog
             }
         }
+    }
+}
+
+/** One brokerage row: "Buy 10 AAPL", its date, and its effect on the cash. */
+@Composable
+private fun InvestmentPreviewItem(row: ImportedInvestmentTransaction) {
+    val shares = java.math.BigDecimal(row.shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    val title = when (row.action) {
+        InvestmentAction.BUY -> "Buy $shares ${row.symbol}"
+        InvestmentAction.SELL -> "Sell $shares ${row.symbol}"
+        InvestmentAction.REINVEST -> "Reinvest $shares ${row.symbol}"
+        InvestmentAction.INCOME -> listOfNotNull(
+            when (row.incomeType?.uppercase()) {
+                "DIV" -> "Dividend"
+                "INTEREST" -> "Interest"
+                "CGLONG", "CGSHORT" -> "Capital gain"
+                else -> "Income"
+            },
+            row.symbol
+        ).joinToString(" ")
+        InvestmentAction.CASH -> row.memo ?: "Cash"
+    }
+    // The change to the account's cash: a reinvestment's income buys the shares, so it nets to zero.
+    val cash = when (row.action) {
+        InvestmentAction.BUY -> -row.amount
+        InvestmentAction.REINVEST -> 0L
+        else -> row.amount
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                row.date.toString(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            formatCurrency(if (row.action == InvestmentAction.REINVEST) row.amount else cash),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (cash >= 0) Color(0xFF4CAF50) else Color(0xFFF44336)
+        )
     }
 }
 
