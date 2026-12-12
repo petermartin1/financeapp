@@ -28,24 +28,18 @@ actual fun pickFile(onFileContent: (String) -> Unit) {
     }
 }
 
-actual fun saveFile(content: String, suggestedFilename: String, onResult: (Boolean) -> Unit) {
+actual fun saveFile(content: String, suggestedFilename: String): SaveOutcome {
     val dialog = FileDialog(null as Frame?, "Save File", FileDialog.SAVE)
     dialog.file = suggestedFilename
     dialog.isVisible = true
 
-    val directory = dialog.directory
-    val filename = dialog.file
-
-    if (directory != null && filename != null) {
-        try {
-            val file = File(directory, filename)
-            file.writeText(content)
-            onResult(true)
-        } catch (e: Exception) {
-            onResult(false)
-        }
-    } else {
-        onResult(false)
+    val directory = dialog.directory ?: return SaveOutcome.CANCELLED
+    val filename = dialog.file ?: return SaveOutcome.CANCELLED
+    return try {
+        File(directory, filename).writeText(content)
+        SaveOutcome.SAVED
+    } catch (e: Exception) {
+        SaveOutcome.FAILED
     }
 }
 

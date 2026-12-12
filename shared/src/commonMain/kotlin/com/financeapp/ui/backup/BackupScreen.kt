@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.chooseOpenPath
 import com.financeapp.chooseSavePath
+import com.financeapp.SaveOutcome
 import com.financeapp.domain.model.ExportFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -19,7 +20,7 @@ import com.financeapp.domain.model.ExportFormat
 fun BackupScreen(
     viewModel: BackupViewModel,
     onBack: () -> Unit,
-    onSaveFile: (content: String, filename: String) -> Unit,
+    onSaveFile: (content: String, filename: String) -> SaveOutcome,
     onQuitApp: () -> Unit = {},
     onBusyChange: (Boolean) -> Unit = {}
 ) {

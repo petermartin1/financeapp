@@ -87,8 +87,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       atomic move, fsync the directory, keep a `.bak`. Same for `finance.config` and preferences.
 - [ ] **0.48 Med — Closing the window before unlock throws.** `Main.kt:32-37` resolves
       `PriceRefreshService` (→ DB) on quit. Use `getOrNull` + `runCatching`; always `exitApplication()`.
-- [ ] **0.51 Med — "Exported N transactions" shows even if the save was cancelled or failed**
-      (`ui/backup/BackupViewModel.kt:54-63`, `App.kt:368-370`).
 - [ ] **0.52 Low — Security odds and ends.** *(test ready)* Argon2 runs on the UI thread (`KeyVault.kt` via
       `VaultViewModel`); bank passwords are passed to `security … -w <value>`, visible in `ps`
       (`SecureCredentialStore.desktop.kt:99-107`); `.fabackup` is written 0644 and a failed one leaves
