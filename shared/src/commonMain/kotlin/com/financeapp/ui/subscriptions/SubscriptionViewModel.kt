@@ -49,9 +49,10 @@ class SubscriptionViewModel(
 
     fun confirm(id: Long) = launchAction {
         repository.confirm(id)
-        // Offer the schedule bridge for payee-mapped, not-yet-bridged subscriptions.
+        // Offer the schedule bridge for active, payee-mapped, not-yet-bridged subscriptions.
+        // A "(looks cancelled)" subscription has no future charges to schedule.
         val sub = all.firstOrNull { it.id == id }
-        if (sub?.payeeId != null && sub.scheduledTransactionId == null) {
+        if (sub?.payeeId != null && sub.isActive && sub.scheduledTransactionId == null) {
             _uiState.value = _uiState.value.copy(pendingBridge = sub)
         }
     }

@@ -25,7 +25,6 @@ import com.financeapp.domain.subscriptions.SubscriptionDetector
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlin.test.Ignore
 import kotlin.time.Clock
 
 /** "Track as scheduled" for a confirmed subscription: what schedule it creates. */
@@ -105,7 +104,6 @@ class SubscriptionBridgeTest {
         assertTrue(scheduled.getAllScheduledTransactions().first().isEmpty())
     }
 
-    @Ignore("BUG TODO 0.19: the schedule starts at the stale nextExpectedDate, so Enter-due posts months of phantom charges")
     @Test
     fun `a schedule created from a stale subscription starts no earlier than today`() = runBlocking<Unit> {
         val card = accounts.insertAccount(TestDataFactory.createTestAccount())

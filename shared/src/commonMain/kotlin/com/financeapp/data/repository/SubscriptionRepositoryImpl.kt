@@ -157,6 +157,15 @@ class SubscriptionRepositoryImpl(
             .filter { it.transaction.payeeId == payeeId }
             .maxByOrNull { it.transaction.date.toEpochDays() } ?: return@withContext
 
+        // A stale subscription's nextExpectedDate can be months in the past; starting the schedule
+        // there would make "Enter due" post every missed occurrence. Roll it forward to the first
+        // occurrence on or after today (keeping the original day-of-month anchor).
+        val frequency = TransactionFrequency.valueOf(row[DetectedSubscriptions.cadence])
+        val expected = row[DetectedSubscriptions.nextExpectedDate].toLocalDate()
+        val localToday = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        var start = expected
+        while (start < localToday) start = nextRecurrenceDate(start, frequency, anchorDay = expected.dayOfMonth)
+
         // Stored as an outflow (negative), consistent with how the ledger signs scheduled entries.
         val newId = scheduledTransactionRepository.insertScheduledTransaction(
             ScheduledTransaction(
@@ -166,8 +175,8 @@ class SubscriptionRepositoryImpl(
                 categoryId = recent.transaction.categoryId,
                 amount = -row[DetectedSubscriptions.medianAmount],
                 memo = "Detected subscription",
-                frequency = TransactionFrequency.valueOf(row[DetectedSubscriptions.cadence]),
-                nextDate = row[DetectedSubscriptions.nextExpectedDate].toLocalDate(),
+                frequency = frequency,
+                nextDate = start,
                 endDate = null
             )
         )

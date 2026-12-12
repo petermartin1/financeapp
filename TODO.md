@@ -39,10 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.19 Med — Confirming a stale subscription as a schedule can post months of phantom charges.** *(test ready)*
-      The schedule starts at `nextExpectedDate`, possibly far in the past, and Confirm is offered on
-      "(looks cancelled)" rows (`SubscriptionRepositoryImpl.kt:170`, `SubscriptionsScreen.kt:159`). Start at the
-      first occurrence ≥ today; don't offer scheduling for inactive subscriptions.
 - [ ] **0.20 Med — Subscription detection never ages out.** `SubscriptionDetector.detect()` has no "today"
       (`domain/subscriptions/SubscriptionDetector.kt:52-108`), so a gym cancelled two years ago stays active
       in the ~$/mo total. Mark inactive once `nextExpectedDate` is more than one cadence + tolerance past.

@@ -18,7 +18,6 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -232,7 +231,6 @@ class SubscriptionsScreenUiTest {
         compose.onNodeWithText("Mark a payee as a subscription").assertDoesNotExist()
     }
 
-    @Ignore("BUG TODO 0.19: confirming a '(looks cancelled)' subscription still offers to schedule it")
     @Test
     fun `an inactive subscription is not offered as a schedule`() {
         val payeeId = runBlocking { payees.insertPayee(Payee(name = "Gym")) }
