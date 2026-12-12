@@ -396,4 +396,40 @@ class ReportsScreenUiTest {
         compose.onNodeWithText("Tax Summary").performClick()
         waitForText("No tax-related transactions", substring = true)
     }
+
+    @Test
+    fun `year over year compares the period with the same dates a year earlier and exports it`() {
+        val food = category("Food")
+        txn(-50_00, 1, food)
+        runBlocking {
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = checking, amount = -40_00, categoryId = food, date = LocalDate(2025, 6, 1))
+            )
+        }
+        val saved = mutableListOf<Pair<String, String>>()
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, today = { today }).also { viewModels += it }
+        compose.setContent {
+            MaterialTheme {
+                ReportsScreen(viewModel = vm, onBack = {}, onSaveFile = { content, name ->
+                    saved += content to name
+                    com.financeapp.SaveOutcome.SAVED
+                })
+            }
+        }
+
+        compose.onNodeWithText("Year over Year").performClick()
+        waitForText("2026-05-10 to 2026-06-10 vs 2025-05-10 to 2025-06-10")
+        compose.onNodeWithText("Food").assertExists()
+        kotlin.test.assertTrue(compose.onAllNodesWithText("+$10.00").fetchSemanticsNodes().isNotEmpty())
+        kotlin.test.assertTrue(compose.onAllNodesWithText("+25%").fetchSemanticsNodes().isNotEmpty())
+
+        compose.onNodeWithText("Export CSV").performClick()
+        waitForText("Saved year-over-year-", substring = true)
+        assertEquals("year-over-year-2026-05-10-to-2026-06-10.csv", saved.single().second)
+        kotlin.test.assertTrue(saved.single().first.contains("Expense,Food,50.00,40.00,10.00,25.0"))
+
+        compose.onNodeWithText("All Time").performClick()
+        waitForText("Pick a period to compare", substring = true)
+        compose.onNodeWithText("Export CSV").assertDoesNotExist()
+    }
 }

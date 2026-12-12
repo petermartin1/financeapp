@@ -49,6 +49,7 @@ fun ReportsScreen(
         ReportType.NET_WORTH -> uiState.netWorthReport.history.isNotEmpty()
         ReportType.TAX_SUMMARY -> false
         ReportType.CAPITAL_GAINS -> false
+        ReportType.YEAR_OVER_YEAR -> !uiState.yearOverYearReport.isEmpty
     }
 
     val monthNames = listOf(
@@ -167,6 +168,7 @@ fun ReportsScreen(
                         exportMessage = uiState.exportMessage,
                         onExport = { viewModel.exportCapitalGains(onSaveFile) }
                     )
+                    ReportType.YEAR_OVER_YEAR -> YearOverYearReportView(uiState.yearOverYearReport)
                 }
             }
         }
@@ -873,6 +875,119 @@ private fun CapitalGainsReportView(
             }
         }
     }
+}
+
+/** The period's income and expenses by category beside the same dates a year earlier (TODO 2.6). */
+@Composable
+private fun YearOverYearReportView(report: YearOverYearReport) {
+    val current = report.current
+    val previous = report.previous
+    if (current == null || previous == null) {
+        EmptyReportMessage("Pick a period to compare it with the same dates a year earlier.")
+        return
+    }
+    if (report.isEmpty) {
+        EmptyReportMessage("No income or expenses in ${current.start} to ${current.end} or a year earlier")
+        return
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${current.start} to ${current.end} vs ${previous.start} to ${previous.end}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    YearOverYearHeader()
+                    YearOverYearLine("Income", report.currentIncome, report.previousIncome, higherIsBetter = true, bold = true)
+                    YearOverYearLine("Expenses", report.currentExpenses, report.previousExpenses, higherIsBetter = false, bold = true)
+                    HorizontalDivider()
+                    YearOverYearLine("Net", report.currentNet, report.previousNet, higherIsBetter = true, bold = true)
+                }
+            }
+        }
+        listOf("Income" to report.income, "Expenses" to report.expenses).forEach { (title, rows) ->
+            if (rows.isNotEmpty()) {
+                item {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                items(rows, key = { "${it.type}-${it.categoryId}" }) { row ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            YearOverYearLine(
+                                row.categoryName, row.currentCents, row.previousCents,
+                                higherIsBetter = row.type == CategoryType.INCOME, bold = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YearOverYearHeader() {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Spacer(modifier = Modifier.weight(1.5f))
+        listOf("This period", "Year earlier", "Change").forEach {
+            Text(
+                it,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.End,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** One label with both periods' amounts and the change, colored by whether it is good news. */
+@Composable
+private fun YearOverYearLine(label: String, currentCents: Long, previousCents: Long, higherIsBetter: Boolean, bold: Boolean) {
+    val change = currentCents - previousCents
+    val weight = if (bold) FontWeight.Bold else FontWeight.Normal
+    val changeColor = when {
+        change == 0L -> MaterialTheme.colorScheme.onSurfaceVariant
+        (change > 0) == higherIsBetter -> Color(0xFF4CAF50)
+        else -> MaterialTheme.colorScheme.error
+    }
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1.5f), fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(formatCurrency(currentCents), modifier = Modifier.weight(1f), textAlign = TextAlign.End, fontWeight = weight)
+        Text(formatCurrency(previousCents), modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Text(yearOverYearChangeText(change), color = changeColor, fontWeight = weight)
+            Text(
+                percentChange(currentCents, previousCents)?.let { yearOverYearPercentText(it) }
+                    ?: if (currentCents == 0L) "" else "new",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** "+$10.00", "-$10.00" or "$0.00". */
+internal fun yearOverYearChangeText(change: Long): String =
+    if (change > 0) "+${formatCurrency(change)}" else formatCurrency(change)
+
+/** "+25%", "-100%", "0%" (whole percent). */
+internal fun yearOverYearPercentText(percent: Double): String {
+    val rounded = kotlin.math.round(percent).toLong()
+    return if (rounded > 0) "+$rounded%" else "$rounded%"
 }
 
 @Composable

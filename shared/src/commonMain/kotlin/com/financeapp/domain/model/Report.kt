@@ -49,7 +49,8 @@ enum class ReportType(val displayName: String) {
     INCOME_VS_EXPENSES("Income vs Expenses"),
     NET_WORTH("Net Worth Trend"),
     TAX_SUMMARY("Tax Summary"),
-    CAPITAL_GAINS("Capital Gains")
+    CAPITAL_GAINS("Capital Gains"),
+    YEAR_OVER_YEAR("Year over Year")
 }
 
 /**
@@ -116,6 +117,45 @@ data class CapitalGainsReport(
     val longTermGain: Long get() = years.sumOf { it.longTermGain }
     val totalGain: Long get() = years.sumOf { it.totalGain }
 }
+
+/**
+ * One category in a [YearOverYearReport] (TODO 2.6): income received or money spent (refunds netted,
+ * so positive normally) in the current period and in the same dates a year earlier.
+ * [categoryId] 0 is Uncategorized.
+ */
+data class YearOverYearRow(
+    val categoryId: Long,
+    val categoryName: String,
+    val type: CategoryType,
+    val currentCents: Long,
+    val previousCents: Long
+) {
+    val change: Long get() = currentCents - previousCents
+    val changePercent: Double? get() = percentChange(currentCents, previousCents)
+}
+
+/**
+ * The period's income and expenses by top-level category beside the same dates one year earlier
+ * (TODO 2.6). [current] is null when there is nothing to compare (All Time).
+ */
+data class YearOverYearReport(
+    val current: ReportDateRange? = null,
+    val previous: ReportDateRange? = null,
+    val income: List<YearOverYearRow> = emptyList(),
+    val expenses: List<YearOverYearRow> = emptyList()
+) {
+    val currentIncome: Long get() = income.sumOf { it.currentCents }
+    val previousIncome: Long get() = income.sumOf { it.previousCents }
+    val currentExpenses: Long get() = expenses.sumOf { it.currentCents }
+    val previousExpenses: Long get() = expenses.sumOf { it.previousCents }
+    val currentNet: Long get() = currentIncome - currentExpenses
+    val previousNet: Long get() = previousIncome - previousExpenses
+    val isEmpty: Boolean get() = income.isEmpty() && expenses.isEmpty()
+}
+
+/** The change from [previous] to [current] in percent of |previous|; null when [previous] is 0. */
+fun percentChange(current: Long, previous: Long): Double? =
+    if (previous == 0L) null else (current - previous) * 100.0 / kotlin.math.abs(previous)
 
 /** A report window. [months] is the rolling length; the others (-1) are computed from dates. */
 enum class ReportPeriod(val displayName: String, val months: Int) {

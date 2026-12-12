@@ -16,6 +16,10 @@ import com.financeapp.domain.reporting.spendingReportCsv
 import com.financeapp.domain.reporting.buildCapitalGainsReport
 import com.financeapp.domain.reporting.capitalGainsCsv
 import com.financeapp.domain.reporting.capitalGainsFileName
+import com.financeapp.domain.reporting.buildYearOverYear
+import com.financeapp.domain.reporting.expandSpendingLines
+import com.financeapp.domain.reporting.previousYearRange
+import com.financeapp.domain.reporting.yearOverYearCsv
 import com.financeapp.SaveOutcome
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -171,6 +175,15 @@ class ReportsViewModel(
                             isLoading = false
                         )
                     }
+                    ReportType.YEAR_OVER_YEAR -> {
+                        // All Time has no "year before" to compare with; the screen asks for a period.
+                        val report = if (state.selectedPeriod == ReportPeriod.ALL_TIME) YearOverYearReport()
+                            else loadYearOverYear(ReportDateRange(startDate, endDate))
+                        _uiState.value = _uiState.value.copy(
+                            yearOverYearReport = report,
+                            isLoading = false
+                        )
+                    }
                     ReportType.NET_WORTH -> {
                         val report = loadNetWorthReport(startDate, endDate)
                         _uiState.value = _uiState.value.copy(
@@ -284,6 +297,20 @@ class ReportsViewModel(
         return buildTaxSummary(range, expandSpendingDetailLines(transactions, splitsByTransactionId), categories)
     }
 
+    /** The period beside the same dates a year earlier (TODO 2.6). */
+    private suspend fun loadYearOverYear(current: ReportDateRange): YearOverYearReport {
+        val previous = previousYearRange(current)
+        val currentTxns = transactionRepository.getTransactionsByDateRange(current.start, current.end).first()
+        val previousTxns = transactionRepository.getTransactionsByDateRange(previous.start, previous.end).first()
+        val splits = transactionRepository.getSplitsByTransactionIds((currentTxns + previousTxns).map { it.id })
+        return buildYearOverYear(
+            current, previous,
+            expandSpendingLines(currentTxns, splits),
+            expandSpendingLines(previousTxns, splits),
+            categoryRepository.getAllCategories().first()
+        )
+    }
+
     /**
      * Saves the shown tax summary as CSV through [save] (which asks where), and sets
      * [ReportsUiState.exportMessage] to what happened; a cancelled save clears it (TODO 2.4).
@@ -304,7 +331,6 @@ class ReportsViewModel(
         val failed = "Couldn't save the report."
         when (state.selectedType) {
             ReportType.TAX_SUMMARY -> exportTaxSummary(save)
-            ReportType.CAPITAL_GAINS -> exportCapitalGains(save)
             ReportType.SPENDING_BY_CATEGORY -> state.spendingReport.takeIf { it.categorySpending.isNotEmpty() }?.let {
                 saveExport(save, spendingReportCsv(it), reportFileName("spending", state.reportRange), failed)
             }
@@ -313,6 +339,10 @@ class ReportsViewModel(
             }
             ReportType.NET_WORTH -> state.netWorthReport.takeIf { it.history.isNotEmpty() }?.let {
                 saveExport(save, netWorthCsv(it), netWorthFileName(it), failed)
+            }
+            ReportType.CAPITAL_GAINS -> exportCapitalGains(save)
+            ReportType.YEAR_OVER_YEAR -> state.yearOverYearReport.takeIf { !it.isEmpty }?.let {
+                saveExport(save, yearOverYearCsv(it), reportFileName("year-over-year", it.current), failed)
             }
         }
     }
@@ -489,6 +519,7 @@ data class ReportsUiState(
     val incomeExpenseReport: IncomeExpenseReport = IncomeExpenseReport(emptyList(), 0, 0),
     val netWorthReport: NetWorthReport = NetWorthReport(emptyList(), 0),
     val taxSummaryReport: TaxSummaryReport = TaxSummaryReport(),
+    val yearOverYearReport: YearOverYearReport = YearOverYearReport(),
     val capitalGainsReport: CapitalGainsReport = CapitalGainsReport(),
     /** The result of the last export on the current tab, shown beside its button; null = nothing to say. */
     val exportMessage: String? = null,
