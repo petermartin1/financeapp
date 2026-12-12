@@ -188,6 +188,7 @@ val sharedModule = module {
     single { com.financeapp.ui.subscriptions.SubscriptionViewModel(get(), get()) }
     single { com.financeapp.ui.goals.GoalsViewModel(get(), get()) }
     single { DashboardViewModel(get(), get(), get(), get(), get<InvestmentRepository>()) }
+    single { com.financeapp.ui.alerts.AlertsViewModel(get<AccountRepository>(), get<ScheduledTransactionRepository>(), get<SubscriptionRepository>(), get<TransactionRepository>(), get<BudgetRepository>()) }
     single { TemplatesViewModel(get(), get(), get(), get()) }
     factory { SearchViewModel(get(), get(), get()) }
 }

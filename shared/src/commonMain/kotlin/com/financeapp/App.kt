@@ -198,6 +198,7 @@ private fun MainContent(onRequestExit: () -> Unit) {
     val accountsViewModel: AccountsViewModel = koinInject()
     val categoriesViewModel: CategoriesViewModel = koinInject()
     val dashboardViewModel: DashboardViewModel = koinInject()
+    val alertsViewModel: com.financeapp.ui.alerts.AlertsViewModel = koinInject()
     val templatesViewModel: TemplatesViewModel = koinInject()
     val appViewModel: AppViewModel = koinInject()
     val searchViewModel: SearchViewModel = koinInject()
@@ -308,7 +309,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
                         navigateTo(Screen.TRANSACTIONS)
                     },
                     onCustomize = { showDashboardCustomize = true },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    alertsViewModel = alertsViewModel
                 )
                 Screen.ACCOUNTS -> AccountsScreen(
                     onAccountClick = { accountId ->

@@ -112,9 +112,9 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       rollover (done in 4.1) only shows once next month's budget for the category exists. A
       "Copy last month's budgets" action (amounts and rollover flags) would make envelopes practical.
       Annual budgets are still open too.
-- [ ] **4.2 Med — Alerts:** bills coming due, budget overspend, low balance, subscription price
-      increases. They only show while the app is open, so make them a list on the dashboard
-      rather than OS notifications.
+- [ ] **NEW (unnumbered) Low — Alert settings.** Dashboard alerts (done in 4.2) use fixed rules: a
+      $100 low-balance threshold for every checking/savings/cash account, a 7-day bill window, and
+      no way to dismiss an alert. Add per-account thresholds and a dismiss/snooze if they get noisy.
 - [ ] **4.3 Low — Projected goal completion date** from the trailing 3-month contribution rate.
 - [ ] **4.4 Low — "Possible" subscriptions tier** for near-misses (two charges, or a cadence just
       outside ±25%). Manual add already covers a missed subscription.

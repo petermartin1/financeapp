@@ -20,6 +20,8 @@ import com.financeapp.ui.animations.AnimatedCurrencyLarge
 import com.financeapp.ui.animations.AnimatedCurrency
 import com.financeapp.ui.animations.StaggeredListItem
 import com.financeapp.ui.animations.pressAnimation
+import com.financeapp.ui.alerts.AlertsPanel
+import com.financeapp.ui.alerts.AlertsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -27,7 +29,9 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     onAccountClick: (Long) -> Unit,
     onCustomize: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Bills due, overspent budgets, low balances and price increases (TODO 4.2); null hides the panel. */
+    alertsViewModel: AlertsViewModel? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -62,6 +66,12 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Customize")
                     }
+                }
+            }
+
+            if (alertsViewModel != null) {
+                item(key = "alerts") {
+                    AlertsPanel(viewModel = alertsViewModel, onAccountClick = onAccountClick)
                 }
             }
 
