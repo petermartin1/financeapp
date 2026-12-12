@@ -55,6 +55,7 @@ import com.financeapp.ui.lock.VaultSetupScreen
 import com.financeapp.ui.lock.VaultMigrateScreen
 import com.financeapp.ui.lock.VaultUnlockScreen
 import com.financeapp.ui.lock.RecoveryKeyDialog
+import com.financeapp.ui.transactions.TransactionPrefill
 import com.financeapp.ui.transactions.TransactionsScreen
 import com.financeapp.ui.transactions.TransactionsViewModel
 import com.financeapp.ui.theme.FinanceAppTheme
@@ -198,6 +199,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
     val searchViewModel: SearchViewModel = koinInject()
     var selectedAccountName by remember { mutableStateOf("") }
     var showReconcileDialog by remember { mutableStateOf(false) }
+    // Set by "Use" on a template; the register opens Add Transaction pre-filled with it, then clears it.
+    var pendingTemplatePrefill by remember { mutableStateOf<TransactionPrefill?>(null) }
     var showDashboardCustomize by remember { mutableStateOf(false) }
     var showGlobalSearch by remember { mutableStateOf(false) }
 
@@ -319,7 +322,9 @@ private fun MainContent(onRequestExit: () -> Unit) {
                             onReconcile = { accountId, accountName ->
                                 selectedAccountName = accountName
                                 showReconcileDialog = true
-                            }
+                            },
+                            prefill = pendingTemplatePrefill,
+                            onPrefillConsumed = { pendingTemplatePrefill = null }
                         )
                     } else {
                         // Safety: Navigate back to accounts if no account selected
@@ -404,6 +409,12 @@ private fun MainContent(onRequestExit: () -> Unit) {
                         val accountId = template.accountId ?: selectedAccountId
                         if (accountId != null) {
                             selectedAccountId = accountId
+                            pendingTemplatePrefill = TransactionPrefill(
+                                amount = template.amount,
+                                payeeId = template.payeeId,
+                                categoryId = template.categoryId,
+                                memo = template.memo
+                            )
                             navigateTo(Screen.TRANSACTIONS)
                         }
                     }

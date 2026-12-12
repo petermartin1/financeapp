@@ -49,8 +49,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.37 Med — Performance tab is stale for the whole session.** *(test ready)* `PerformanceTabViewModel` loads only
       in `init` and is a Koin `single` (`PerformanceTabViewModel.kt:50`, `di/Modules.kt:168`). Reload on tab
       select or on holdings/price changes.
-- [ ] **0.38 Med — "Use" on a template does nothing but switch screens** (`App.kt:390-396`). Open
-      `AddTransactionDialog` pre-filled, or hide the action.
 - [ ] **0.39 Low–Med — Post-commit failures make a successful import look failed.** The subscription
       rescan and notifies run inside the import's `try` (`ImportRepository.kt:283-286,384-385`); a retry
       then reports "0 imported, N duplicates". Wrap post-commit steps separately.

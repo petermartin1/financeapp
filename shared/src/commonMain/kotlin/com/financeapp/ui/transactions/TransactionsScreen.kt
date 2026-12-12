@@ -39,10 +39,21 @@ fun TransactionsScreen(
     viewModel: TransactionsViewModel,
     onBack: () -> Unit,
     onReconcile: (Long, String) -> Unit = { _, _ -> },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** When set, Add Transaction opens pre-filled with it; [onPrefillConsumed] is then called. */
+    prefill: TransactionPrefill? = null,
+    onPrefillConsumed: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var addPrefill by remember { mutableStateOf<TransactionPrefill?>(null) }
+    LaunchedEffect(prefill) {
+        if (prefill != null) {
+            addPrefill = prefill
+            showAddDialog = true
+            onPrefillConsumed()
+        }
+    }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var transactionToEdit by remember { mutableStateOf<TransactionWithDetails?>(null) }
@@ -304,17 +315,20 @@ fun TransactionsScreen(
 
     if (showAddDialog) {
         AddTransactionDialog(
-            onDismiss = { showAddDialog = false },
+            onDismiss = { showAddDialog = false; addPrefill = null },
             onConfirm = { amount, payee, categoryId, memo, date, isCleared, tagIds, splits ->
                 viewModel.addTransaction(amount, payee, categoryId, memo, date, isCleared, tagIds, splits)
                 showAddDialog = false
+                addPrefill = null
             },
             currentAccountId = accountId,
             accounts = uiState.accounts,
             onTransfer = { amount, toAccountId, memo, date ->
                 viewModel.addTransfer(amount, toAccountId, memo, date)
                 showAddDialog = false
-            }
+                addPrefill = null
+            },
+            prefill = addPrefill
         )
     }
 

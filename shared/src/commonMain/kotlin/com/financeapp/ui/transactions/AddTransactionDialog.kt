@@ -26,6 +26,7 @@ import com.financeapp.domain.model.Tag
 import com.financeapp.domain.model.TransactionWithDetails
 import kotlin.math.abs
 import com.financeapp.ui.components.parsePositiveCents
+import com.financeapp.ui.components.formatCentsToDecimal
 import kotlin.math.roundToLong
 import com.financeapp.ui.categories.CategoriesViewModel
 import com.financeapp.ui.tags.TagsViewModel
@@ -51,7 +52,8 @@ fun AddTransactionDialog(
     ) -> Unit,
     currentAccountId: Long = 0,
     accounts: List<Account> = emptyList(),
-    onTransfer: ((amount: Long, toAccountId: Long, memo: String?, date: LocalDate) -> Unit)? = null
+    onTransfer: ((amount: Long, toAccountId: Long, memo: String?, date: LocalDate) -> Unit)? = null,
+    prefill: TransactionPrefill? = null
 ) {
     val categoriesViewModel: CategoriesViewModel = koinInject()
     val categoriesState by categoriesViewModel.uiState.collectAsState()
@@ -60,11 +62,12 @@ fun AddTransactionDialog(
     val payeeRepository: com.financeapp.domain.repository.PayeeRepository = koinInject()
     val allPayees by payeeRepository.getAllPayees().collectAsState(initial = emptyList())
 
-    var amountText by remember { mutableStateOf("") }
-    var transactionType by remember { mutableStateOf(0) } // 0=Expense, 1=Income, 2=Transfer
+    var amountText by remember { mutableStateOf(prefill?.amount?.takeIf { it != 0L }?.let { formatCentsToDecimal(abs(it)) } ?: "") }
+    // 0=Expense, 1=Income, 2=Transfer
+    var transactionType by remember { mutableStateOf(if ((prefill?.amount ?: 0L) > 0L) 1 else 0) }
     var payee by remember { mutableStateOf("") }
     var payeeExpanded by remember { mutableStateOf(false) }
-    var memo by remember { mutableStateOf("") }
+    var memo by remember { mutableStateOf(prefill?.memo ?: "") }
     var isCleared by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf<Category?>(null) }
     var categoryExpanded by remember { mutableStateOf(false) }
@@ -78,6 +81,35 @@ fun AddTransactionDialog(
     // Default to today
     val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     var selectedDate by remember { mutableStateOf(today) }
+
+    // A template's payee and category are ids; apply them once the lists have loaded.
+    var prefillPayeeApplied by remember { mutableStateOf(prefill?.payeeId == null) }
+    LaunchedEffect(allPayees) {
+        if (!prefillPayeeApplied) {
+            allPayees.firstOrNull { it.id == prefill?.payeeId }?.let {
+                if (payee.isEmpty()) payee = it.name
+                prefillPayeeApplied = true
+            }
+        }
+    }
+    var prefillCategoryApplied by remember { mutableStateOf(prefill?.categoryId == null) }
+    LaunchedEffect(categoriesState.categories) {
+        if (!prefillCategoryApplied) {
+            categoriesState.categories.firstOrNull { it.id == prefill?.categoryId }?.let { category ->
+                prefillCategoryApplied = true
+                val type = when (category.type) {
+                    CategoryType.EXPENSE -> 0
+                    CategoryType.INCOME -> 1
+                    else -> null
+                }
+                // Only when the template's amount sign doesn't contradict the category's type.
+                if (type != null && (prefill?.amount == null || prefill.amount == 0L || type == transactionType)) {
+                    transactionType = type
+                    if (selectedCategory == null) selectedCategory = category
+                }
+            }
+        }
+    }
 
     // Filter categories based on expense/income
     val availableCategories = categoriesState.categories.filter {
@@ -808,3 +840,14 @@ private fun SplitToggle(isSplit: Boolean, onToggle: () -> Unit) {
         label = { Text("Split across categories") }
     )
 }
+
+/**
+ * Starting values for [AddTransactionDialog], e.g. from a transaction template. [amount] is signed
+ * cents (negative = expense); payee and category are ids resolved once their lists load.
+ */
+data class TransactionPrefill(
+    val amount: Long? = null,
+    val payeeId: Long? = null,
+    val categoryId: Long? = null,
+    val memo: String? = null
+)
