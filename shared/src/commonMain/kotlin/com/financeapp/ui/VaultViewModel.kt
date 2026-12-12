@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class VaultGate { Loading, Setup, Migrate, Locked, Unlocked }
 
@@ -19,6 +20,8 @@ class VaultViewModel(
     private val migration: LegacyKeyMigration,
     private val appLock: AppLockRepository,
     private val idleTimeoutMs: Long = 10 * 60_000L,
+    // Argon2 key derivation and vault file I/O run here, never on the UI thread (TODO 0.52).
+    private val workDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) {
     private val scope = supervisedViewModelScope()
@@ -77,7 +80,7 @@ class VaultViewModel(
     private fun refresh() {
         scope.launch {
             try {
-                _gate.value = decideGate()
+                _gate.value = withContext(workDispatcher) { decideGate() }
             } catch (e: GateException) {
                 // Stay on Loading; App shows the error there instead of a spinner (TODO 0.46).
                 _error.value = e.message
@@ -125,26 +128,59 @@ class VaultViewModel(
 
     fun checkStrength(password: CharArray): PasswordStrength.Result = PasswordStrength.evaluate(password)
 
-    fun setUp(password: CharArray) {
+    // True while a setup / migration / unlock / recovery runs: a second press is ignored, so a
+    // double-click can't create a second vault and replace the recovery key being shown (TODO 0.52).
+    @Volatile private var working = false
+
+    private fun launchExclusive(block: suspend () -> Unit) {
+        if (working) return
+        working = true
         scope.launch {
-            val result = keyVault.setUp(password)
+            try { block() } finally { working = false }
+        }
+    }
+
+    fun setUp(password: CharArray) {
+        launchExclusive {
+            val result = reportingFailure("Couldn't create your vault") {
+                withContext(workDispatcher) { keyVault.setUp(password) }
+            } ?: return@launchExclusive
             _recoveryToShow.value = result.recoveryKey
+            _error.value = null
             noteActivity()
             _gate.value = VaultGate.Unlocked
         }
     }
 
     fun migrate(password: CharArray) {
-        scope.launch {
-            val result = migration.migrate(password)
+        launchExclusive {
+            val result = reportingFailure("Couldn't secure your data") {
+                withContext(workDispatcher) { migration.migrate(password) }
+            } ?: return@launchExclusive
             _recoveryToShow.value = result.recoveryKey
+            _error.value = null
             noteActivity()
             _gate.value = VaultGate.Unlocked
         }
     }
 
+    /**
+     * Runs a pre-unlock vault action, showing any failure in [error]. The app-wide error bus is
+     * only collected after unlock, so without this a failed setup, migration or recovery reset
+     * would leave the user on the same screen with no explanation (TODO 0.46).
+     */
+    private suspend fun <T> reportingFailure(what: String, action: suspend () -> T): T? =
+        try {
+            action()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            com.financeapp.ui.error.CrashLog.record(what, e)
+            _error.value = "$what: ${e.message ?: e::class.simpleName}. Please try again."
+            null
+        }
+
     fun unlock(password: CharArray) {
-        scope.launch { attemptUnlock(password) }
+        launchExclusive { attemptUnlock(password) }
     }
 
     suspend fun attemptUnlock(password: CharArray): Boolean {
@@ -152,7 +188,7 @@ class VaultViewModel(
             _error.value = "Too many attempts. Try again later."
             return false
         }
-        return if (keyVault.unlock(password) != null) {
+        return if (withContext(workDispatcher) { keyVault.unlock(password) } != null) {
             appLock.resetFailedAttempts()
             _error.value = null
             noteActivity()
@@ -170,8 +206,11 @@ class VaultViewModel(
     }
 
     fun unlockWithRecovery(code: String, newPassword: CharArray) {
-        scope.launch {
-            if (keyVault.resetPasswordWithRecovery(code, newPassword)) {
+        launchExclusive {
+            val reset = reportingFailure("Couldn't reset your password") {
+                withContext(workDispatcher) { keyVault.resetPasswordWithRecovery(code, newPassword) }
+            } ?: return@launchExclusive
+            if (reset) {
                 // Same as a password unlock: clear the failed-attempt counter and start a fresh idle
                 // period, or the stale activity timestamp re-locks the vault on the next tick (M14).
                 appLock.resetFailedAttempts()

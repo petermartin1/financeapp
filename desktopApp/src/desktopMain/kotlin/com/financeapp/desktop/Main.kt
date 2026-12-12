@@ -7,9 +7,9 @@ import androidx.compose.ui.window.rememberWindowState
 import com.financeapp.App
 import com.financeapp.data.backup.PendingRestore
 import com.financeapp.di.appModules
-import com.financeapp.domain.service.PriceRefreshService
-import com.financeapp.domain.service.SnapshotScheduler
+import com.financeapp.di.shutdownAppServices
 import org.koin.core.context.startKoin
+import kotlin.system.exitProcess
 
 fun main() {
     // Finish a restore staged in the last session before anything opens the vault or database (M15).
@@ -24,17 +24,13 @@ fun main() {
         modules(appModules())
     }.koin
 
-    application {
+    // Shutdown runs after the window has gone, so a failure there can never keep the app open.
+    application(exitProcessOnExit = false) {
         val windowState = rememberWindowState(
             width = 1400.dp,
             height = 900.dp
         )
-        val quit = {
-            // Stop the background service scopes before exiting (R33).
-            koin.get<PriceRefreshService>().shutdown()
-            koin.get<SnapshotScheduler>().shutdown()
-            exitApplication()
-        }
+        val quit = { exitApplication() }
         Window(
             onCloseRequest = quit,
             title = "FinanceApp",
@@ -45,4 +41,13 @@ fun main() {
             App(onRequestExit = quit)
         }
     }
+
+    // Stop the background services that were started (R33), without creating any: before
+    // unlock, resolving them would open the database and throw (TODO 0.48).
+    try {
+        shutdownAppServices(koin)
+    } catch (e: Exception) {
+        System.err.println("FinanceApp: error while shutting down: ${e.message}")
+    }
+    exitProcess(0)
 }

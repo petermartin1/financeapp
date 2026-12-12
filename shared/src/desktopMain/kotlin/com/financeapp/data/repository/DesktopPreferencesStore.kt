@@ -30,14 +30,20 @@ class DesktopPreferencesStore(
     override suspend fun putString(key: String, value: String) = mutex.withLock {
         withContext(Dispatchers.IO) {
             properties.setProperty(key, value)
-            prefsFile.outputStream().use { properties.store(it, null) }
+            save()
         }
     }
 
     override suspend fun remove(key: String) = mutex.withLock {
         withContext(Dispatchers.IO) {
             properties.remove(key)
-            prefsFile.outputStream().use { properties.store(it, null) }
+            save()
         }
+    }
+
+    /** Crash-safe replace, so a power cut mid-save can't empty the preferences (TODO 0.47). */
+    private fun save() {
+        val bytes = java.io.ByteArrayOutputStream().also { properties.store(it, null) }.toByteArray()
+        com.financeapp.security.DurableFile.write(prefsFile, bytes, ownerOnly = true)
     }
 }

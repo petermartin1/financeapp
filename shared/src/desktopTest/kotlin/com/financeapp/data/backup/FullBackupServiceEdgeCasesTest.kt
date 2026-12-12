@@ -87,7 +87,6 @@ class FullBackupServiceEdgeCasesTest {
         assertFalse(File(root, "b.fabackup").exists(), "no half-written backup under the chosen name")
     }
 
-    @Ignore("BUG 0.52: a failed backup leaves its .partial file behind")
     @Test
     fun `a failed backup leaves no partial file behind`() = runTest {
         val db = openNewDatabase()
@@ -96,7 +95,6 @@ class FullBackupServiceEdgeCasesTest {
         assertFalse(File(root, ".b.fabackup.partial").exists())
     }
 
-    @Ignore("BUG 0.52: the .fabackup file is written world-readable (0644)")
     @Test
     fun `a backup file is readable by its owner only`() = runTest {
         val backup = makeBackup(openNewDatabase())

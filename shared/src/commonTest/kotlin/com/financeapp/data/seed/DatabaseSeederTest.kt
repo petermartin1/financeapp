@@ -76,7 +76,6 @@ class DatabaseSeederTest {
         assertEquals(count, all().size)
     }
 
-    @Ignore("BUG 0.52: default categories are re-seeded after the user deletes them all")
     @Test
     fun `categories the user deleted on purpose do not come back on the next launch`() = runTest(dispatcher) {
         seeder.seedIfEmpty()

@@ -34,6 +34,22 @@ class VaultScreensUiTest {
     }
 
     @Test
+    fun `a failed create shows its error on the setup screen`() {
+        compose.setContent {
+            MaterialTheme { VaultSetupScreen(PasswordStrength::evaluate, "Couldn't create your vault: disk full.") {} }
+        }
+        compose.onNodeWithText("Couldn't create your vault: disk full.").assertExists()
+    }
+
+    @Test
+    fun `a failed migration shows its error on the migrate screen`() {
+        compose.setContent {
+            MaterialTheme { VaultMigrateScreen(PasswordStrength::evaluate, "Couldn't secure your data: disk full.") {} }
+        }
+        compose.onNodeWithText("Couldn't secure your data: disk full.").assertExists()
+    }
+
+    @Test
     fun `create stays disabled until a password is entered`() {
         showSetup()
         button("Create").assertIsNotEnabled()

@@ -109,17 +109,16 @@ actual class SecureCredentialStore internal constructor(
 
     private fun storeInKeychain(key: String, value: String): Boolean {
         return try {
-            val result = runner.run(
-                listOf(
-                    "security", "add-generic-password",
-                    "-s", serviceName,
-                    "-a", key,
-                    "-w", value,
-                    "-U"
-                ),
-                mergeStderr = true
+            // The password goes in on stdin (via `security -i`), hex-encoded so no quoting is
+            // needed: on the command line it would be visible to every user in `ps` (TODO 0.52).
+            // [key] is already restricted to letters, digits, '_' and '-' by isValidKey.
+            val hex = value.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+            val result = runner.runWithStdin(
+                listOf("security", "-i"),
+                "add-generic-password -U -s $serviceName -a $key -X $hex\n"
             )
-            result.exitCode == 0
+            result.exitCode == 0 && !result.stdout.contains("error", ignoreCase = true) &&
+                !result.stderr.contains("error", ignoreCase = true)
         } catch (e: Exception) {
             false
         }

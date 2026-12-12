@@ -77,6 +77,29 @@ class KoinGraphTest {
         assertEquals(emptyList(), failures)
     }
 
+    // --- TODO 0.48: quitting must never open the database or throw ---
+
+    @Test
+    fun `quitting before unlock opens nothing and does not throw`() {
+        val koin = start(withDatabase = false)
+        shutdownAppServices(koin)   // the old quit resolved PriceRefreshService -> Database and threw
+    }
+
+    @Test
+    fun `quitting after unlock stops the background services that were started`() {
+        val koin = start()
+        runBlocking { koin.get<KeyVault>().setUp("correct horse battery staple".toCharArray()) }
+        val prices = koin.get<com.financeapp.domain.service.PriceRefreshService>()
+        val snapshots = koin.get<com.financeapp.domain.service.SnapshotScheduler>()
+        assertFalse(prices.isShutDown)
+        assertFalse(snapshots.isShutDown)
+
+        shutdownAppServices(koin)
+
+        assertTrue(prices.isShutDown)
+        assertTrue(snapshots.isShutDown)
+    }
+
     @Test
     fun `the database cannot be opened before the vault is unlocked`() {
         val koin = start(withDatabase = false)

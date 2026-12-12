@@ -57,28 +57,38 @@ class FullBackupService(
             transaction(database) { exec("BACKUP TO '${h2Zip.absolutePath.replace("'", "''")}'") }
 
             val partial = File(target.absoluteFile.parentFile, ".${target.name}.partial")
-            ZipOutputStream(partial.outputStream().buffered()).use { out ->
-                out.putNextEntry(ZipEntry(DataFiles.MANIFEST))
-                val manifest = BackupManifest(BackupManifest.CURRENT_FORMAT, java.time.Instant.now().toString())
-                out.write(manifestJson.encodeToString(BackupManifest.serializer(), manifest).toByteArray())
-                out.closeEntry()
-                for (name in listOf(DataFiles.CONFIG, DataFiles.VAULT)) {
-                    val file = File(dataDir, name)
-                    if (!file.exists()) throw BackupException("Can't back up: $name is missing from ${dataDir.path}.")
-                    out.putNextEntry(ZipEntry(name))
-                    file.inputStream().use { it.copyTo(out) }
+            // The backup holds the vault and the (encrypted) database: owner-only from the first
+            // byte, and never left behind half-written if anything fails (TODO 0.52).
+            partial.delete()
+            partial.createNewFile()
+            restrictOwnerOnly(partial)
+            try {
+                ZipOutputStream(partial.outputStream().buffered()).use { out ->
+                    out.putNextEntry(ZipEntry(DataFiles.MANIFEST))
+                    val manifest = BackupManifest(BackupManifest.CURRENT_FORMAT, java.time.Instant.now().toString())
+                    out.write(manifestJson.encodeToString(BackupManifest.serializer(), manifest).toByteArray())
                     out.closeEntry()
+                    for (name in listOf(DataFiles.CONFIG, DataFiles.VAULT)) {
+                        val file = File(dataDir, name)
+                        if (!file.exists()) throw BackupException("Can't back up: $name is missing from ${dataDir.path}.")
+                        out.putNextEntry(ZipEntry(name))
+                        file.inputStream().use { it.copyTo(out) }
+                        out.closeEntry()
+                    }
+                    ZipFile(h2Zip).use { zip ->
+                        val entry = zip.getEntry(DataFiles.DATABASE)
+                            ?: throw BackupException("Can't back up: the database copy came out empty.")
+                        out.putNextEntry(ZipEntry(DataFiles.DATABASE))
+                        zip.getInputStream(entry).use { it.copyTo(out) }
+                        out.closeEntry()
+                    }
                 }
-                ZipFile(h2Zip).use { zip ->
-                    val entry = zip.getEntry(DataFiles.DATABASE)
-                        ?: throw BackupException("Can't back up: the database copy came out empty.")
-                    out.putNextEntry(ZipEntry(DataFiles.DATABASE))
-                    zip.getInputStream(entry).use { it.copyTo(out) }
-                    out.closeEntry()
-                }
+                // Only a complete backup ever appears under the chosen name.
+                moveReplacing(partial, target)
+            } catch (e: Throwable) {
+                partial.delete()
+                throw e
             }
-            // Only a complete backup ever appears under the chosen name.
-            moveReplacing(partial, target)
         } finally {
             work.deleteRecursively()
         }
@@ -207,6 +217,8 @@ object PendingRestore {
         }
         if (crashAfterSetAside) return false
 
+        // The vault's crash-recovery mirror belongs to the vault being replaced (TODO 0.47).
+        File(dataDir, DataFiles.VAULT + ".bak").delete()
         for (name in DataFiles.ALL) {
             val staged = File(pending, name)
             val tmp = File(dataDir, ".$name.restoring")

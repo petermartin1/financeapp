@@ -106,13 +106,23 @@ class ExportRepository(
         sb.appendLine("DATA:OFXSGML")
         sb.appendLine("VERSION:102")
         sb.appendLine("SECURITY:NONE")
-        sb.appendLine("ENCODING:USASCII")
-        sb.appendLine("CHARSET:1252")
+        // The file is written as UTF-8 (FilePicker uses writeText), so say so rather than claim
+        // Windows-1252 and garble non-ASCII payee names (TODO 0.52).
+        sb.appendLine("ENCODING:UTF-8")
+        sb.appendLine("CHARSET:NONE")
         sb.appendLine("COMPRESSION:NONE")
         sb.appendLine("OLDFILEUID:NONE")
         sb.appendLine("NEWFILEUID:NONE")
         sb.appendLine()
         sb.appendLine("<OFX>")
+        // OFX 1.02 requires a sign-on response before any statement (TODO 0.52).
+        sb.appendLine("<SIGNONMSGSRSV1>")
+        sb.appendLine("<SONRS>")
+        sb.appendLine(OFX_STATUS_OK)
+        sb.appendLine("<DTSERVER>${formatOfxDate(kotlin.time.Clock.System.now().toEpochMilliseconds())}</DTSERVER>")
+        sb.appendLine("<LANGUAGE>ENG</LANGUAGE>")
+        sb.appendLine("</SONRS>")
+        sb.appendLine("</SIGNONMSGSRSV1>")
 
         var totalCount = 0
         val bankStatements = StringBuilder()
@@ -157,6 +167,8 @@ class ExportRepository(
             // allows CHECKING/SAVINGS/MONEYMRKT/CREDITLINE, so other local types are mapped (M21).
             if (isCard) {
                 cardStatements.appendLine("<CCSTMTTRNRS>")
+                cardStatements.appendLine("<TRNUID>0</TRNUID>")
+                cardStatements.appendLine(OFX_STATUS_OK)
                 cardStatements.appendLine("<CCSTMTRS>")
                 cardStatements.appendLine("<CURDEF>${account[Accounts.currency]}</CURDEF>")
                 cardStatements.appendLine("<CCACCTFROM>")
@@ -169,6 +181,8 @@ class ExportRepository(
                 cardStatements.appendLine("</CCSTMTTRNRS>")
             } else {
                 bankStatements.appendLine("<STMTTRNRS>")
+                bankStatements.appendLine("<TRNUID>0</TRNUID>")
+                bankStatements.appendLine(OFX_STATUS_OK)
                 bankStatements.appendLine("<STMTRS>")
                 bankStatements.appendLine("<CURDEF>${account[Accounts.currency]}</CURDEF>")
                 bankStatements.appendLine("<BANKACCTFROM>")
@@ -318,3 +332,5 @@ class ExportRepository(
             .replace("'", "&apos;")
     }
 }
+
+private const val OFX_STATUS_OK = "<STATUS><CODE>0</CODE><SEVERITY>INFO</SEVERITY></STATUS>"

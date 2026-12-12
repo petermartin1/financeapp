@@ -56,7 +56,8 @@ private fun MasterPasswordForm(
     subtitle: String,
     checkStrength: (CharArray) -> PasswordStrength.Result,
     confirmLabel: String,
-    onSubmit: (CharArray) -> Unit
+    onSubmit: (CharArray) -> Unit,
+    error: String? = null
 ) {
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -173,6 +174,19 @@ private fun MasterPasswordForm(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        // A failed create/secure (e.g. the vault file can't be written) is shown here: the
+        // app-wide error bus isn't collected until after unlock (TODO 0.46).
+        if (error != null) {
+            Text(
+                text = error,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .padding(bottom = 12.dp)
+            )
+        }
+
         Button(
             onClick = { onSubmit(password.toCharArray()) },
             enabled = canSubmit
@@ -199,25 +213,29 @@ private fun MasterPasswordForm(
 @Composable
 fun VaultSetupScreen(
     checkStrength: (CharArray) -> PasswordStrength.Result,
+    error: String? = null,
     onCreate: (CharArray) -> Unit
 ) = MasterPasswordForm(
     title = "Create your master password",
     subtitle = "This password encrypts your financial data. It can't be recovered if you forget it — you'll get a recovery key next.",
     checkStrength = checkStrength,
     confirmLabel = "Create",
-    onSubmit = onCreate
+    onSubmit = onCreate,
+    error = error
 )
 
 @Composable
 fun VaultMigrateScreen(
     checkStrength: (CharArray) -> PasswordStrength.Result,
+    error: String? = null,
     onMigrate: (CharArray) -> Unit
 ) = MasterPasswordForm(
     title = "Secure your data",
     subtitle = "We're upgrading your encryption. Set a master password — from now on it's required each time you open the app.",
     checkStrength = checkStrength,
     confirmLabel = "Secure",
-    onSubmit = onMigrate
+    onSubmit = onMigrate,
+    error = error
 )
 
 // ---------------------------------------------------------------------------

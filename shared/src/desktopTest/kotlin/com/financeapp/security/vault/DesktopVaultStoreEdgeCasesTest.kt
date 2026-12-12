@@ -26,7 +26,43 @@ class DesktopVaultStoreEdgeCasesTest {
         store.write(vault("Zmlyc3Q="))
         store.write(vault("c2Vjb25k"))
         assertEquals("c2Vjb25k", store.read()!!.kdfSaltB64)
-        assertEquals(listOf("vault.json"), root.list()!!.toList())
+        assertEquals(setOf("vault.json", "vault.json.bak"), root.list()!!.toSet())
+    }
+
+    // --- TODO 0.47: a power cut mid-replace must not lock the user out ---
+
+    @Test
+    fun `a backup copy of the vault is kept beside it`() = runTest {
+        val store = DesktopVaultStore(File(root, "vault.json"))
+        store.write(vault("Zmlyc3Q="))
+        store.write(vault("c2Vjb25k"))
+        assertTrue(File(root, "vault.json.bak").readText().contains("c2Vjb25k"))
+    }
+
+    @Test
+    fun `an emptied vault file is recovered from the backup`() = runTest {
+        val file = File(root, "vault.json")
+        DesktopVaultStore(file).write(vault("c2FsdA=="))
+        file.writeText("")   // what a power cut during an unsynced replace can leave behind
+        assertEquals("c2FsdA==", DesktopVaultStore(file).read()!!.kdfSaltB64)
+    }
+
+    @Test
+    fun `a truncated vault file is recovered from the backup`() = runTest {
+        val file = File(root, "vault.json")
+        DesktopVaultStore(file).write(vault("c2FsdA=="))
+        file.writeText("{\"version\": 1, ")
+        assertEquals("c2FsdA==", DesktopVaultStore(file).read()!!.kdfSaltB64)
+    }
+
+    @Test
+    fun `deleting the vault removes its backup too`() = runTest {
+        val file = File(root, "vault.json")
+        val store = DesktopVaultStore(file)
+        store.write(vault("c2FsdA=="))
+        store.deleteVault()
+        assertFalse(File(root, "vault.json.bak").exists())
+        assertNull(store.read())
     }
 
     @Test

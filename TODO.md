@@ -68,21 +68,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Security, backup and export
 
-- [ ] **0.46 Med — Errors from Setup, Migrate and recovery are invisible.** `AppErrorBus` is only
-      collected after unlock (`App.kt`), so a failure in `VaultViewModel.setUp`/`migrate` shows nothing.
-      (An unreadable vault or key store at launch is now shown on the loading screen.)
-- [ ] **0.47 Med — `vault.json` is replaced without fsync** (`desktopMain/.../DesktopVaultStore.kt:30-41`). A
-      power cut after setup or recovery reset can leave it empty → lockout. `fd.sync()` before the
-      atomic move, fsync the directory, keep a `.bak`. Same for `finance.config` and preferences.
-- [ ] **0.48 Med — Closing the window before unlock throws.** `Main.kt:32-37` resolves
-      `PriceRefreshService` (→ DB) on quit. Use `getOrNull` + `runCatching`; always `exitApplication()`.
-- [ ] **0.52 Low — Security odds and ends.** *(test ready)* Argon2 runs on the UI thread (`KeyVault.kt` via
-      `VaultViewModel`); bank passwords are passed to `security … -w <value>`, visible in `ps`
-      (`SecureCredentialStore.desktop.kt:99-107`); `.fabackup` is written 0644 and a failed one leaves
-      `.partial` behind (`FullBackupService.kt:59-81`); Setup has no double-submit guard; default categories
-      are re-seeded after the user deletes them all (`DatabaseSeeder.kt:18-27`); the passphrase strength
-      check accepts "abc abc abc abc"; exported OFX lacks required 1.02 elements and claims CP1252 while
-      writing UTF-8.
 
 ### Found by the 2026-12 coverage tests
 

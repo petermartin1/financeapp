@@ -7,7 +7,6 @@ import com.financeapp.db.schema.*
 import java.io.File
 import java.util.Properties
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.SecretKeyFactory
@@ -184,8 +183,11 @@ actual class DatabaseDriverFactory(
             props.setProperty("algorithm", config.algorithm)
             props.setProperty("created", java.time.Instant.now().toString())
 
-            FileOutputStream(configPath).use { props.store(it, "Database Configuration - Do not delete!") }
-            setRestrictedPermissions(configPath)
+            // Durable replace: losing this salt makes the database unreadable (TODO 0.47).
+            val bytes = java.io.ByteArrayOutputStream().also {
+                props.store(it, "Database Configuration - Do not delete!")
+            }.toByteArray()
+            com.financeapp.security.DurableFile.write(configPath, bytes, ownerOnly = true)
 
             config
         }
@@ -229,17 +231,6 @@ actual class DatabaseDriverFactory(
         }
     }
 
-    private fun setRestrictedPermissions(file: File) {
-        try {
-            file.setReadable(false, false)
-            file.setReadable(true, true)
-            file.setWritable(false, false)
-            file.setWritable(true, true)
-            file.setExecutable(false, false)
-        } catch (e: Exception) {
-            // Ignore on systems that don't support POSIX permissions
-        }
-    }
 
     private companion object {
         private const val DEFAULT_ITERATIONS = 100000
