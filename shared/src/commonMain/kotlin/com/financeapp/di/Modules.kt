@@ -170,6 +170,7 @@ val sharedModule = module {
     single { ConnectionsViewModel(get()) }
     factory { ReconcileViewModel(get<TransactionRepository>(), get<AccountRepository>()) }
     single { ScheduledViewModel(get<ScheduledTransactionRepository>(), get<TransactionRepository>(), get<AccountRepository>(), get<PayeeRepository>()) }
+    single { com.financeapp.ui.forecast.ForecastViewModel(get<AccountRepository>(), get<ScheduledTransactionRepository>(), get<SubscriptionRepository>(), get<TransactionRepository>()) }
     factory { BudgetViewModel(get()) }
     single { ReportsViewModel(get<TransactionRepository>(), get<AccountRepository>(), get<CategoryRepository>(), get<TagRepository>(), get<InvestmentRepository>(), get<PerformanceRepository>()) }
     single { BackupViewModel(get(), getOrNull()) }

@@ -1,6 +1,8 @@
 package com.financeapp.ui.scheduled
 
 import com.financeapp.ui.components.formatCurrency
+import com.financeapp.ui.forecast.ForecastPanel
+import com.financeapp.ui.forecast.ForecastViewModel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,10 +38,13 @@ fun ScheduledScreen(
     viewModel: ScheduledViewModel,
     accounts: List<Account>,
     categories: List<Category>,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** When given, a "Forecast" tab shows projected balances (TODO 2.2). */
+    forecastViewModel: ForecastViewModel? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var showForecast by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -66,6 +71,17 @@ fun ScheduledScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            if (forecastViewModel != null) {
+                TabRow(selectedTabIndex = if (showForecast) 1 else 0) {
+                    Tab(selected = !showForecast, onClick = { showForecast = false }, text = { Text("Schedule") })
+                    Tab(selected = showForecast, onClick = { showForecast = true }, text = { Text("Forecast") })
+                }
+                if (showForecast) {
+                    ForecastPanel(forecastViewModel)
+                    return@Column
+                }
+            }
+
             // Entered notification
             uiState.lastEnteredCount?.let { count ->
                 Card(
