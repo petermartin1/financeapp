@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -90,7 +89,6 @@ class BulkActionToolbarUiTest {
         assertEquals(listOf("selectAll", "categorize", "tag", "markCleared", "delete", "clearSelection"), calls)
     }
 
-    @Ignore("BUG NEW: BulkActionToolbarExtended takes onMarkUncleared but renders no control for it, so bulk 'Mark Uncleared' is unreachable")
     @Test
     fun theExtendedToolbarOffersMarkUncleared() {
         showExtended(2)
