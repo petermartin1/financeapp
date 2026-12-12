@@ -42,12 +42,13 @@ fun ReportsScreen(
     onSaveFile: (content: String, filename: String) -> SaveOutcome = { _, _ -> SaveOutcome.CANCELLED }
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    // CSV export of the report on screen (TODO 2.5); the tax summary has its own button.
+    // CSV export of the report on screen (TODO 2.5); the tax summary and capital gains have their own buttons.
     val canExport = !uiState.isLoading && when (uiState.selectedType) {
         ReportType.SPENDING_BY_CATEGORY -> uiState.spendingReport.categorySpending.isNotEmpty()
         ReportType.INCOME_VS_EXPENSES -> uiState.incomeExpenseReport.monthlyTrends.isNotEmpty()
         ReportType.NET_WORTH -> uiState.netWorthReport.history.isNotEmpty()
         ReportType.TAX_SUMMARY -> false
+        ReportType.CAPITAL_GAINS -> false
     }
 
     val monthNames = listOf(

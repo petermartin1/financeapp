@@ -8,17 +8,14 @@ import com.financeapp.domain.reporting.rootCategoryId
 import com.financeapp.domain.reporting.buildTaxSummary
 import com.financeapp.domain.reporting.taxSummaryCsv
 import com.financeapp.domain.reporting.taxSummaryFileName
-<<<<<<< HEAD
 import com.financeapp.domain.reporting.incomeExpenseCsv
 import com.financeapp.domain.reporting.netWorthCsv
 import com.financeapp.domain.reporting.netWorthFileName
 import com.financeapp.domain.reporting.reportFileName
 import com.financeapp.domain.reporting.spendingReportCsv
-=======
 import com.financeapp.domain.reporting.buildCapitalGainsReport
 import com.financeapp.domain.reporting.capitalGainsCsv
 import com.financeapp.domain.reporting.capitalGainsFileName
->>>>>>> worktree-agent-abf34d1e70b64416a
 import com.financeapp.SaveOutcome
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -90,10 +87,7 @@ class ReportsViewModel(
     }
 
     fun setReportType(type: ReportType) {
-<<<<<<< HEAD
-=======
         // An export result belongs to the tab it was made on.
->>>>>>> worktree-agent-abf34d1e70b64416a
         _uiState.value = _uiState.value.copy(selectedType = type, selectedSpendingCategoryId = null, exportMessage = null)
         loadReport()
     }
@@ -310,6 +304,7 @@ class ReportsViewModel(
         val failed = "Couldn't save the report."
         when (state.selectedType) {
             ReportType.TAX_SUMMARY -> exportTaxSummary(save)
+            ReportType.CAPITAL_GAINS -> exportCapitalGains(save)
             ReportType.SPENDING_BY_CATEGORY -> state.spendingReport.takeIf { it.categorySpending.isNotEmpty() }?.let {
                 saveExport(save, spendingReportCsv(it), reportFileName("spending", state.reportRange), failed)
             }
@@ -494,12 +489,8 @@ data class ReportsUiState(
     val incomeExpenseReport: IncomeExpenseReport = IncomeExpenseReport(emptyList(), 0, 0),
     val netWorthReport: NetWorthReport = NetWorthReport(emptyList(), 0),
     val taxSummaryReport: TaxSummaryReport = TaxSummaryReport(),
-<<<<<<< HEAD
-    /** The result of the last export, shown beside its button; null = nothing to say. */
-=======
     val capitalGainsReport: CapitalGainsReport = CapitalGainsReport(),
-    /** The result of the last export on the current tab, shown under its button; null = nothing to say. */
->>>>>>> worktree-agent-abf34d1e70b64416a
+    /** The result of the last export on the current tab, shown beside its button; null = nothing to say. */
     val exportMessage: String? = null,
     /** The dates the spending / income-vs-expenses report covers, for export file names; null = All Time. */
     val reportRange: ReportDateRange? = null,
