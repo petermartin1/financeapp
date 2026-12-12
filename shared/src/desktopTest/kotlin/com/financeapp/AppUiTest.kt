@@ -37,7 +37,6 @@ import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -314,7 +313,6 @@ class AppUiTest {
         assertEquals(-95_050L, added.amount)
     }
 
-    @Ignore("BUG NEW: DashboardScreen never calls onCustomize, so the Customize Dashboard dialog can't be opened")
     @Test
     fun `the dashboard can be customised`() {
         existingVault()

@@ -105,10 +105,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       cost and gain go stale (`HoldingDetailViewModelIntegrationTest`). Related to 0.37.
 - [ ] **0.57 Low — Unpriced holdings:** the detail title stays "Loading..." forever, and the row shows
       "@ $0.00" instead of "—" (`HoldingDetailScreenUiTest`, `InvestmentScreenUiTest`).
-- [ ] **0.59 Med — The dashboard layout can't be customized or saved.** `DashboardScreen` never
-      calls `onCustomize`, so the dialog can't open (`AppUiTest`), and `DashboardConfig`/`DashboardWidget`
-      aren't `@Serializable`, so every toggle or reorder throws and shows an error
-      (`DashboardViewModelWidgetsTest`).
 - [ ] **0.60 Low — Bulk "Mark Uncleared" is unreachable.** `BulkActionToolbarExtended` takes
       `onMarkUncleared` but renders no control (`BulkActionToolbarUiTest`). The screen-side reconciled
       confirm (0.33) is already wired, so only the toolbar button is missing.
