@@ -20,7 +20,6 @@ import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -129,7 +128,6 @@ class HoldingDetailScreenUiTest {
     }
 
     @Test
-    @Ignore("BUG NEW: an unpriced holding's detail screen title stays 'Loading...' forever")
     fun anUnpricedHoldingIsTitledWithItsSymbol() {
         show(env.purchase(env.account(), "NEWCO", shares = 2.0, cost = 100_00L))
 

@@ -32,6 +32,11 @@ class HoldingDetailViewModel(
     private val _holdingPerformance = MutableStateFlow<HoldingPerformance?>(null)
     val holdingPerformance: StateFlow<HoldingPerformance?> = _holdingPerformance.asStateFlow()
 
+    // The holding itself, so the screen can show its symbol/name even when it has no price and
+    // so no performance (TODO 0.57).
+    private val _holding = MutableStateFlow<Holding?>(null)
+    val holding: StateFlow<Holding?> = _holding.asStateFlow()
+
     private val _selectedTimeRange = MutableStateFlow(TimeRange.ONE_MONTH)
     val selectedTimeRange: StateFlow<TimeRange> = _selectedTimeRange.asStateFlow()
 
@@ -93,7 +98,9 @@ class HoldingDetailViewModel(
         _error.value = null
 
         try {
-            // Load holding performance
+            _holding.value = investmentRepository.getHoldingById(holdingId)
+
+            // Load holding performance (null while the holding has no price)
             val performance = performanceRepository.getHoldingPerformance(holdingId)
             _holdingPerformance.value = performance
 
@@ -147,7 +154,7 @@ class HoldingDetailViewModel(
 
     fun refreshPrice() {
         viewModelScope.launch {
-            val symbol = _holdingPerformance.value?.symbol ?: return@launch
+            val symbol = _holdingPerformance.value?.symbol ?: _holding.value?.symbol ?: return@launch
 
             priceRefreshService.refreshSymbol(symbol)
                 .onSuccess {

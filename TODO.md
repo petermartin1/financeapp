@@ -98,8 +98,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
 
-- [ ] **0.57 Low — Unpriced holdings:** the detail title stays "Loading..." forever, and the row shows
-      "@ $0.00" instead of "—" (`HoldingDetailScreenUiTest`, `InvestmentScreenUiTest`).
 - [ ] **0.59 Med — The dashboard layout can't be customized or saved.** `DashboardScreen` never
       calls `onCustomize`, so the dialog can't open (`AppUiTest`), and `DashboardConfig`/`DashboardWidget`
       aren't `@Serializable`, so every toggle or reorder throws and shows an error

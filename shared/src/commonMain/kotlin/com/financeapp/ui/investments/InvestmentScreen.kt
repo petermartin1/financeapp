@@ -295,7 +295,7 @@ private fun HoldingItem(
             Column {
                 Text(holding.holding.name ?: "")
                 Text(
-                    "${String.format(Locale.ROOT, "%.4f", holding.holding.shares)} shares @ ${formatCurrency(holding.currentPrice ?: 0)}",
+                    "${String.format(Locale.ROOT, "%.4f", holding.holding.shares)} shares @ ${holding.currentPrice?.let { formatCurrency(it) } ?: "—"}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
