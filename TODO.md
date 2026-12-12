@@ -88,7 +88,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       card, spending mini-bars and budget pace markers are done. A net-worth sparkline needs a history source:
       only portfolio snapshots are stored, so either add daily net-worth snapshots or rebuild balances from
       transactions (holdings' past prices aren't kept, so that would value them at cost).
-
+      Note: ReportsViewModel's Net Worth Trend (0.26) already rebuilds month-end net worth from balances plus portfolio snapshots; the sparkline could reuse it.
 - [ ] **2.9 Low — Loan follow-ups (after 2.3).** Loan accounts, terms, the
       amortization schedule, payoff projections and "Record payment" (transfer + "Loan Interest"
       charge) exist under Accounts > Loan details. Not done: an escrow (tax/insurance) part of the
