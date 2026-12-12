@@ -29,6 +29,7 @@ import com.financeapp.ui.subscriptions.SubscriptionsScreen
 import com.financeapp.ui.goals.GoalsViewModel
 import com.financeapp.ui.goals.GoalsScreen
 import com.financeapp.ui.scheduled.ScheduledViewModel
+import com.financeapp.ui.forecast.ForecastViewModel
 import com.financeapp.ui.budget.BudgetScreen
 import com.financeapp.ui.budget.BudgetViewModel
 import com.financeapp.ui.reports.ReportsScreen
@@ -184,6 +185,7 @@ private fun MainContent(onRequestExit: () -> Unit) {
     val connectionsViewModel: ConnectionsViewModel = koinInject()
     val reconcileViewModel: ReconcileViewModel = koinInject()
     val scheduledViewModel: ScheduledViewModel = koinInject()
+    val forecastViewModel: ForecastViewModel = koinInject()
     val subscriptionViewModel: SubscriptionViewModel = koinInject()
     val goalsViewModel: GoalsViewModel = koinInject()
     val budgetViewModel: BudgetViewModel = koinInject()
@@ -358,7 +360,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
                     viewModel = scheduledViewModel,
                     accounts = accountsState.accounts.map { it.account },
                     categories = categoriesState.categories,
-                    onBack = navigateBack
+                    onBack = navigateBack,
+                    forecastViewModel = forecastViewModel
                 )
                 Screen.SUBSCRIPTIONS -> SubscriptionsScreen(
                     viewModel = subscriptionViewModel,

@@ -83,9 +83,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 2. Reports and planning
 
-- [ ] **2.2 High — Cash-flow forecasting.** Project account balances forward from scheduled
-      transactions and confirmed subscriptions ("you go negative on the 14th"). The data is
-      already captured.
 - [ ] **2.3 High — Loan and mortgage accounts.** There's no liability account type, so a mortgage
       or car loan can't count against net worth. Needs a new account type, an amortization
       schedule, the principal/interest split, and payoff projections. Large job.
