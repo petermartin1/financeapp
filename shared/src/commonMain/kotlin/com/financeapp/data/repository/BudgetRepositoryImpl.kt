@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.SplitItems
@@ -71,8 +72,8 @@ class BudgetRepositoryImpl(
                 } else {
                     LocalDate(year, month + 1, 1)
                 }
-                val startMillis = startDate.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
-                val endMillis = endDate.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                val startMillis = startDate.toStoredMillis()
+                val endMillis = endDate.toStoredMillis()
 
                 // Load the month's non-transfer transactions and expand any split transactions into
                 // their per-category lines, so a split purchase counts against each split's budget.

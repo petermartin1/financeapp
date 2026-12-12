@@ -1,5 +1,6 @@
 package com.financeapp.data.backup
 
+import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
@@ -231,14 +232,12 @@ class ExportRepository(
     }
 
     private fun formatDate(millis: Long): String {
-        val instant = Instant.fromEpochMilliseconds(millis)
-        val dt = instant.toLocalDateTime(TimeZone.currentSystemDefault())
+        val dt = millis.toCalendarDate()
         return "${dt.year}-${dt.monthNumber.toString().padStart(2, '0')}-${dt.dayOfMonth.toString().padStart(2, '0')}"
     }
 
     private fun formatOfxDate(millis: Long): String {
-        val instant = Instant.fromEpochMilliseconds(millis)
-        val dt = instant.toLocalDateTime(TimeZone.currentSystemDefault())
+        val dt = millis.toCalendarDate()
         return "${dt.year}${dt.monthNumber.toString().padStart(2, '0')}${dt.dayOfMonth.toString().padStart(2, '0')}"
     }
 

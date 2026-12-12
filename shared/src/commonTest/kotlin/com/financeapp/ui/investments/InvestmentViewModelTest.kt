@@ -149,7 +149,7 @@ class InvestmentViewModelTest {
     }
 
     @Test
-    fun `adding a holding stores a lot dated at local midnight with blanks as null`() = runTest {
+    fun `adding a holding stores a lot dated at UTC midnight with blanks as null`() = runTest {
         val account = database.insertAccountRow()
         val vm = viewModel()
 
@@ -161,7 +161,7 @@ class InvestmentViewModelTest {
         assertNull(holding.name)
         assertEquals(500_00L, holding.costBasis)
         val lot = investments.getLots(holding.id).first().single()
-        assertEquals(LocalDateTime(2024, 2, 29, 0, 0).toInstant(tz).toEpochMilliseconds(), lot.acquiredDate)
+        assertEquals(LocalDateTime(2024, 2, 29, 0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds(), lot.acquiredDate)
         assertNull(lot.purpose)
         assertNull(lot.notes)
     }

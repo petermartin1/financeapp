@@ -1,5 +1,7 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.time.toCalendarDate
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.Payees
@@ -122,10 +124,8 @@ class TransactionRepositoryImpl(
         startDate: LocalDate,
         endDate: LocalDate
     ): Flow<List<Transaction>> = transactionRefreshTrigger.map { _ ->
-        val tz = TimeZone.currentSystemDefault()
-        val startMillis = startDate.atStartOfDayIn(tz).toEpochMilliseconds()
-        // Use proper date arithmetic to handle DST (23/25 hour days)
-        val endMillis = endDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(tz).toEpochMilliseconds() - 1
+        val startMillis = startDate.toStoredMillis()
+        val endMillis = endDate.plus(1, DateTimeUnit.DAY).toStoredMillis() - 1
 
         withContext(ioDispatcher) {
             transaction(database) {
@@ -141,10 +141,8 @@ class TransactionRepositoryImpl(
         startDate: LocalDate,
         endDate: LocalDate
     ): Flow<List<TransactionWithDetails>> = transactionRefreshTrigger.map { _ ->
-        val tz = TimeZone.currentSystemDefault()
-        val startMillis = startDate.atStartOfDayIn(tz).toEpochMilliseconds()
-        // Use proper date arithmetic to handle DST (23/25 hour days)
-        val endMillis = endDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(tz).toEpochMilliseconds() - 1
+        val startMillis = startDate.toStoredMillis()
+        val endMillis = endDate.plus(1, DateTimeUnit.DAY).toStoredMillis() - 1
 
         withContext(ioDispatcher) {
             transaction(database) {
@@ -193,7 +191,7 @@ class TransactionRepositoryImpl(
 
     override suspend fun insertTransaction(transaction: Transaction): Long = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
-        val dateMillis = transaction.date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        val dateMillis = transaction.date.toStoredMillis()
 
         val id = transaction(database) {
             Transactions.insert {
@@ -227,7 +225,7 @@ class TransactionRepositoryImpl(
         val ids = transaction(database) {
             transactions.map { transaction ->
                 try {
-                    val dateMillis = transaction.date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                    val dateMillis = transaction.date.toStoredMillis()
 
                     Transactions.insert {
                         it[accountId] = transaction.accountId.toInt()
@@ -259,7 +257,7 @@ class TransactionRepositoryImpl(
 
     override suspend fun updateTransaction(transaction: Transaction): Unit = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
-        val dateMillis = transaction.date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        val dateMillis = transaction.date.toStoredMillis()
 
         org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
             // R21: the edit dialog may hold a category that was deleted elsewhere while it was
@@ -396,8 +394,10 @@ class TransactionRepositoryImpl(
             val now = Clock.System.now()
             val currentDate = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
             val startOfMonth = LocalDate(currentDate.year, currentDate.monthNumber, 1)
-            val startMillis = startOfMonth.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
-            val endMillis = now.toEpochMilliseconds()
+            val startMillis = startOfMonth.toStoredMillis()
+            // Through the end of the month: a transaction dated today is stored at UTC midnight,
+            // which east of UTC is later than "now".
+            val endMillis = startOfMonth.plus(1, DateTimeUnit.MONTH).toStoredMillis() - 1
 
             // Get expense categories only (not income or transfer categories)
             val categoryRows = Categories.selectAll().toList()
@@ -484,7 +484,7 @@ class TransactionRepositoryImpl(
         toAccountName: String
     ): Pair<Long, Long> = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
-        val dateMillis = date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        val dateMillis = date.toStoredMillis()
         val transferMemo = memo ?: "Transfer"
 
         val (outgoingId, incomingId) = transaction(database) {
@@ -541,9 +541,7 @@ class TransactionRepositoryImpl(
     }
 
     private fun ResultRow.toDomain(): Transaction {
-        val tz = TimeZone.currentSystemDefault()
-        val localDate = Instant.fromEpochMilliseconds(this[Transactions.date])
-            .toLocalDateTime(tz).date
+        val localDate = this[Transactions.date].toCalendarDate()
 
         return Transaction(
             id = this[Transactions.id].value.toLong(),

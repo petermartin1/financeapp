@@ -52,6 +52,8 @@ class GoalsScreenUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
 
     private fun ms(date: LocalDate) = date.atStartOfDayIn(tz).toEpochMilliseconds()
+    /** Deadlines are calendar dates, stored as UTC midnight (TODO 0.10). */
+    private fun deadlineMs(date: LocalDate) = date.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
 
     @Before
     fun setup() {
@@ -78,7 +80,7 @@ class GoalsScreenUiTest {
         accounts.notifyBalancesChanged()
     }
     private fun goal(name: String, targetCents: Long, deadline: LocalDate? = null, accountId: Long = savingsId) =
-        runBlocking { goals.createGoal(name, targetCents, accountId, deadline?.let { ms(it) }) }
+        runBlocking { goals.createGoal(name, targetCents, accountId, deadline?.let { deadlineMs(it) }) }
     private fun saved() = runBlocking { goals.getGoalsWithProgress().first() }
 
     @Test
@@ -201,7 +203,7 @@ class GoalsScreenUiTest {
         compose.waitForIdle()
 
         val today = Clock.System.now().toLocalDateTime(tz).date
-        assertEquals(ms(today), saved().single().goal.deadlineMs)
+        assertEquals(deadlineMs(today), saved().single().goal.deadlineMs)
     }
 
     @Test

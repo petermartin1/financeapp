@@ -1,7 +1,9 @@
 package com.financeapp.domain.goals
 
 import com.financeapp.domain.model.GoalProgress
+import com.financeapp.domain.time.toCalendarDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.monthsUntil
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -44,17 +46,20 @@ object GoalProgressCalculator {
 
         if (deadlineMs == null) return GoalProgress(current, percent, remaining, isComplete, null, null)
         if (isComplete) return GoalProgress(current, percent, remaining, true, 0, true)
-        if (nowMs >= deadlineMs) {
+        // The deadline is a calendar date stored as UTC midnight (TODO 0.10); it arrives at the
+        // start of that day in the user's zone, not at UTC midnight.
+        val deadlineDate = deadlineMs.toCalendarDate()
+        val deadlineStartMs = deadlineDate.atStartOfDayIn(timeZone).toEpochMilliseconds()
+        if (nowMs >= deadlineStartMs) {
             // Past deadline with money still to save: the whole remainder is due now.
             return GoalProgress(current, percent, remaining, false, remaining, false, isPastDeadline = true)
         }
 
         val nowDate = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
-        val deadlineDate = Instant.fromEpochMilliseconds(deadlineMs).toLocalDateTime(timeZone).date
         val monthsLeft = nowDate.monthsUntil(deadlineDate).coerceAtLeast(1).toLong()
         val neededPerMonth = (remaining + monthsLeft - 1) / monthsLeft   // ceil: never undershoot
 
-        val totalSpan = deadlineMs - createdAtMs
+        val totalSpan = deadlineStartMs - createdAtMs
         // Double is fine here: this is a comparison threshold, not stored money.
         val expected = if (totalSpan <= 0) targetCents.toDouble()
         else targetCents.toDouble() * (nowMs - createdAtMs).coerceAtLeast(0) / totalSpan

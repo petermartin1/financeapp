@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.ui.components.formatCurrency
 import java.util.Locale
 
@@ -589,8 +590,8 @@ private fun formatShares(shares: Double): String {
     return String.format(Locale.ROOT, "%,.4f", shares)
 }
 
+/** A dividend's payment date: a calendar date stored as UTC midnight (TODO 0.10). */
 private fun formatDate(timestamp: Long): String {
-    val instant = Instant.fromEpochMilliseconds(timestamp)
-    val date = instant.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val date = timestamp.toCalendarDate()
     return "${date.month.name.take(3)} ${date.dayOfMonth}, ${date.year}"
 }

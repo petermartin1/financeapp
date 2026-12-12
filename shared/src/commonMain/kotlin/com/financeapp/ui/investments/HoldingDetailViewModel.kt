@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.*
@@ -162,7 +163,7 @@ class HoldingDetailViewModel(
         paidFromCash: Boolean = false
     ) {
         viewModelScope.launch {
-            val epoch = date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+            val epoch = date.toStoredMillis()
             val lot = HoldingLot(
                 holdingId = holdingId,
                 acquiredDate = epoch,
@@ -185,7 +186,7 @@ class HoldingDetailViewModel(
     ) {
         viewModelScope.launch {
             val updated = lot.copy(
-                acquiredDate = date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
+                acquiredDate = date.toStoredMillis(),
                 purpose = purpose?.ifBlank { null },
                 shares = shares,
                 costBasis = costBasis,

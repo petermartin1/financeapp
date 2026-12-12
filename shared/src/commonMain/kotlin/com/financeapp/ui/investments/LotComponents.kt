@@ -1,5 +1,7 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.domain.time.toCalendarDate
+import com.financeapp.domain.time.toStoredMillis
 import java.util.Locale
 
 import androidx.compose.foundation.layout.*
@@ -365,11 +367,10 @@ internal fun formatLocalDate(date: LocalDate): String {
     return "$monthName ${date.dayOfMonth}, ${date.year}"
 }
 
-internal fun Long.toLocalDate(): LocalDate =
-    Instant.fromEpochMilliseconds(this).toLocalDateTime(TimeZone.currentSystemDefault()).date
+/** A lot's acquired date: stored as UTC midnight of the calendar date (TODO 0.10). */
+internal fun Long.toLocalDate(): LocalDate = toCalendarDate()
 
-internal fun LocalDate.toEpochMillis(): Long =
-    this.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+internal fun LocalDate.toEpochMillis(): Long = toStoredMillis()
 
 /** Text pre-filled into the lot editor for [lot]: (shares, cost basis in dollars). */
 internal fun lotEditorPrefill(lot: HoldingLot): Pair<String, String> =

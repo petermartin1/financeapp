@@ -36,12 +36,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Wrong money or misleading numbers
 
-- [ ] **0.10 Med — Dates are stored as local midnight and read in the current zone.**
-      `atStartOfDayIn(TimeZone.currentSystemDefault())` on write and read (`TransactionRepositoryImpl.kt:196,230,262,476,533-535`,
-      `AccountRepositoryImpl.kt:278,300`). Change the OS timezone westward (travel, move) and every date
-      shifts back a day; the 1st moves into the prior month. Store UTC midnight or epoch days, with a
-      one-time migration.
-
 - [ ] **0.13 Med — QIF `L` category (and lone splits) are dropped.** `QifTransaction.category` is parsed
       (`QifParser.kt:80`) but never passed on, and a single split equal to the total is discarded. A
       Quicken export imports 100% uncategorized; `L[Account]` transfers come in as plain amounts.

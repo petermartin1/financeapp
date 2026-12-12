@@ -1,5 +1,7 @@
 package com.financeapp.data.fileimport
 
+import com.financeapp.domain.time.toCalendarDate
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.PayeeAliases
 import com.financeapp.db.schema.SplitItems
@@ -265,7 +267,7 @@ class ImportRepository(
                 for ((index, importedTxn) in newTransactions.withIndex()) {
                     if (index in scheduleMatches) continue
                     val mapping = payeeMappings[importedTxn.name]
-                    val dateMillis = importedTxn.date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                    val dateMillis = importedTxn.date.toStoredMillis()
                     val txnId = Transactions.insert {
                         it[Transactions.accountId] = accountId.toInt()
                         it[Transactions.date] = dateMillis
@@ -489,7 +491,6 @@ private fun matchSchedulePostedEntries(
     rows: List<ImportedTransaction>,
     payeeOf: (ImportedTransaction) -> Long?
 ): Map<Int, SchedulePosted> {
-    val tz = TimeZone.currentSystemDefault()
     val posted = Transactions.selectAll().where {
         (Transactions.accountId eq accountId.toInt()) and (Transactions.importId like "$SCHEDULED_IMPORT_ID_PREFIX%")
     }.map {
@@ -497,7 +498,7 @@ private fun matchSchedulePostedEntries(
             id = it[Transactions.id].value.toLong(),
             payeeId = it[Transactions.payeeId]?.value?.toLong(),
             amount = it[Transactions.amount],
-            date = Instant.fromEpochMilliseconds(it[Transactions.date]).toLocalDateTime(tz).date
+            date = it[Transactions.date].toCalendarDate()
         )
     }
     if (posted.isEmpty()) return emptyMap()
@@ -535,14 +536,13 @@ private fun mergeIntoSchedulePosted(
     nowMillis: Long
 ): List<ScheduledMerge> {
     if (matches.isEmpty()) return emptyList()
-    val tz = TimeZone.currentSystemDefault()
     val payeeIds = matches.values.mapNotNull { it.payeeId?.toInt() }.distinct()
     val payeeNames = Payees.selectAll().where { Payees.id inList payeeIds }
         .associate { it[Payees.id].value.toLong() to it[Payees.name] }
     return matches.map { (index, entry) ->
         val row = rows[index]
         Transactions.update({ Transactions.id eq entry.id.toInt() }) {
-            it[Transactions.date] = row.date.atStartOfDayIn(tz).toEpochMilliseconds()
+            it[Transactions.date] = row.date.toStoredMillis()
             it[Transactions.amount] = row.amount
             it[Transactions.importId] = row.fitId
             it[Transactions.importedName] = row.name

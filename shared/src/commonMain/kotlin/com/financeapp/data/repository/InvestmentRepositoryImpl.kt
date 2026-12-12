@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.HoldingLots
@@ -363,7 +364,7 @@ class InvestmentRepositoryImpl(
 
         HoldingLots.insert {
             it[this.holdingId] = holdingId
-            it[acquiredDate] = Clock.System.now().toEpochMilliseconds()
+            it[acquiredDate] = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toStoredMillis()
             it[purpose] = "Migrated lot"
             it[shares] = sharesValue
             it[costBasis] = costBasisValue

@@ -1,9 +1,17 @@
 package com.financeapp.db
 
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.HoldingLots
+import com.financeapp.db.schema.Holdings
+import com.financeapp.db.schema.SavingsGoals
+import com.financeapp.db.schema.SchemaMigrations
 import com.financeapp.db.schema.ScheduledTransactions
 import com.financeapp.db.schema.Transactions
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteAll
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -102,6 +110,79 @@ class DatabaseDriverFactoryTest {
         damaged.setProperty("iterations", "100000")
         File(dir, "finance.config").outputStream().use { damaged.store(it, null) }
         assertEquals(listOf("Checking"), open().accountNames())
+    }
+
+    @Test
+    fun `an older database's local-midnight dates are moved to UTC midnight once`() {
+        val originalZone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            val ny = TimeZone.of("America/New_York")
+            fun local(d: LocalDate) = d.atStartOfDayIn(ny).toEpochMilliseconds()
+            fun utc(d: LocalDate) = d.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+            val march1 = LocalDate(2026, 3, 1)
+            val june30 = LocalDate(2026, 6, 30)
+
+            // A database as the old code left it: local-midnight dates and no migration recorded.
+            val db = open()
+            transaction(db) {
+                SchemaMigrations.deleteAll()
+                val accountId = Accounts.insert {
+                    it[name] = "Checking"
+                    it[type] = "CHECKING"
+                    it[currency] = "USD"
+                    it[createdAt] = 0L
+                    it[updatedAt] = 0L
+                }[Accounts.id]
+                Transactions.insert {
+                    it[Transactions.accountId] = accountId
+                    it[date] = local(march1)
+                    it[amount] = -100
+                    it[createdAt] = 0L
+                    it[updatedAt] = 0L
+                }
+                val holdingId = Holdings.insert {
+                    it[Holdings.accountId] = accountId
+                    it[symbol] = "VTI"
+                    it[shares] = 1.0
+                    it[costBasis] = 100
+                }[Holdings.id]
+                HoldingLots.insert {
+                    it[HoldingLots.holdingId] = holdingId
+                    it[acquiredDate] = local(june30)
+                    it[shares] = 1.0
+                    it[costBasis] = 100
+                }
+                SavingsGoals.insert {
+                    it[name] = "Trip"
+                    it[targetAmount] = 1000
+                    it[deadline] = local(june30)
+                    it[createdAt] = 0L
+                }
+                SavingsGoals.insert {
+                    it[name] = "Someday"
+                    it[targetAmount] = 1000
+                    it[deadline] = null
+                    it[createdAt] = 0L
+                }
+            }
+
+            fun snapshot(d: Database) = transaction(d) {
+                listOf(
+                    Transactions.selectAll().single()[Transactions.date],
+                    HoldingLots.selectAll().single()[HoldingLots.acquiredDate]
+                ) + SavingsGoals.selectAll().map { it[SavingsGoals.deadline] }
+            }
+
+            val migrated = snapshot(open())
+            assertEquals(listOf(utc(march1), utc(june30), utc(june30), null), migrated)
+
+            // Reopening (even after the zone moves) must not shift anything again.
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Los_Angeles"))
+            assertEquals(migrated, snapshot(open()))
+        } finally {
+            java.util.TimeZone.setDefault(originalZone)
+        }
     }
 
     @Test

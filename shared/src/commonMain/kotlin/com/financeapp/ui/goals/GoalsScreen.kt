@@ -1,5 +1,7 @@
 package com.financeapp.ui.goals
 
+import com.financeapp.domain.time.toCalendarDate
+import com.financeapp.domain.time.toStoredMillis
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -238,7 +240,7 @@ private fun GoalEditorDialog(
     var deadlineDate by remember {
         mutableStateOf(
             initial?.goal?.deadlineMs
-                ?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(tz).date }
+                ?.toCalendarDate()
                 ?: Clock.System.now().toLocalDateTime(tz).date
         )
     }
@@ -323,7 +325,7 @@ private fun GoalEditorDialog(
                 enabled = canSave,
                 onClick = {
                     val deadlineMs =
-                        if (hasDeadline) deadlineDate.atStartOfDayIn(tz).toEpochMilliseconds() else null
+                        if (hasDeadline) deadlineDate.toStoredMillis() else null
                     onSave(name.trim(), targetCents!!, accountId, deadlineMs)
                 }
             ) { Text("Save") }
@@ -333,6 +335,6 @@ private fun GoalEditorDialog(
 }
 
 private fun formatDeadline(ms: Long): String {
-    val date = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val date = ms.toCalendarDate()
     return "${date.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)} ${date.dayOfMonth}, ${date.year}"
 }

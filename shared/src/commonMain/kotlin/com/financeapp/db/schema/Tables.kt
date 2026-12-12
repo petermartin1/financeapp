@@ -48,7 +48,7 @@ object PayeeAliases : IntIdTable("PayeeAlias") {
 // Transactions
 object Transactions : IntIdTable("TransactionRecord") {
     val accountId = reference("account_id", Accounts)
-    val date = long("date")
+    val date = long("date") // calendar date: UTC-midnight millis (TODO 0.10)
     val amount = long("amount") // stored in cents
     val payeeId = reference("payee_id", Payees).nullable()
     val categoryId = reference("category_id", Categories).nullable()
@@ -260,7 +260,14 @@ object SavingsGoals : IntIdTable("SavingsGoal") {
     val name = varchar("name", 100)
     val targetAmount = long("target_amount")                     // cents, > 0
     val accountId = reference("account_id", Accounts).nullable()
-    val deadline = long("deadline").nullable()                   // epoch millis
+    val deadline = long("deadline").nullable()                   // calendar date: UTC-midnight millis
     val createdAt = long("created_at")                           // epoch millis
     val archived = bool("archived").default(false)
+}
+
+// One row per one-time data migration already applied to this database, so it never runs twice.
+object SchemaMigrations : org.jetbrains.exposed.v1.core.Table("SchemaMigration") {
+    val name = varchar("name", 100)
+    val appliedAt = long("applied_at")
+    override val primaryKey = PrimaryKey(name)
 }

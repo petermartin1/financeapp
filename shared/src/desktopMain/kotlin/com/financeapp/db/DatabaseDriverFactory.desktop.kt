@@ -71,7 +71,8 @@ actual class DatabaseDriverFactory(
                 HoldingSnapshots,
                 DividendEvents,
                 DetectedSubscriptions,
-                SavingsGoals
+                SavingsGoals,
+                SchemaMigrations
             )
         }
 
@@ -111,6 +112,9 @@ actual class DatabaseDriverFactory(
                 println("Warning: Migration may have already been applied: ${e.message}")
             }
         }
+
+        // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
+        CalendarDateMigration.run(db)
 
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns

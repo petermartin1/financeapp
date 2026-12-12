@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.ConnectedAccounts
@@ -288,7 +289,7 @@ class AccountRepositoryImpl(
 
     override suspend fun insertReconciliation(accountId: Long, statementDate: LocalDate, statementBalance: Long, isCompleted: Boolean): Long = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
-        val statementDateMillis = statementDate.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        val statementDateMillis = statementDate.toStoredMillis()
         val completedAtMillis = if (isCompleted) now else null
 
         transaction(database) {
@@ -310,7 +311,7 @@ class AccountRepositoryImpl(
         transactionIds: List<Long>
     ): Long = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
-        val statementDateMillis = statementDate.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        val statementDateMillis = statementDate.toStoredMillis()
 
         // Mark the transactions reconciled (and cleared, per N8) AND record the session in one
         // transaction, so a failure can't leave a half-finished reconciliation (R24).
