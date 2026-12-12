@@ -12,6 +12,8 @@ interface SubscriptionSource {
     val amountCents: Long
     val date: LocalDate
     val transferId: Long?
+    /** OFX `<SIC>` merchant-category code (card issuers send the 4-digit MCC), when known. */
+    val sic: String? get() = null
 }
 
 data class SubscriptionCandidate(
@@ -53,6 +55,13 @@ class SubscriptionDetector {
         const val POSSIBLE_MIN_OCCURRENCES = 2
         const val POSSIBLE_TOLERANCE = 0.35
         const val POSSIBLE_MAX_CONFIDENCE = 40
+        // TODO 4.5: merchant codes (MCC, sent in OFX <SIC>) typical of recurring billing raise
+        // confidence: cable/streaming, telecom, online services, digital goods, subscription
+        // merchants, membership clubs/gyms.
+        const val MERCHANT_CODE_BOOST = 15
+        val SUBSCRIPTION_MERCHANT_CODES = setOf(
+            "4814", "4816", "4899", "5815", "5816", "5817", "5818", "5968", "7997"
+        )
         val CANDIDATE_CADENCES = listOf(
             TransactionFrequency.WEEKLY,
             TransactionFrequency.BIWEEKLY,
@@ -121,10 +130,11 @@ class SubscriptionDetector {
         val firstSeen = dates.first()
         val lastSeen = dates.last()
         val nextExpected = nextRecurrenceDate(lastSeen, cadence, anchorDay = lastSeen.dayOfMonth)
+        val boost = if (dominantMerchantCode(group) in SUBSCRIPTION_MERCHANT_CODES) MERCHANT_CODE_BOOST else 0
         val confidence = if (isPossible) {
-            minOf(POSSIBLE_MAX_CONFIDENCE, confidenceScore(gaps, cadence, byDate.size, POSSIBLE_TOLERANCE))
+            minOf(POSSIBLE_MAX_CONFIDENCE, confidenceScore(gaps, cadence, byDate.size, POSSIBLE_TOLERANCE) + boost)
         } else {
-            confidenceScore(gaps, cadence, byDate.size)
+            minOf(100, confidenceScore(gaps, cadence, byDate.size) + boost)
         }
         val display = group.firstOrNull { it.payeeId != null }?.importedName
             ?: matchKey.removePrefix("name:")
@@ -158,6 +168,12 @@ class SubscriptionDetector {
         }.toDouble() / gaps.size
         return if (fitFraction >= MIN_GAP_FIT_FRACTION) best else null
     }
+
+    /** The group's most common non-blank merchant code, or null when none was supplied. */
+    private fun dominantMerchantCode(group: List<SubscriptionSource>): String? =
+        group.mapNotNull { it.sic?.trim()?.takeIf(String::isNotEmpty) }
+            .groupingBy { it }.eachCount()
+            .maxByOrNull { it.value }?.key
 
     /** Near-miss cadence: the nearest cadence that every gap fits within [POSSIBLE_TOLERANCE]. */
     private fun classifyPossibleCadence(gaps: List<Int>): TransactionFrequency? {

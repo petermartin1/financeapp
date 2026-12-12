@@ -13,7 +13,8 @@ private data class Src(
     override val importedName: String?,
     override val amountCents: Long,
     override val date: LocalDate,
-    override val transferId: Long? = null
+    override val transferId: Long? = null,
+    override val sic: String? = null
 ) : SubscriptionSource
 
 private fun monthly(payeeId: Long, amountCents: Long, months: List<Int>) =
@@ -129,6 +130,34 @@ class SubscriptionDetectorTest {
         assertEquals("name:spotify usa", s.matchKey)
         assertNull(s.payeeId)
         assertEquals(TransactionFrequency.MONTHLY, s.cadence)
+    }
+
+    // TODO 4.5: a subscription-type merchant code (MCC/SIC) raises confidence.
+    @Test
+    fun `a subscription merchant code boosts confidence`() {
+        val plain = detector.detect(monthly(1, -1599, listOf(1, 2, 3))).single().confidence
+        val streaming = detector.detect(monthly(1, -1599, listOf(1, 2, 3)).map { it.copy(sic = "4899") }).single().confidence
+        assertEquals(plain + 15, streaming)
+    }
+
+    @Test
+    fun `an unrelated merchant code gives no boost`() {
+        val plain = detector.detect(monthly(1, -1599, listOf(1, 2, 3))).single().confidence
+        val grocery = detector.detect(monthly(1, -1599, listOf(1, 2, 3)).map { it.copy(sic = "5411") }).single().confidence
+        assertEquals(plain, grocery)
+    }
+
+    @Test
+    fun `a boosted confidence never exceeds 100`() {
+        val src = monthly(1, -1599, (1..12).toList()).map { it.copy(sic = "5968") }
+        assertEquals(100, detector.detect(src).single().confidence)
+    }
+
+    @Test
+    fun `a boosted possible subscription still ranks below real ones`() {
+        val s = detector.detect(monthly(3, -1000, listOf(1, 2)).map { it.copy(sic = "4899") }).single()
+        assertTrue(s.isPossible)
+        assertTrue(s.confidence < 50)
     }
 
     @Test

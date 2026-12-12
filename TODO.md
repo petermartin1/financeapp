@@ -126,7 +126,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       $100 low-balance threshold for every checking/savings/cash account, a 7-day bill window, and
       no way to dismiss an alert. Add per-account thresholds and a dismiss/snooze if they get noisy.
 - [ ] **4.3 Low — Projected goal completion date** from the trailing 3-month contribution rate.
-- [ ] **4.5 Low — Use merchant/MCC data to boost subscription detection confidence.**
 
 ## 5. Transactions, import and search
 

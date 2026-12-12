@@ -154,6 +154,20 @@ class SubscriptionRepositoryTest {
         assertFalse(subscriptions.getSubscriptions().first().single().isPossible)
     }
 
+    // TODO 4.5: the transaction's stored merchant code reaches the detector.
+    @Test
+    fun `rescan boosts confidence for charges with a subscription merchant code`() = runTest {
+        listOf(1, 2, 3).forEach { m ->
+            transactions.insertTransaction(TestDataFactory.createTestTransaction(
+                accountId = accountId, amount = -1599, date = LocalDate(2026, m, 12), importedName = "Plain"))
+            transactions.insertTransaction(TestDataFactory.createTestTransaction(
+                accountId = accountId, amount = -1599, date = LocalDate(2026, m, 12), importedName = "Stream", sic = "4899"))
+        }
+        subscriptions.rescan()
+        val byName = subscriptions.getSubscriptions().first().associateBy { it.displayName }
+        assertEquals(byName.getValue("plain").confidence + 15, byName.getValue("stream").confidence)
+    }
+
     @Test
     fun `markPayeeAsSubscription is idempotent`() = runTest {
         val payeeId = runBlocking { payees.insertPayee(Payee(id = 0, name = "Gym", defaultCategoryId = null)) }

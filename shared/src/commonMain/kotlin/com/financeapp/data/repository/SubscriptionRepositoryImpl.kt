@@ -53,7 +53,8 @@ class SubscriptionRepositoryImpl(
         override val importedName: String?,
         override val amountCents: Long,
         override val date: LocalDate,
-        override val transferId: Long?
+        override val transferId: Long?,
+        override val sic: String? = null
     ) : SubscriptionSource
 
     override fun getSubscriptions(): Flow<List<DetectedSubscription>> =
@@ -207,7 +208,8 @@ class SubscriptionRepositoryImpl(
                 importedName = it.payeeName ?: it.transaction.importedName,
                 amountCents = it.transaction.amount,
                 date = it.transaction.date,
-                transferId = it.transaction.transferId
+                transferId = it.transaction.transferId,
+                sic = it.transaction.sic
             )
         }
 
