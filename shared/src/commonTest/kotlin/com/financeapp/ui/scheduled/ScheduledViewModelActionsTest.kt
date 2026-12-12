@@ -51,7 +51,7 @@ class ScheduledViewModelActionsTest {
         transactions = TransactionRepositoryImpl(database, dispatcher)
         accounts = AccountRepositoryImpl(database, dispatcher)
         accountId = runBlocking { accounts.insertAccount(TestDataFactory.createTestAccount()) }
-        vm = ScheduledViewModel(scheduled, transactions, accounts)
+        vm = ScheduledViewModel(scheduled, transactions, accounts, PayeeRepositoryImpl(database, dispatcher))
     }
 
     @AfterTest
@@ -104,6 +104,29 @@ class ScheduledViewModelActionsTest {
         assertEquals(LocalDate(2025, 2, 28), s.nextDate)
         assertEquals(LocalDate(2030, 2, 28), s.endDate)
         assertTrue(s.isActive)
+    }
+
+    @Test
+    fun `a typed payee name is matched to the existing payee or created`() = runBlocking<Unit> {
+        val payees = PayeeRepositoryImpl(database, dispatcher)
+        val landlord = payees.insertPayee(Payee(name = "Landlord"))
+
+        vm.addScheduledTransaction(
+            accountId = accountId, payeeId = null, categoryId = null, amount = -100_000, memo = null,
+            frequency = TransactionFrequency.MONTHLY, nextDate = LocalDate(2031, 1, 1), endDate = null,
+            payeeName = "  landlord "
+        )
+        vm.addScheduledTransaction(
+            accountId = accountId, payeeId = null, categoryId = null, amount = -5_000, memo = null,
+            frequency = TransactionFrequency.MONTHLY, nextDate = LocalDate(2031, 1, 1), endDate = null,
+            payeeName = "Power Co"
+        )
+
+        val saved = scheduled.getAllScheduledTransactions().await { it.size == 2 }.map { it.scheduled }
+        assertEquals(landlord, saved.single { it.amount == -100_000L }.payeeId)
+        val powerId = saved.single { it.amount == -5_000L }.payeeId
+        assertNotNull(powerId)
+        assertEquals("Power Co", payees.getPayeeById(powerId)?.name)
     }
 
     @Test

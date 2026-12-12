@@ -6,7 +6,9 @@ import com.financeapp.domain.model.ScheduledTransaction
 import com.financeapp.domain.model.ScheduledTransactionWithDetails
 import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.model.TransactionFrequency
+import com.financeapp.domain.model.Payee
 import com.financeapp.domain.repository.AccountRepository
+import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.ScheduledTransactionRepository
 import com.financeapp.domain.repository.TransactionRepository
 import kotlinx.coroutines.CoroutineScope
@@ -26,7 +28,8 @@ import kotlinx.datetime.*
 class ScheduledViewModel(
     private val scheduledTransactionRepository: ScheduledTransactionRepository,
     private val transactionRepository: TransactionRepository,
-    private val accountRepository: AccountRepository
+    private val accountRepository: AccountRepository,
+    private val payeeRepository: PayeeRepository
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -43,6 +46,11 @@ class ScheduledViewModel(
                     )
                 }
         }
+        scope.launch {
+            payeeRepository.getAllPayees().collect { payees ->
+                _uiState.value = _uiState.value.copy(payees = payees)
+            }
+        }
     }
 
     fun loadScheduledTransactions() {
@@ -58,13 +66,18 @@ class ScheduledViewModel(
         memo: String?,
         frequency: TransactionFrequency,
         nextDate: LocalDate,
-        endDate: LocalDate?
+        endDate: LocalDate?,
+        payeeName: String? = null
     ) {
         scope.launch {
+            // A typed payee name resolves to the existing payee (ignoring case and spaces) or a new one,
+            // so posted entries carry a payee and the already-imported check (H12) can apply.
+            val resolvedPayeeId = payeeId
+                ?: payeeName?.trim()?.takeIf { it.isNotEmpty() }?.let { payeeRepository.insertPayee(Payee(name = it)) }
             val scheduledTransaction = ScheduledTransaction(
                 id = 0,
                 accountId = accountId,
-                payeeId = payeeId,
+                payeeId = resolvedPayeeId,
                 categoryId = categoryId,
                 amount = amount,
                 memo = memo,
@@ -182,6 +195,7 @@ class ScheduledViewModel(
 
 data class ScheduledUiState(
     val scheduledTransactions: List<ScheduledTransactionWithDetails> = emptyList(),
+    val payees: List<Payee> = emptyList(),
     val isLoading: Boolean = true,
     val lastEnteredCount: Int? = null
 )

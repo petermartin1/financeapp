@@ -70,7 +70,7 @@ class ScheduledViewModelTest {
             )
         )
 
-        val vm = ScheduledViewModel(scheduled, SlowExistingIdsRepository(transactions), accounts)
+        val vm = ScheduledViewModel(scheduled, SlowExistingIdsRepository(transactions), accounts, com.financeapp.data.repository.PayeeRepositoryImpl(database, Dispatchers.IO))
         // e.g. a double-click on "Enter due"
         listOf(vm.enterDueTransactions(), vm.enterDueTransactions()).joinAll()
 
@@ -105,7 +105,7 @@ class ScheduledViewModelTest {
             )
         )
 
-        val vm = ScheduledViewModel(scheduled, transactions, accounts)
+        val vm = ScheduledViewModel(scheduled, transactions, accounts, payees)
         vm.enterDueTransactions().join()
         vm.cleanup()
 

@@ -15,6 +15,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.Payee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.financeapp.domain.model.ScheduledTransactionWithDetails
 import com.financeapp.domain.model.TransactionFrequency
 import kotlin.time.Clock
@@ -137,9 +143,11 @@ fun ScheduledScreen(
             accounts = accounts,
             categories = categories,
             onDismiss = { showAddDialog = false },
-            onConfirm = { accountId, payeeId, categoryId, amount, memo, frequency, nextDate ->
+            payees = uiState.payees,
+            onConfirm = { accountId, payeeName, categoryId, amount, memo, frequency, startDate, endDate ->
                 viewModel.addScheduledTransaction(
-                    accountId, payeeId, categoryId, amount, memo, frequency, nextDate, null
+                    accountId = accountId, payeeId = null, categoryId = categoryId, amount = amount, memo = memo,
+                    frequency = frequency, nextDate = startDate, endDate = endDate, payeeName = payeeName
                 )
                 showAddDialog = false
             }
@@ -236,23 +244,47 @@ private fun ScheduledTransactionCard(
 private fun AddScheduledDialog(
     accounts: List<Account>,
     categories: List<Category>,
+    payees: List<Payee>,
     onDismiss: () -> Unit,
-    onConfirm: (Long, Long?, Long?, Long, String?, TransactionFrequency, LocalDate) -> Unit
+    /** accountId, payee name, categoryId, signed amount, memo, frequency, start date, end date */
+    onConfirm: (Long, String?, Long?, Long, String?, TransactionFrequency, LocalDate, LocalDate?) -> Unit
 ) {
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id ?: 0L) }
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+    var payeeText by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var memo by remember { mutableStateOf("") }
     var selectedFrequency by remember { mutableStateOf(TransactionFrequency.MONTHLY) }
     var isExpense by remember { mutableStateOf(true) }
 
-    val nextDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+    var startText by remember { mutableStateOf(today.toString()) }
+    var hasEndDate by remember { mutableStateOf(false) }
+    var endText by remember { mutableStateOf("") }
+    val startDate = parseIsoDate(startText)
+    val endDate = if (hasEndDate) parseIsoDate(endText) else null
+    val datesValid = startDate != null &&
+        (!hasEndDate || (endDate != null && endDate >= startDate))
+
+    // Only categories of the matching kind, so an expense can't be filed under an income category.
+    val availableCategories = categories.filter {
+        it.type == if (isExpense) CategoryType.EXPENSE else CategoryType.INCOME
+    }
+    val payeeSuggestions = remember(payeeText, payees) {
+        if (payeeText.isBlank()) emptyList()
+        else payees.filter {
+            it.name.contains(payeeText.trim(), ignoreCase = true) && !it.name.equals(payeeText.trim(), ignoreCase = true)
+        }.take(5)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add Scheduled Transaction") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 // Account dropdown
                 var accountExpanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(
@@ -296,9 +328,70 @@ private fun AddScheduledDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     FilterChip(
                         selected = isExpense,
-                        onClick = { isExpense = !isExpense },
+                        onClick = {
+                            isExpense = !isExpense
+                            selectedCategoryId = null // the chosen category was of the other kind
+                        },
                         label = { Text(if (isExpense) "Expense" else "Income") }
                     )
+                }
+
+                // Payee (free text; matched to an existing payee ignoring case and spaces, else created)
+                Column {
+                    OutlinedTextField(
+                        value = payeeText,
+                        onValueChange = { payeeText = it },
+                        label = { Text("Payee") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (payeeSuggestions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            payeeSuggestions.forEach { p ->
+                                SuggestionChip(onClick = { payeeText = p.name }, label = { Text(p.name) })
+                            }
+                        }
+                    }
+                }
+
+                // Category dropdown
+                var categoryExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = categoryExpanded,
+                    onExpandedChange = { categoryExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = availableCategories.find { it.id == selectedCategoryId }?.name ?: "None",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Category") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = categoryExpanded,
+                        onDismissRequest = { categoryExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("None") },
+                            onClick = {
+                                selectedCategoryId = null
+                                categoryExpanded = false
+                            }
+                        )
+                        availableCategories.forEach { category ->
+                            DropdownMenuItem(
+                                text = { Text(category.name) },
+                                onClick = {
+                                    selectedCategoryId = category.id
+                                    categoryExpanded = false
+                                }
+                            )
+                        }
+                    }
                 }
 
                 // Frequency dropdown
@@ -331,6 +424,45 @@ private fun AddScheduledDialog(
                     }
                 }
 
+                // Start and optional end date
+                OutlinedTextField(
+                    value = startText,
+                    onValueChange = { startText = it },
+                    label = { Text("Start date (YYYY-MM-DD)") },
+                    isError = startDate == null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = hasEndDate,
+                        onCheckedChange = {
+                            hasEndDate = it
+                            if (it && endText.isBlank()) endText = startText
+                        }
+                    )
+                    Text(
+                        "Ends on a date",
+                        modifier = Modifier.clickable {
+                            hasEndDate = !hasEndDate
+                            if (hasEndDate && endText.isBlank()) endText = startText
+                        }
+                    )
+                }
+                if (hasEndDate) {
+                    OutlinedTextField(
+                        value = endText,
+                        onValueChange = { endText = it },
+                        label = { Text("End date (YYYY-MM-DD)") },
+                        isError = endDate == null || (startDate != null && endDate < startDate),
+                        supportingText = if (endDate != null && startDate != null && endDate < startDate) {
+                            { Text("End date is before the start date") }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 // Memo
                 OutlinedTextField(
                     value = memo,
@@ -345,18 +477,21 @@ private fun AddScheduledDialog(
             Button(
                 onClick = {
                     val amount = parsePositiveCents(amountText) ?: return@Button
+                    val start = startDate ?: return@Button
+                    if (!datesValid) return@Button
                     val signedAmount = if (isExpense) -amount else amount
                     onConfirm(
                         selectedAccountId,
-                        null, // payeeId - could add payee selection
-                        selectedCategoryId,
+                        payeeText.trim().ifEmpty { null },
+                        selectedCategoryId?.takeIf { id -> availableCategories.any { it.id == id } },
                         signedAmount,
                         memo.takeIf { it.isNotBlank() },
                         selectedFrequency,
-                        nextDate
+                        start,
+                        endDate
                     )
                 },
-                enabled = parsePositiveCents(amountText) != null && selectedAccountId != 0L
+                enabled = parsePositiveCents(amountText) != null && selectedAccountId != 0L && datesValid
             ) {
                 Text("Add")
             }
@@ -369,3 +504,7 @@ private fun AddScheduledDialog(
     )
 }
 
+
+/** Parses a strict YYYY-MM-DD date, or null when it is malformed or not a real date. */
+private fun parseIsoDate(text: String): LocalDate? =
+    runCatching { LocalDate.parse(text.trim()) }.getOrNull()

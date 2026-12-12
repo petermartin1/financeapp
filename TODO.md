@@ -22,9 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
-2. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
-3. 1.1 Confirm the Chase CSV sign with one real export
+1. 0.36–0.44: remaining data-integrity and broken-flow items (import cancel, stale Performance tab, template "Use", …)
+2. 0.46–0.52: security, backup and export (invisible Setup errors, vault fsync, export splits, CSV formula injection)
+3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
+4. 1.1 Confirm the Chase CSV sign with one real export
+5. 2.1 Custom report date ranges
 
 ---
 
@@ -41,10 +43,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.35 Med — Scheduled-transaction dialog can't set category, payee, start or end date.** *(test ready)*
-      `selectedCategoryId` is never changed, payee is hard-coded null, start = today, end = null
-      (`ui/scheduled/ScheduledScreen.kt:141,242,248,350-351`). Every posted entry is uncategorized (invisible
-      to budgets), and H12's already-imported protection never applies without a payee.
 - [ ] **0.36 Med — Cancelling "Analyzing…" doesn't stop the import.** `cancelMapping()` resets state but
       not the running job, which may go on to `importWithMappings` (`ui/fileimport/ImportViewModel.kt:155-206`).
       Keep and cancel the `Job`.
