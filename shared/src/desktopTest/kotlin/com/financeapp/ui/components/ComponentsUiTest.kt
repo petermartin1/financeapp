@@ -30,7 +30,6 @@ import com.financeapp.domain.model.AccountType
 import com.financeapp.ui.theme.FinanceAppTheme
 import com.financeapp.ui.theme.ThemeMode
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -171,7 +170,6 @@ class AmountFieldUiTest {
         assertNull(cents)
     }
 
-    @Ignore("BUG NEW: AmountFieldCents resets its text to formatCentsToDecimal() whenever the parent feeds the new cents back, so after typing \"1\" the field holds \"1.00\" and a typed \".\" is refused")
     @Test
     fun `a stateful parent can type a decimal amount key by key into the cents field`() {
         var cents by mutableStateOf<Long?>(null)

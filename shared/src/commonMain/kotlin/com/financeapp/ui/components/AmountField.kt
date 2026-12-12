@@ -89,28 +89,22 @@ fun AmountFieldCents(
     isError: Boolean = false,
     errorMessage: String? = null
 ) {
-    // Convert cents to decimal string for display
-    var textValue by remember(amountCents) {
-        mutableStateOf(
-            if (amountCents != null) {
-                formatCentsToDecimal(amountCents)
-            } else {
-                ""
-            }
-        )
+    fun centsOf(text: String): Long? = if (text.isBlank()) null else parseDecimalToCents(text)
+    fun textOf(cents: Long?): String = if (cents != null) formatCentsToDecimal(cents) else ""
+
+    // Keep the user's own text ("1", "1.") while it still means the parent's amount; only
+    // replace it when the parent sets a different amount, so feeding the cents back as the
+    // user types doesn't reformat the field under them.
+    var textValue by remember { mutableStateOf(textOf(amountCents)) }
+    if (centsOf(textValue) != amountCents) {
+        textValue = textOf(amountCents)
     }
 
     AmountField(
         value = textValue,
         onValueChange = { newValue ->
             textValue = newValue
-            // Convert back to cents
-            val cents = if (newValue.isBlank()) {
-                null
-            } else {
-                parseDecimalToCents(newValue)
-            }
-            onAmountChange(cents)
+            onAmountChange(centsOf(newValue))
         },
         modifier = modifier,
         label = label,
