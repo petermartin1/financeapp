@@ -22,17 +22,19 @@ object ListContentTypes {
 }
 
 /**
- * Optimized items extension that automatically adds keys and content types
+ * Items extension that adds content types and, when [key] is given, stable keys.
+ * Without a [key] items are keyed by position (the LazyColumn default): a value-based
+ * default like hashCode() would crash on two equal items with a duplicate key.
  */
-inline fun <T> LazyListScope.optimizedItems(
+fun <T> LazyListScope.optimizedItems(
     items: List<T>,
     contentType: String = ListContentTypes.ITEM,
-    crossinline key: (T) -> Any = { it.hashCode() },
-    crossinline itemContent: @Composable LazyItemScope.(T) -> Unit
+    key: ((T) -> Any)? = null,
+    itemContent: @Composable LazyItemScope.(T) -> Unit
 ) {
     items(
         count = items.size,
-        key = { index -> key(items[index]) },
+        key = key?.let { k -> { index: Int -> k(items[index]) } },
         contentType = { contentType }
     ) { index ->
         itemContent(items[index])
@@ -40,17 +42,17 @@ inline fun <T> LazyListScope.optimizedItems(
 }
 
 /**
- * Optimized items with index
+ * Optimized items with index; keyed by position unless [key] is given.
  */
-inline fun <T> LazyListScope.optimizedItemsIndexed(
+fun <T> LazyListScope.optimizedItemsIndexed(
     items: List<T>,
     contentType: String = ListContentTypes.ITEM,
-    crossinline key: (index: Int, item: T) -> Any = { _, item -> item.hashCode() },
-    crossinline itemContent: @Composable LazyItemScope.(index: Int, item: T) -> Unit
+    key: ((index: Int, item: T) -> Any)? = null,
+    itemContent: @Composable LazyItemScope.(index: Int, item: T) -> Unit
 ) {
     items(
         count = items.size,
-        key = { index -> key(index, items[index]) },
+        key = key?.let { k -> { index: Int -> k(index, items[index]) } },
         contentType = { contentType }
     ) { index ->
         itemContent(index, items[index])

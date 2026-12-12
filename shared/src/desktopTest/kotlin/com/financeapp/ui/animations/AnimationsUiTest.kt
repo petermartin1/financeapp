@@ -34,7 +34,6 @@ import com.financeapp.ui.theme.FinanceAppTheme
 import com.financeapp.ui.theme.ThemeMode
 import org.junit.Rule
 import kotlin.math.abs
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -203,7 +202,6 @@ class InteractionAnimationsUiTest {
         assertTrue(alpha in 0.25f..0.75f, "alpha was $alpha")
     }
 
-    @Ignore("BUG NEW: Modifier.shake animates toward shakeOffset, which starts at 0f, so triggering it never moves the element")
     @Test
     fun `shake moves the element sideways when triggered`() {
         var trigger by mutableStateOf(false)
@@ -220,7 +218,6 @@ class InteractionAnimationsUiTest {
         assertTrue(moved, "the element never moved")
     }
 
-    @Ignore("BUG NEW: Modifier.hoverElevation never detects hover (isHovered is never set), so no shadow ever appears")
     @Test
     fun `hovering raises a shadow below the element`() {
         compose.setContent {

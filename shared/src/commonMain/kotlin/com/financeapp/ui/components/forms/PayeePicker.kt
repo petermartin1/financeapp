@@ -55,6 +55,10 @@ fun PayeePicker(
         }
     }
 
+    // Offer "Create" unless the typed name already exists (ignoring case).
+    val offerCreate = allowNewPayee && textValue.isNotBlank() &&
+        filteredPayees.none { it.name.equals(textValue, ignoreCase = true) }
+
     Column(modifier = modifier) {
         OutlinedTextField(
             value = textValue,
@@ -105,7 +109,9 @@ fun PayeePicker(
         )
 
         // Autocomplete suggestions dropdown
-        if (showSuggestions && (hasFocus || filteredPayees.isNotEmpty())) {
+        // Keep the list up after focus leaves while it still has something to click (a match or
+        // the "Create" row): clicking a row moves focus off the field before the click lands.
+        if (showSuggestions && (hasFocus || filteredPayees.isNotEmpty() || offerCreate)) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -129,48 +135,43 @@ fun PayeePicker(
                     }
 
                     // Show "Create new payee" option if enabled
-                    if (allowNewPayee && textValue.isNotBlank()) {
-                        val exactMatch = filteredPayees.any {
-                            it.name.equals(textValue, ignoreCase = true)
-                        }
-                        if (!exactMatch) {
-                            item {
-                                Surface(
+                    if (offerCreate) {
+                        item {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onNewPayee(textValue)
+                                        showSuggestions = false
+                                    }
+                            ) {
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            onNewPayee(textValue)
-                                            showSuggestions = false
-                                        }
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Person,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
+                                    Icon(
+                                        Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "Create \"$textValue\"",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.primary
                                         )
-                                        Column {
-                                            Text(
-                                                text = "Create \"$textValue\"",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = "New payee",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        Text(
+                                            text = "New payee",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
-                                HorizontalDivider()
                             }
+                            HorizontalDivider()
                         }
                     }
 

@@ -73,19 +73,8 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **0.60 Low — Bulk "Mark Uncleared" is unreachable.** `BulkActionToolbarExtended` takes
       `onMarkUncleared` but renders no control (`BulkActionToolbarUiTest`). The screen-side reconciled
       confirm (0.33) is already wired, so only the toolbar button is missing.
-- [ ] **0.61 Med — PayeePicker's "Create" never fires with no matching payee.** Pressing it moves
-      focus off the field, the list hides, and `onNewPayee` is never called (`PayeePickerUiTest`).
-- [ ] **0.62 Med — AmountFieldCents fights the user's typing.** It resets its text to the formatted
-      value whenever the parent feeds the cents back, so "1" becomes "1.00" and a typed "." is refused
-      (`ComponentsUiTest`).
-- [ ] **0.63 Low — ValidatedTextField only "blurs" on dispose,** so with `validateOnChange=false`
-      leaving the field never shows its error (`ValidatedTextFieldUiTest`).
 - [ ] **0.64 Med — The navigation rail doesn't scroll.** In a 768px-tall window Investments, Import,
       Connections, Backup and Settings are clipped off and can't be clicked (`AppNavigationRailUiTest`).
-- [ ] **0.65 Med — `optimizedItems`/`optimizedItemsIndexed` key by `hashCode()`,** so two equal items
-      (two identical rows) crash LazyColumn with a duplicate key (`LazyListOptimizationsUiTest`).
-- [ ] **0.66 Low — `Modifier.shake` and `Modifier.hoverElevation` do nothing** (shake animates toward
-      an offset that starts at 0; hover is never detected) (`AnimationsUiTest`).
 - [ ] **0.69 Low — Flaky tests.** `AppViewModelTest` and `VaultViewModelAutoLockTest` sometimes fail
       with "Dispatchers.Main is used concurrently with setting it" (a coroutine leaking from an
       earlier test); `AccountRepositoryTest` races `AccountRepositoryImpl`'s init refresh on

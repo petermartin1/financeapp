@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.financeapp.ui.animations.shake
@@ -64,6 +65,7 @@ fun ValidatedTextField(
     var validationState by remember { mutableStateOf<ValidationState>(ValidationState.Idle) }
     var hasBeenBlurred by remember { mutableStateOf(false) }
     var showError by remember { mutableStateOf(false) }
+    var wasFocused by remember { mutableStateOf(false) }
 
     // Validate function
     fun validate(text: String): ValidationState {
@@ -117,6 +119,17 @@ fun ValidatedTextField(
             visualTransformation = visualTransformation,
             modifier = Modifier
                 .fillMaxWidth()
+                .onFocusChanged { focus ->
+                    // Leaving the field ("blur") validates it and shows any error from then on.
+                    if (focus.isFocused) {
+                        wasFocused = true
+                    } else if (wasFocused) {
+                        wasFocused = false
+                        hasBeenBlurred = true
+                        validationState = validate(value)
+                        showError = validationState is ValidationState.Invalid
+                    }
+                }
                 .shake(isError),
             supportingText = {
                 AnimatedVisibility(
@@ -134,16 +147,6 @@ fun ValidatedTextField(
                 }
             }
         )
-    }
-
-    // Trigger validation on blur
-    DisposableEffect(Unit) {
-        onDispose {
-            if (!hasBeenBlurred) {
-                hasBeenBlurred = true
-                validationState = validate(value)
-            }
-        }
     }
 }
 

@@ -3,8 +3,11 @@ package com.financeapp.ui.animations
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +86,8 @@ fun Modifier.hoverElevation(
     hoveredElevation: Float = 8f,
     animationDuration: Int = 150
 ): Modifier = composed {
-    var isHovered by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
 
     val elevation by animateFloatAsState(
         targetValue = if (isHovered) hoveredElevation else 0f,
@@ -91,9 +95,11 @@ fun Modifier.hoverElevation(
         label = "hover_elevation"
     )
 
-    this.graphicsLayer {
-        shadowElevation = elevation
-    }
+    this
+        .hoverable(interactionSource)
+        .graphicsLayer {
+            shadowElevation = elevation
+        }
 }
 
 /**
@@ -150,23 +156,29 @@ fun Modifier.shimmer(): Modifier {
  */
 @Composable
 fun Modifier.shake(trigger: Boolean): Modifier {
-    var shakeOffset by remember { mutableStateOf(0f) }
+    val offset = remember { Animatable(0f) }
 
-    val offset by animateFloatAsState(
-        targetValue = if (trigger) shakeOffset else 0f,
-        animationSpec = repeatable(
-            iterations = 3,
-            animation = tween(50, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shake_offset",
-        finishedListener = {
-            shakeOffset = if (shakeOffset == 10f) -10f else 10f
+    // Each time trigger turns true, wiggle left/right a few times and settle back at rest.
+    LaunchedEffect(trigger) {
+        if (trigger) {
+            offset.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 300
+                    10f at 50 using LinearEasing
+                    -10f at 100 using LinearEasing
+                    10f at 150 using LinearEasing
+                    -10f at 200 using LinearEasing
+                    5f at 250 using LinearEasing
+                }
+            )
+        } else {
+            offset.snapTo(0f)
         }
-    )
+    }
 
     return this.graphicsLayer {
-        translationX = if (trigger) offset else 0f
+        translationX = offset.value
     }
 }
 

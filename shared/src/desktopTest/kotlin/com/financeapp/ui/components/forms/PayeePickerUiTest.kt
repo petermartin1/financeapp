@@ -13,7 +13,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.financeapp.domain.model.Payee
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -66,7 +65,6 @@ class PayeePickerUiTest {
         compose.onNodeWithText("Auto-categorized").assertExists()
     }
 
-    @Ignore("BUG NEW: with no matching payee, pressing 'Create' moves focus off the field, the list hides (hasFocus || matches) and onNewPayee never fires")
     @Test
     fun anUnknownNameOffersToCreateIt() {
         show()
