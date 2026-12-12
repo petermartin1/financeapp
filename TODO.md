@@ -135,9 +135,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 - [ ] **5.1 Med — Auto-categorize existing transactions in bulk** with the category predictor.
       Today it only suggests during import, so old history stays uncategorized.
-- [ ] **5.2 Med — Multi-currency: decide.** `Account.currency` exists but there are no exchange
-      rates, so net worth adds EUR to USD as if they were the same. If you have no foreign
-      accounts, hide the field (cheap). Otherwise add manual rates and convert to a base currency.
 - [ ] **5.3 Low — Drag and drop files onto the window to import.** Small convenience. It was
       deferred because the Compose APIs were experimental; check whether they're stable now.
 - [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).
@@ -197,4 +194,9 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - L23: prices are stored in whole cents, so sub-cent NAV precision is lost. The error is under half
   a cent per share; fixing it would mean migrating every stored price.
 - Full backups (`.fabackup`) don't include OS-keystore bank logins or `preferences.properties`.
-- Net worth adds different currencies without conversion (until 5.2).
+- Single currency (decided in 5.2, 2026-12): every account is USD. `Account.currency` is not
+  editable in the UI (new accounts are always USD), and there are no exchange rates, so totals
+  never mix currencies. The one way a foreign amount could get in, an OFX statement whose
+  `CURDEF` differs from the account's currency, is refused (file import and bank sync), so EUR is
+  never stored or summed as USD. Real multi-currency (manual rates, a base currency, converted
+  net worth and reports) is not planned; re-open only if a foreign account is actually needed.

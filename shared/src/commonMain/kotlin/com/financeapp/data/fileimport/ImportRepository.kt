@@ -78,9 +78,9 @@ class ImportRepository(
             ofxParser.parseStatements(content).getOrElse { return@withContext Result.failure(it) }
         } else emptyList()
         val sections = bank.map { s ->
-            ImportSection(ofxSectionLabel(s.account), s.account.accountId, s.transactions, s.skippedTransactions)
+            ImportSection(ofxSectionLabel(s.account), s.account.accountId, s.transactions, s.skippedTransactions, currency = s.account.currency)
         } + investment.map { s ->
-            ImportSection(ofxSectionLabel(s.account), s.account.accountId, emptyList(), s.skippedTransactions, s.transactions)
+            ImportSection(ofxSectionLabel(s.account), s.account.accountId, emptyList(), s.skippedTransactions, s.transactions, s.account.currency)
         }
         Result.success(sections.singleOrNull()?.toParsedImport() ?: ParsedImport(emptyList(), 0, sections = sections))
     }
@@ -166,6 +166,7 @@ class ImportRepository(
         }
 
         val importResult = parseResult.getOrThrow()
+        currencyMismatch(importResult.account.currency, accountId)?.let { return@withContext Result.failure(it) }
         importTransactions(importResult.transactions, accountId, skippedRows = importResult.skippedTransactions)
     }
 
@@ -180,8 +181,15 @@ class ImportRepository(
         accountId: Long
     ): Result<ImportSummary> = withContext(ioDispatcher) {
         val parsed = ofxParser.parse(content).getOrElse { return@withContext Result.failure(it) }
+        currencyMismatch(parsed.account.currency, accountId)?.let { return@withContext Result.failure(it) }
         val mappings = unattendedMappings(parsed.transactions).getOrElse { return@withContext Result.failure(it) }
         importWithMappings(parsed.transactions, accountId, mappings, skippedRows = parsed.skippedTransactions)
+    }
+
+    /** Refuses a statement whose currency differs from the target account's (TODO 5.2). */
+    private suspend fun currencyMismatch(fileCurrency: String, accountId: Long): ImportError.CurrencyMismatch? {
+        val account = accountRepository.getAccountById(accountId) ?: return null
+        return currencyMismatchMessage(fileCurrency, account.name, account.currency)?.let { ImportError.CurrencyMismatch(it) }
     }
 
     private suspend fun unattendedMappings(

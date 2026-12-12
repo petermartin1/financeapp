@@ -131,7 +131,9 @@ data class ParsedImport(
      */
     val sections: List<ImportSection> = emptyList(),
     /** Brokerage statement rows (OFX INVSTMTRS), imported as trades rather than as register rows (TODO 3.3). */
-    val investmentTransactions: List<ImportedInvestmentTransaction> = emptyList()
+    val investmentTransactions: List<ImportedInvestmentTransaction> = emptyList(),
+    /** The file's statement currency (OFX CURDEF); null for formats that don't state one (QIF, CSV). */
+    val currency: String? = null
 )
 
 /** One account's part of a file that holds several accounts. */
@@ -140,15 +142,34 @@ data class ImportSection(
     val accountNumber: String?,
     val transactions: List<ImportedTransaction>,
     val skippedRows: Int,
-    val investmentTransactions: List<ImportedInvestmentTransaction> = emptyList()
+    val investmentTransactions: List<ImportedInvestmentTransaction> = emptyList(),
+    val currency: String? = null
 ) {
     val rowCount: Int get() = transactions.size + investmentTransactions.size
 
-    fun toParsedImport() = ParsedImport(transactions, skippedRows, accountNumber, investmentTransactions = investmentTransactions)
+    fun toParsedImport() =
+        ParsedImport(transactions, skippedRows, accountNumber, investmentTransactions = investmentTransactions, currency = currency)
 }
 
 sealed class ImportError : Exception() {
     data class ParseError(override val message: String) : ImportError()
     data class UnsupportedFormat(override val message: String) : ImportError()
     data class InvalidData(override val message: String) : ImportError()
+
+    /** The statement is in a different currency than the target account (TODO 5.2: no conversion). */
+    data class CurrencyMismatch(override val message: String) : ImportError()
+}
+
+/**
+ * Null when a statement in [fileCurrency] may go into an account kept in [accountCurrency];
+ * otherwise the message explaining why not. The app is single-currency (TODO 5.2): it has no
+ * exchange rates, so foreign amounts would be stored and summed as if they were the account's own.
+ * A null [fileCurrency] (the file doesn't say) is allowed.
+ */
+fun currencyMismatchMessage(fileCurrency: String?, accountName: String, accountCurrency: String): String? {
+    val file = fileCurrency?.trim()?.uppercase()?.ifEmpty { null } ?: return null
+    val account = accountCurrency.trim().uppercase()
+    if (file == account) return null
+    return "This statement is in $file, but $accountName is kept in $account. The app doesn't convert " +
+        "currencies, so these amounts would be counted as $account. Import refused."
 }
