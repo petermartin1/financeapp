@@ -127,8 +127,10 @@ class VaultViewModel(
 
     fun setUp(password: CharArray) {
         scope.launch {
-            val result = keyVault.setUp(password)
+            val result = reportingFailure("Couldn't create your vault") { keyVault.setUp(password) }
+                ?: return@launch
             _recoveryToShow.value = result.recoveryKey
+            _error.value = null
             noteActivity()
             _gate.value = VaultGate.Unlocked
         }
@@ -136,12 +138,29 @@ class VaultViewModel(
 
     fun migrate(password: CharArray) {
         scope.launch {
-            val result = migration.migrate(password)
+            val result = reportingFailure("Couldn't secure your data") { migration.migrate(password) }
+                ?: return@launch
             _recoveryToShow.value = result.recoveryKey
+            _error.value = null
             noteActivity()
             _gate.value = VaultGate.Unlocked
         }
     }
+
+    /**
+     * Runs a pre-unlock vault action, showing any failure in [error]. The app-wide error bus is
+     * only collected after unlock, so without this a failed setup, migration or recovery reset
+     * would leave the user on the same screen with no explanation (TODO 0.46).
+     */
+    private suspend fun <T> reportingFailure(what: String, action: suspend () -> T): T? =
+        try {
+            action()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            com.financeapp.ui.error.CrashLog.record(what, e)
+            _error.value = "$what: ${e.message ?: e::class.simpleName}. Please try again."
+            null
+        }
 
     fun unlock(password: CharArray) {
         scope.launch { attemptUnlock(password) }
@@ -171,7 +190,10 @@ class VaultViewModel(
 
     fun unlockWithRecovery(code: String, newPassword: CharArray) {
         scope.launch {
-            if (keyVault.resetPasswordWithRecovery(code, newPassword)) {
+            val reset = reportingFailure("Couldn't reset your password") {
+                keyVault.resetPasswordWithRecovery(code, newPassword)
+            } ?: return@launch
+            if (reset) {
                 // Same as a password unlock: clear the failed-attempt counter and start a fresh idle
                 // period, or the stale activity timestamp re-locks the vault on the next tick (M14).
                 appLock.resetFailedAttempts()

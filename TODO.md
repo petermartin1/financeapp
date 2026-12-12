@@ -79,9 +79,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Security, backup and export
 
-- [ ] **0.46 Med — Errors from Setup, Migrate and recovery are invisible.** `AppErrorBus` is only
-      collected after unlock (`App.kt`), so a failure in `VaultViewModel.setUp`/`migrate` shows nothing.
-      (An unreadable vault or key store at launch is now shown on the loading screen.)
 - [ ] **0.47 Med — `vault.json` is replaced without fsync** (`desktopMain/.../DesktopVaultStore.kt:30-41`). A
       power cut after setup or recovery reset can leave it empty → lockout. `fd.sync()` before the
       atomic move, fsync the directory, keep a `.bak`. Same for `finance.config` and preferences.

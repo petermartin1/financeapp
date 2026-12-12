@@ -292,4 +292,59 @@ class VaultViewModelTest {
             "the user must see why the app can't open")
         assertNotNull(vm.error.value)
     }
+
+    // --- TODO 0.46: failures in Setup / Migrate / recovery must reach the screen ---
+
+    private class FailingWriteStore(private val inner: VaultStore = InMemoryVaultStore()) : VaultStore by inner {
+        var failWrites = true
+        override suspend fun write(vault: VaultFile) {
+            if (failWrites) throw java.io.IOException("disk full") else inner.write(vault)
+        }
+    }
+
+    @Test
+    fun `a setup whose vault can't be saved shows why and stays on setup`() = runTest {
+        val failing = FailingWriteStore()
+        val vm = vm(keyVault = KeyVault(failing, cheap))
+        assertEquals(VaultGate.Setup, vm.gate.value)
+        vm.setUp(password.toCharArray())
+        assertEquals(VaultGate.Setup, vm.gate.value)
+        assertTrue(vm.error.value!!.contains("disk full"), vm.error.value)
+        assertNull(vm.recoveryToShow.value)
+    }
+
+    @Test
+    fun `a migration whose vault can't be saved shows why and stays on migrate`() = runTest {
+        var deleted = 0
+        val vm = vm(keyVault = KeyVault(FailingWriteStore(), cheap), legacyKey = "legacyKey==", onMigrated = { deleted++ })
+        assertEquals(VaultGate.Migrate, vm.gate.value)
+        vm.migrate(password.toCharArray())
+        assertEquals(VaultGate.Migrate, vm.gate.value)
+        assertTrue(vm.error.value!!.contains("disk full"), vm.error.value)
+        assertEquals(0, deleted, "the old key must be kept when migration fails")
+    }
+
+    @Test
+    fun `a recovery reset whose vault can't be saved shows why and stays locked`() = runTest {
+        val failing = FailingWriteStore()
+        failing.failWrites = false
+        val shown = KeyVault(failing, cheap).setUp(password.toCharArray()).recoveryKey!!
+        failing.failWrites = true
+        val vm = vm(keyVault = KeyVault(failing, cheap))
+        vm.unlockWithRecovery(shown.display, "a brand new passphrase here".toCharArray())
+        assertEquals(VaultGate.Locked, vm.gate.value)
+        assertTrue(vm.error.value!!.contains("disk full"), vm.error.value)
+    }
+
+    @Test
+    fun `a successful setup after a failed one clears the error`() = runTest {
+        val failing = FailingWriteStore()
+        val vm = vm(keyVault = KeyVault(failing, cheap))
+        vm.setUp(password.toCharArray())
+        assertNotNull(vm.error.value)
+        failing.failWrites = false
+        vm.setUp(password.toCharArray())
+        assertEquals(VaultGate.Unlocked, vm.gate.value)
+        assertNull(vm.error.value)
+    }
 }

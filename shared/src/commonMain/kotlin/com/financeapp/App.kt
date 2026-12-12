@@ -99,11 +99,13 @@ fun App(onRequestExit: () -> Unit = {}) {
                     }
                     VaultGate.Setup -> VaultSetupScreen(
                         vaultViewModel::checkStrength,
-                        vaultViewModel::setUp
+                        error = vaultError,
+                        onCreate = vaultViewModel::setUp
                     )
                     VaultGate.Migrate -> VaultMigrateScreen(
                         vaultViewModel::checkStrength,
-                        vaultViewModel::migrate
+                        error = vaultError,
+                        onMigrate = vaultViewModel::migrate
                     )
                     VaultGate.Locked -> VaultUnlockScreen(
                         vaultError,
