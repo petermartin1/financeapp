@@ -15,20 +15,36 @@ import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.CategoryUsage
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesScreen(
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Bulk auto-categorize of existing transactions (TODO 5.1); the action is hidden when null. */
+    autoCategorize: AutoCategorizeViewModel? = null
 ) {
     val viewModel: CategoriesViewModel = koinInject()
     val uiState by viewModel.uiState.collectAsState()
     val pendingDelete by viewModel.pendingDelete.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    val autoState = autoCategorize?.uiState?.collectAsState()?.value
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+
+    LaunchedEffect(autoState?.appliedCount) {
+        val count = autoState?.appliedCount ?: return@LaunchedEffect
+        // Shown from its own scope: clearing the result re-keys this effect and would cancel it.
+        snackbarScope.launch {
+            snackbarHostState.showSnackbar(if (count == 1) "Categorized 1 transaction" else "Categorized $count transactions")
+        }
+        autoCategorize.clearResult()
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Categories") },
@@ -38,6 +54,9 @@ fun CategoriesScreen(
                     }
                 },
                 actions = {
+                    if (autoCategorize != null) {
+                        TextButton(onClick = { autoCategorize.start() }) { Text("Auto-categorize") }
+                    }
                     IconButton(onClick = { showAddDialog = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Add Category")
                     }
@@ -75,6 +94,17 @@ fun CategoriesScreen(
             targets = uiState.categories.filter { it.id != pending.category.id && it.type == pending.category.type },
             onDismiss = { viewModel.cancelDelete() },
             onConfirm = { viewModel.confirmDelete(it) }
+        )
+    }
+
+    if (autoCategorize != null && autoState?.isOpen == true) {
+        AutoCategorizeDialog(
+            state = autoState,
+            onToggle = autoCategorize::toggle,
+            onSelectAll = autoCategorize::selectAll,
+            onSelectNone = autoCategorize::selectNone,
+            onApply = autoCategorize::apply,
+            onDismiss = autoCategorize::dismiss
         )
     }
 

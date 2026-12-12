@@ -130,8 +130,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 5. Transactions, import and search
 
-- [ ] **5.1 Med — Auto-categorize existing transactions in bulk** with the category predictor.
-      Today it only suggests during import, so old history stays uncategorized.
 - [ ] **5.3 Low — Drag and drop files onto the window to import.** Small convenience. It was
       deferred because the Compose APIs were experimental; check whether they're stable now.
 - [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).

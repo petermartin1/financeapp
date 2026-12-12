@@ -197,6 +197,7 @@ private fun MainContent(onRequestExit: () -> Unit) {
     val tagsViewModel: TagsViewModel = koinInject()
     val accountsViewModel: AccountsViewModel = koinInject()
     val categoriesViewModel: CategoriesViewModel = koinInject()
+    val autoCategorizeViewModel: com.financeapp.ui.categories.AutoCategorizeViewModel = koinInject()
     val dashboardViewModel: DashboardViewModel = koinInject()
     val alertsViewModel: com.financeapp.ui.alerts.AlertsViewModel = koinInject()
     val templatesViewModel: TemplatesViewModel = koinInject()
@@ -223,6 +224,12 @@ private fun MainContent(onRequestExit: () -> Unit) {
     DisposableEffect(importActive) {
         if (importActive) vaultViewModel.beginBusy()
         onDispose { if (importActive) vaultViewModel.endBusy() }
+    }
+
+    // Auto-categorize (TODO 5.1): only scanning/applying holds off the idle auto-lock; an open
+    // review does not, and it is dismissed when the vault locks.
+    LaunchedEffect(autoCategorizeViewModel, vaultViewModel) {
+        com.financeapp.ui.categories.linkAutoCategorizeToVault(autoCategorizeViewModel, vaultViewModel)
     }
 
     // Navigation functions
@@ -341,7 +348,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
                 }
                 Screen.CATEGORIES -> CategoriesScreen(
                     onBack = navigateBack,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    autoCategorize = autoCategorizeViewModel
                 )
                 Screen.IMPORT -> ImportScreen(
                     viewModel = importViewModel,
