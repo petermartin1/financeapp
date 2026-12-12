@@ -288,12 +288,21 @@ class ExportRepository(
         return "$sign$dollars.${remainder.toString().padStart(2, '0')}"
     }
 
-    private fun escapeCsv(value: String): String {
-        return if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+    /**
+     * Quotes a text field for CSV, and neutralises text a spreadsheet would run as a formula by
+     * prefixing it with `'` (TODO 0.50). Only text goes through here; amounts are written as-is.
+     */
+    private fun escapeCsv(raw: String): String {
+        val value = if (raw.isNotEmpty() && raw[0] in FORMULA_TRIGGERS) "'$raw" else raw
+        return if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
             "\"${value.replace("\"", "\"\"")}\""
         } else {
             value
         }
+    }
+
+    private companion object {
+        val FORMULA_TRIGGERS = setOf('=', '+', '-', '@', '\t', '\r')
     }
 
     private fun escapeXml(value: String): String {

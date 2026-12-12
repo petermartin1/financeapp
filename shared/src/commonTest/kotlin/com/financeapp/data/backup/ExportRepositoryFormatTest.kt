@@ -153,7 +153,6 @@ class ExportRepositoryFormatTest {
         assertEquals("Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled,Transfer\n", content)
     }
 
-    @Ignore("BUG 0.50: CSV export allows formula injection; text starting with = + - @ must be prefixed with '")
     @Test
     fun `text that a spreadsheet would run as a formula is neutralised`() {
         txn(account(), -100, memo = "=HYPERLINK(\"http://evil\",\"x\")", payeeId = payee("@SUM(A1)"))
@@ -162,7 +161,24 @@ class ExportRepositoryFormatTest {
         assertTrue(row.contains("'=HYPERLINK"), row)
     }
 
-    @Ignore("BUG 0.50: a carriage return in a field is not quoted, so the row splits in spreadsheets")
+    @Test
+    fun `text starting with plus, minus, tab or carriage return is neutralised too, in every CSV export`() {
+        val checking = account("+Main")
+        txn(checking, -100, memo = "-2+3")
+        txn(checking, -200, memo = "\tcmd")
+        txn(checking, -300, memo = "\rcmd")
+        category("=Evil")
+        val content = csv().first
+        val rows = content.trimEnd('\n').split('\n').drop(1)   // split on \n only: one field holds a \r
+        assertEquals(3, rows.size, content)
+        assertTrue(rows.all { it.startsWith("2026-03-15,'+Main,") }, content)
+        assertTrue(rows.any { it.contains(",-1.00,'-2+3,") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains(",-2.00,'\tcmd,") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains(",-3.00,\"'\rcmd\",") }, rows.joinToString("\n"))
+        assertTrue(export.exportAccounts().first.contains("\n'+Main,CHECKING"))
+        assertTrue(export.exportCategories().first.contains("\n'=Evil,EXPENSE"))
+    }
+
     @Test
     fun `a carriage return inside a field is quoted`() {
         txn(account(), -100, memo = "a\rb")
