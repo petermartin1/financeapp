@@ -125,4 +125,35 @@ class GoalRepositoryTest {
         goals.createGoal("Hawaii", 100_000, accountId, deadlineMs = null)
         assertFalse(goals.getGoalsWithProgress().first().single().accountClosed)
     }
+
+    @Test
+    fun `goal on an investment account counts its holdings, like net worth (TODO 0_22)`() = runTest {
+        val investments = InvestmentRepositoryImpl(database, dispatcher)
+        val goalsWithHoldings = GoalRepositoryImpl(database, accounts, dispatcher, investmentRepository = investments)
+        val brokerageId = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+        transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = brokerageId, amount = 100_000))
+        // Priced holding: 10 shares at $100 = $1,000 market value (cost $800).
+        investments.addHoldingPurchase(brokerageId, "AAPL", null, 10.0, 80_000, 0L, null, null)
+        investments.updatePrice("AAPL", 10_000, 1L)
+        // Unpriced holding counts at cost basis, never $0.
+        investments.addHoldingPurchase(brokerageId, "ZZZ", null, 1.0, 50_000, 0L, null, null)
+        // A holding in another account must not count.
+        investments.addHoldingPurchase(accountId, "MSFT", null, 1.0, 70_000, 0L, null, null)
+        accounts.notifyBalancesChanged()
+        goalsWithHoldings.createGoal("Retire", 1_000_000, brokerageId, deadlineMs = null)
+
+        val g = goalsWithHoldings.getGoalsWithProgress().first().single()
+        assertEquals(100_000 + 100_000 + 50_000, g.progress.currentCents)
+        assertEquals(25, g.progress.percent)
+    }
+
+    @Test
+    fun `goal progress refreshes when a holding is added (TODO 0_22)`() = runTest {
+        val investments = InvestmentRepositoryImpl(database, dispatcher)
+        val goalsWithHoldings = GoalRepositoryImpl(database, accounts, dispatcher, investmentRepository = investments)
+        goalsWithHoldings.createGoal("Retire", 100_000, accountId, deadlineMs = null)
+        assertEquals(0, goalsWithHoldings.getGoalsWithProgress().first().single().progress.currentCents)
+        investments.addHoldingPurchase(accountId, "AAPL", null, 1.0, 40_000, 0L, null, null)
+        assertEquals(40_000, goalsWithHoldings.getGoalsWithProgress().first().single().progress.currentCents)
+    }
 }

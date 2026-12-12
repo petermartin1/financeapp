@@ -7,12 +7,15 @@ import com.financeapp.domain.model.GoalWithProgress
 import com.financeapp.domain.model.SavingsGoal
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.GoalRepository
+import com.financeapp.domain.repository.InvestmentRepository
+import com.financeapp.domain.reporting.computeNetWorth
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -30,12 +33,19 @@ class GoalRepositoryImpl(
     private val database: Database,
     private val accountRepository: AccountRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    // Goal progress on an investment account must include its holdings, valued exactly as net worth
+    // values them (market value, else cost basis) — cash alone shows a $50k brokerage as ~2% (TODO 0.22).
+    private val investmentRepository: InvestmentRepository? = null
 ) : GoalRepository {
     private val goalsChanged = MutableStateFlow(0L)
 
     override fun getGoalsWithProgress(): Flow<List<GoalWithProgress>> =
-        combine(goalsChanged, accountRepository.getAccountsWithBalances()) { _, accountsWithBalances ->
+        combine(
+            goalsChanged,
+            accountRepository.getAccountsWithBalances(),
+            investmentRepository?.getPortfolio() ?: flowOf(emptyList())
+        ) { _, accountsWithBalances, holdings ->
             val (goals, closedAccountNames) = withContext(ioDispatcher) {
                 transaction(database) {
                     val goals = SavingsGoals.selectAll()
@@ -60,7 +70,7 @@ class GoalRepositoryImpl(
                     goal = goal,
                     progress = GoalProgressCalculator.calculate(
                         targetCents = goal.targetAmountCents,
-                        balanceCents = linked?.balance,
+                        balanceCents = linked?.let { computeNetWorth(listOf(it), holdings) },
                         createdAtMs = goal.createdAtMs,
                         deadlineMs = goal.deadlineMs,
                         nowMs = now

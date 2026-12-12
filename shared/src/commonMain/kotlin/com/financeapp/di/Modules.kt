@@ -146,7 +146,7 @@ val sharedModule = module {
     single<SubscriptionRepository> { SubscriptionRepositoryImpl(get(), get(), get(), get()) }
     single { SubscriptionScanService(get(), get()) }
     // args: database, accountRepository
-    single<GoalRepository> { GoalRepositoryImpl(get(), get()) }
+    single<GoalRepository> { GoalRepositoryImpl(get(), get(), investmentRepository = get()) }
     single {
         ImportRepository(get(), get(), get(), get(), get(), get(), get(), categoryPredictionService = get())
     }
