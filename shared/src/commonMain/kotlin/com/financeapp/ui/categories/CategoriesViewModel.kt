@@ -64,6 +64,13 @@ class CategoriesViewModel(
         }
     }
 
+    /** Marks [category] as tax-related or not, for the tax summary report (TODO 2.4). */
+    fun setTaxRelated(category: Category, taxRelated: Boolean) {
+        scope.launch {
+            categoryRepository.updateCategory(category.copy(isTaxRelated = taxRelated))
+        }
+    }
+
     private val _pendingDelete = MutableStateFlow<PendingCategoryDelete?>(null)
     val pendingDelete: StateFlow<PendingCategoryDelete?> = _pendingDelete
 

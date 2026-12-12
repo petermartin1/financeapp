@@ -232,4 +232,17 @@ class CategoriesScreenUiTest {
         assertEquals(listOf("Housing"), names())
         assertEquals(housing, runBlocking { TransactionRepositoryImpl(database, dispatcher).getTransactionById(txnId) }?.categoryId)
     }
+
+    @Test
+    fun `the Tax chip marks a category as tax-related and back`() {
+        val id = runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = "Charity")) }
+        show()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Charity").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText("Tax").performClick()
+        compose.waitUntil(5_000) { runBlocking { categories.getCategoryById(id)?.isTaxRelated == true } }
+
+        compose.onNodeWithText("Tax").performClick()
+        compose.waitUntil(5_000) { runBlocking { categories.getCategoryById(id)?.isTaxRelated == false } }
+    }
 }

@@ -31,12 +31,15 @@ import com.financeapp.ui.components.charts.*
 import com.financeapp.ui.components.forms.DatePickerField
 import com.financeapp.ui.transactions.EditTransactionDialog
 import kotlinx.coroutines.launch
+import com.financeapp.SaveOutcome
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(
     viewModel: ReportsViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Asks where to save an exported report and writes it (the tax summary CSV). */
+    onSaveFile: (content: String, filename: String) -> SaveOutcome = { _, _ -> SaveOutcome.CANCELLED }
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -139,6 +142,11 @@ fun ReportsScreen(
                     ReportType.NET_WORTH -> NetWorthReportView(
                         report = uiState.netWorthReport,
                         monthNames = monthNames
+                    )
+                    ReportType.TAX_SUMMARY -> TaxSummaryReportView(
+                        report = uiState.taxSummaryReport,
+                        exportMessage = uiState.exportMessage,
+                        onExport = { viewModel.exportTaxSummary(onSaveFile) }
                     )
                 }
             }
@@ -675,6 +683,77 @@ private fun NetWorthReportView(
                     values = report.history.map { it.netWorth / 100f },
                     modifier = Modifier.fillMaxWidth().height(240.dp)
                 )
+            }
+        }
+    }
+}
+
+/** Tax-related categories with their totals, and a CSV export (TODO 2.4). */
+@Composable
+private fun TaxSummaryReportView(
+    report: TaxSummaryReport,
+    exportMessage: String?,
+    onExport: () -> Unit
+) {
+    if (report.categories.isEmpty()) {
+        EmptyReportMessage(
+            "No tax-related transactions for this period.\n" +
+                "Mark categories as tax-related with the Tax chip on the Categories screen."
+        )
+        return
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    report.range?.let {
+                        Text("${it.start} to ${it.end}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Tax-related income")
+                        Text(formatCurrency(report.totalIncome), fontWeight = FontWeight.Bold)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Tax-related expenses")
+                        Text(formatCurrency(report.totalExpenses), fontWeight = FontWeight.Bold)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(onClick = onExport) { Text("Export CSV") }
+                        exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+        items(report.categories, key = { it.categoryId }) { category ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(category.categoryName, style = MaterialTheme.typography.bodyLarge)
+                        val n = category.lines.size
+                        Text(
+                            "$n transaction" + if (n == 1) "" else "s",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    // Shown as money in (income) or money spent (expenses), like the totals above.
+                    val shown = if (category.type == CategoryType.INCOME) category.totalCents else -category.totalCents
+                    Text(formatCurrency(shown), fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

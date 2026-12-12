@@ -62,6 +62,7 @@ fun CategoriesScreen(
             CategoriesList(
                 categories = uiState.categories,
                 onDeleteCategory = { viewModel.requestDelete(it) },
+                onTaxRelatedChange = { category, tax -> viewModel.setTaxRelated(category, tax) },
                 modifier = Modifier.padding(padding)
             )
         }
@@ -122,6 +123,7 @@ private fun EmptyCategoriesContent(
 private fun CategoriesList(
     categories: List<Category>,
     onDeleteCategory: (Category) -> Unit,
+    onTaxRelatedChange: (Category, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val groupedCategories = categories.groupBy { it.type }
@@ -146,7 +148,8 @@ private fun CategoriesList(
                 items(typeCategories) { category ->
                     CategoryCard(
                         category = category,
-                        onDelete = { onDeleteCategory(category) }
+                        onDelete = { onDeleteCategory(category) },
+                        onTaxRelatedChange = { onTaxRelatedChange(category, it) }
                     )
                 }
             }
@@ -157,7 +160,8 @@ private fun CategoriesList(
 @Composable
 private fun CategoryCard(
     category: Category,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onTaxRelatedChange: (Boolean) -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth()
@@ -187,12 +191,20 @@ private fun CategoryCard(
                 )
             }
 
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Delete",
-                    tint = MaterialTheme.colorScheme.error
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Included in the tax summary report (TODO 2.4).
+                FilterChip(
+                    selected = category.isTaxRelated,
+                    onClick = { onTaxRelatedChange(!category.isTaxRelated) },
+                    label = { Text("Tax") }
                 )
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Delete",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
     }

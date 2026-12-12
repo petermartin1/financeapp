@@ -73,8 +73,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 2. Reports and planning
 
-- [ ] **2.4 Med — Tax summary.** Mark categories as tax-related, then show an annual summary and
-      export it. Needs 2.1.
 - [ ] **2.5 Med — Report export (CSV first, PDF later).** For the spending, income/expense and
       net-worth reports. CSV is cheap. PDF takes much more work for little extra benefit.
 - [ ] **2.6 Med — Year-over-year comparison.**

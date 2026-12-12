@@ -383,7 +383,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
                 )
                 Screen.REPORTS -> ReportsScreen(
                     viewModel = reportsViewModel,
-                    onBack = navigateBack
+                    onBack = navigateBack,
+                    onSaveFile = { content, filename -> saveFile(content, filename) }
                 )
                 Screen.BACKUP -> BackupScreen(
                     viewModel = backupViewModel,

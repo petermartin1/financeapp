@@ -101,6 +101,7 @@ class CategoryRepositoryImpl(
                 it[type] = category.type.name
                 it[icon] = category.icon
                 it[color] = category.color
+                it[isTaxRelated] = category.isTaxRelated
             }[Categories.id].value.toLong()
         }
         notifyCategoriesChanged()
@@ -115,6 +116,7 @@ class CategoryRepositoryImpl(
                 it[type] = category.type.name
                 it[icon] = category.icon
                 it[color] = category.color
+                it[isTaxRelated] = category.isTaxRelated
             }
         }
         notifyCategoriesChanged()
@@ -192,7 +194,8 @@ class CategoryRepositoryImpl(
             parentId = this[Categories.parentId]?.value?.toLong(),
             type = CategoryType.valueOf(this[Categories.type]),
             icon = this[Categories.icon],
-            color = this[Categories.color]
+            color = this[Categories.color],
+            isTaxRelated = this[Categories.isTaxRelated]
         )
     }
 

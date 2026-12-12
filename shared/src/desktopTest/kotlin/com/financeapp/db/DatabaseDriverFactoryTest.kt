@@ -1,6 +1,7 @@
 package com.financeapp.db
 
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.SavingsGoals
@@ -196,6 +197,24 @@ class DatabaseDriverFactoryTest {
         val reopened = open()
         assertTrue("imported_name" in reopened.columnNames(Transactions.tableName))
         assertTrue("day_of_month" in reopened.columnNames(ScheduledTransactions.tableName))
+    }
+
+    @Test
+    fun `an older database gets the category tax flag, off for existing categories`() {
+        val db = open()
+        transaction(db) {
+            Categories.insert {
+                it[Categories.name] = "Old"
+                it[Categories.type] = "EXPENSE"
+            }
+            exec("ALTER TABLE ${Categories.tableName} DROP COLUMN is_tax_related")
+        }
+        assertFalse("is_tax_related" in db.columnNames(Categories.tableName))
+
+        val reopened = open()
+        assertTrue("is_tax_related" in reopened.columnNames(Categories.tableName))
+        val flags = transaction(reopened) { Categories.selectAll().map { it[Categories.isTaxRelated] } }
+        assertEquals(listOf(false), flags)
     }
 
     @Test

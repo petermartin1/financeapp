@@ -22,6 +22,8 @@ object Categories : IntIdTable("Category") {
     val type = varchar("type", 50) // INCOME, EXPENSE, TRANSFER
     val icon = varchar("icon", 50).nullable()
     val color = varchar("color", 20).nullable()
+    /** Included in the tax summary report (TODO 2.4); subcategories count under a flagged parent. */
+    val isTaxRelated = bool("is_tax_related").default(false)
 }
 
 // Payees (who you pay or receive from)
