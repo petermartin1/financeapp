@@ -63,6 +63,13 @@ object Transactions : IntIdTable("TransactionRecord") {
     val sic = varchar("sic", 50).nullable()
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
+
+    init {
+        // Backstop for import dedup (TODO 0.18): a bank row is stored at most once per account.
+        // NULL import ids (hand-entered rows) are not constrained. Existing databases get this
+        // index from ImportIdUniqueMigration.
+        uniqueIndex("uq_transaction_account_import", accountId, importId)
+    }
 }
 
 // Split transaction items

@@ -265,6 +265,22 @@ class ImportRepository(
         accountId: Long,
         payeeMappings: Map<String, PayeeMapping>,
         skippedRows: Int = 0
+    ): Result<ImportSummary> {
+        val first = importWithMappingsOnce(transactions, accountId, payeeMappings, skippedRows)
+        // Another import committed the same rows between our duplicate check and our insert, and
+        // the unique (account, import id) index refused them (TODO 0.18). Nothing of ours was
+        // written (one DB transaction), so running again simply finds them as duplicates.
+        if (first.exceptionOrNull()?.isUniqueViolation() == true) {
+            return importWithMappingsOnce(transactions, accountId, payeeMappings, skippedRows)
+        }
+        return first
+    }
+
+    private suspend fun importWithMappingsOnce(
+        transactions: List<ImportedTransaction>,
+        accountId: Long,
+        payeeMappings: Map<String, PayeeMapping>,
+        skippedRows: Int
     ): Result<ImportSummary> = withContext(ioDispatcher) {
         if (transactions.isEmpty()) {
             return@withContext Result.success(ImportSummary(skippedRows, 0, 0, skippedRows))
@@ -274,16 +290,17 @@ class ImportRepository(
             val nowMillis = Clock.System.now().toEpochMilliseconds()
 
             // --- Reads / dedup precomputation (no writes) ---
+            // A first pass, to skip the work when everything is already here; the authoritative
+            // check is repeated inside the write transaction below (TODO 0.18).
             val importIds = transactions.map { it.fitId }
             val existingIds = transactionRepository.getExistingImportIds(accountId, importIds)
-            val newTransactions = transactions.filter { it.fitId !in existingIds }
-            val duplicates = transactions.size - newTransactions.size
+            val prefiltered = transactions.newRows(existingIds)
 
-            if (newTransactions.isEmpty()) {
+            if (prefiltered.isEmpty()) {
                 return@withContext Result.success(ImportSummary(
                     totalInFile = transactions.size + skippedRows,
                     imported = 0,
-                    duplicates = duplicates,
+                    duplicates = transactions.size,
                     errors = skippedRows
                 ))
             }
@@ -301,8 +318,14 @@ class ImportRepository(
                 }
 
             var merges = emptyList<ScheduledMerge>()
+            var newTransactions = prefiltered
             // --- All writes in ONE transaction so a mid-way failure leaves nothing behind (N9) ---
             transaction(database) {
+                // Re-check for rows already stored, now inside the transaction that writes, so an
+                // import that committed since the first pass isn't inserted again (TODO 0.18).
+                newTransactions = transactions.newRows(existingImportIdsIn(accountId, importIds))
+                if (newTransactions.isEmpty()) return@transaction
+
                 // Payees
                 val newPayeeIds = newPayeesToCreate.associate { payee ->
                     val id = Payees.insert {
@@ -408,7 +431,7 @@ class ImportRepository(
             return@withContext Result.success(ImportSummary(
                 totalInFile = transactions.size + skippedRows,
                 imported = newTransactions.size - merges.size,
-                duplicates = duplicates,
+                duplicates = transactions.size - newTransactions.size,
                 errors = skippedRows,
                 merges = merges
             ))
@@ -417,121 +440,52 @@ class ImportRepository(
         }
     }
 
-    /** [skippedRows] = records in the file that couldn't be read; reported as [ImportSummary.errors]. */
+    /**
+     * Imports rows with no review: each payee name is reused if a payee of that name exists, else
+     * created. Goes through [importWithMappings] so the duplicate check and every write happen in
+     * one DB transaction (TODO 0.18). [skippedRows] = records in the file that couldn't be read;
+     * reported as [ImportSummary.errors].
+     */
     private suspend fun importTransactions(
         transactions: List<ImportedTransaction>,
         accountId: Long,
         skippedRows: Int = 0
     ): Result<ImportSummary> {
-        if (transactions.isEmpty()) {
-            return Result.success(ImportSummary(skippedRows, 0, 0, skippedRows))
+        val mappings = transactions.filterNot { it.isCheck }.map { it.name }.distinct().associateWith { name ->
+            PayeeMapping(
+                importedName = name,
+                resolvedPayeeId = null,
+                createNew = true,
+                newPayeeName = name,
+                categoryId = null,
+                applyCategory = false,
+                rememberMapping = false
+            )
         }
-
-        try {
-            val now = Clock.System.now()
-
-            // Step 1: Check for existing import IDs in a single query (scoped to this account)
-            val importIds = transactions.map { it.fitId }
-            val existingIds = transactionRepository.getExistingImportIds(accountId, importIds)
-
-            // Filter out duplicates
-            val newTransactions = transactions.filter { it.fitId !in existingIds }
-            val duplicates = transactions.size - newTransactions.size
-
-            if (newTransactions.isEmpty()) {
-                return Result.success(ImportSummary(
-                    totalInFile = transactions.size + skippedRows,
-                    imported = 0,
-                    duplicates = duplicates,
-                    errors = skippedRows
-                ))
-            }
-
-            // Step 2: Get all unique payee names, skipping checks (their name is not a payee).
-            val payeeNames = newTransactions.filterNot { it.isCheck }.map { it.name }.distinct()
-
-            // Step 3: Get existing payees in a single query
-            val existingPayees = payeeRepository.getPayeesByNames(payeeNames)
-
-            // Step 4: Create new payees for names that don't exist
-            val newPayeeNames = payeeNames.filter { it.lowercase() !in existingPayees.keys }
-            val newPayees = newPayeeNames.map { com.financeapp.domain.model.Payee(name = it) }
-
-            val newPayeeIds = if (newPayees.isNotEmpty()) {
-                payeeRepository.batchInsertPayees(newPayees)
-            } else {
-                emptyMap()
-            }
-
-            // Step 5: Build payee name -> ID map
-            val payeeMap = existingPayees.mapValues { it.value.id } + newPayeeIds
-
-            // Step 5b: Rows the user already entered via "Enter due" are merged into that entry
-            // rather than inserted a second time (TODO 0.3).
-            val (scheduleMatches, merges) = transaction(database) {
-                val matches = matchSchedulePostedEntries(accountId, newTransactions) { importedTxn ->
-                    if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()]
-                }
-                matches to mergeIntoSchedulePosted(matches, newTransactions, now.toEpochMilliseconds())
-            }
-            val toInsert = newTransactions.filterIndexed { index, _ -> index !in scheduleMatches }
-
-            val categories = if (toInsert.any { it.needsCategories }) {
-                transaction(database) { loadCategoriesForSplits() }
-            } else emptyList()
-
-            // Step 6: Create all transactions
-            val transactionsToInsert = toInsert.map { importedTxn ->
-                Transaction(
-                    accountId = accountId,
-                    date = importedTxn.date,
-                    amount = importedTxn.amount,
-                    // Checks never carry a payee — leave it unassigned for the user to fill in.
-                    payeeId = if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()],
-                    categoryId = resolveImportedCategory(importedTxn, categories),
-                    memo = importedTxn.memo,
-                    checkNumber = importedTxn.effectiveCheckNumber,
-                    importedName = importedTxn.name,
-                    isCleared = false,
-                    importId = importedTxn.fitId,
-                    transactionType = importedTxn.type.name,
-                    sic = importedTxn.sic,
-                    createdAt = now,
-                    updatedAt = now
-                )
-            }
-
-            // Step 7: Batch insert all transactions in a single transaction
-            val insertedIds = transactionRepository.batchInsertTransactions(transactionsToInsert)
-
-            // Step 7b: Split lines from the file (QIF), stored against the new transactions (M20)
-            if (toInsert.any { it.splits.isNotEmpty() }) {
-                transaction(database) {
-                    toInsert.zip(insertedIds).forEach { (importedTxn, txnId) ->
-                        insertImportedSplits(txnId, importedTxn, categories)
-                    }
-                }
-                transactionRepository.notifyTransactionsChanged()
-            }
-
-            if (scheduleMatches.isNotEmpty()) transactionRepository.notifyTransactionsChanged()
-
-            // Step 8: Notify that balances have changed so UI can update
-            accountRepository.notifyBalancesChanged()
-            subscriptionScanService.scanAfterImport()
-
-            return Result.success(ImportSummary(
-                totalInFile = transactions.size + skippedRows,
-                imported = toInsert.size,
-                duplicates = duplicates,
-                errors = skippedRows,
-                merges = merges
-            ))
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
+        return importWithMappings(transactions, accountId, mappings, skippedRows)
     }
 }
+
+/**
+ * The rows to insert: those whose fitId is not in [existingIds], and only the first of any fitId
+ * the batch repeats (a file can list the same FITID twice; the rest count as duplicates).
+ */
+private fun List<ImportedTransaction>.newRows(existingIds: Set<String>): List<ImportedTransaction> {
+    val taken = existingIds.toMutableSet()
+    return filter { taken.add(it.fitId) }
+}
+
+/** [importIds] already stored in [accountId]. Call inside a DB transaction. */
+private fun existingImportIdsIn(accountId: Long, importIds: List<String>): Set<String> =
+    importIds.distinct().chunked(1000).flatMap { chunk ->
+        Transactions.select(Transactions.importId).where {
+            (Transactions.accountId eq accountId.toInt()) and (Transactions.importId inList chunk)
+        }.mapNotNull { it[Transactions.importId] }
+    }.toSet()
+
+/** True if this failure (or a cause) is a unique-constraint violation (SQLSTATE 23505). */
+private fun Throwable.isUniqueViolation(): Boolean =
+    generateSequence(this) { it.cause }.any { (it as? java.sql.SQLException)?.sqlState == "23505" }
 
 data class ImportSummary(
     val totalInFile: Int,

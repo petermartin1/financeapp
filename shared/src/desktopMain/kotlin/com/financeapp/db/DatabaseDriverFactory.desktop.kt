@@ -116,6 +116,10 @@ actual class DatabaseDriverFactory(
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 
+        // One-time: rename apart any duplicate import ids, then add the unique (account, import id)
+        // index that backstops import dedup (TODO 0.18).
+        ImportIdUniqueMigration.run(db)
+
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns
         // We only need to create indexes for non-FK columns that are frequently queried

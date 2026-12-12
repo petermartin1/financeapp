@@ -39,10 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.18 Med — Duplicate check isn't atomic and has no DB backstop.** Existing import ids are read
-      outside the write transaction and there's no unique index on `(accountId, importId)`
-      (`ImportRepository.kt:166/314`, `db/schema/Tables.kt:61`). A file import racing a sync can double-insert.
-      Re-check inside the transaction and add the unique index.
 - [ ] **0.19 Med — Confirming a stale subscription as a schedule can post months of phantom charges.** *(test ready)*
       The schedule starts at `nextExpectedDate`, possibly far in the past, and Confirm is offered on
       "(looks cancelled)" rows (`SubscriptionRepositoryImpl.kt:170`, `SubscriptionsScreen.kt:159`). Start at the

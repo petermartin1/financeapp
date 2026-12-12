@@ -197,4 +197,33 @@ class DatabaseDriverFactoryTest {
         assertTrue("imported_name" in reopened.columnNames(Transactions.tableName))
         assertTrue("day_of_month" in reopened.columnNames(ScheduledTransactions.tableName))
     }
+
+    @Test
+    fun `an older database holding duplicate import ids opens and gets the unique backstop`() {
+        val db = open()
+        val accountId = db.addAccount("Checking")[Accounts.id].value
+        fun Database.addRow(importId: String) = transaction(this) {
+            Transactions.insert {
+                it[Transactions.accountId] = accountId
+                it[Transactions.date] = 0L
+                it[Transactions.amount] = -100L
+                it[Transactions.importId] = importId
+                it[Transactions.createdAt] = 0L
+                it[Transactions.updatedAt] = 0L
+            }
+        }
+        // Simulate a database from before TODO 0.18: no constraint, migration not recorded, a duplicate stored.
+        transaction(db) {
+            exec("ALTER TABLE ${Transactions.tableName} DROP CONSTRAINT ${ImportIdUniqueMigration.INDEX_NAME}")
+            SchemaMigrations.deleteAll()
+        }
+        db.addRow("F1")
+        db.addRow("F1")
+
+        val reopened = open()
+        val ids = transaction(reopened) { Transactions.selectAll().map { it[Transactions.importId] } }
+        assertEquals(2, ids.size)
+        assertEquals(1, ids.count { it == "F1" })
+        assertTrue(runCatching { reopened.addRow("F1") }.isFailure, "duplicate import id accepted after reopening")
+    }
 }

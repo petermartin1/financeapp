@@ -412,7 +412,6 @@ class ImportRepositoryIntegrationTest {
         assertEquals(listOf<Long?>(groceries, dining), stack.database.storedTransactions().map { it.categoryId })
     }
 
-    @Ignore // BUG TODO 0.18: no unique (accountId, importId) backstop, so a racing import can double-insert
     @Test
     fun `the database refuses a second row with the same import id in the same account`() = runTest {
         val acct = account()
@@ -427,6 +426,56 @@ class ImportRepositoryIntegrationTest {
         }
 
         assertTrue(second.isFailure, "duplicate import id was accepted")
+        assertEquals(1, stack.database.storedTransactions().size)
+    }
+
+    @Test
+    fun `a fitId repeated inside one file is imported once and counted as a duplicate`() = runTest {
+        val acct = account()
+
+        val summary = repo.importOfxFile(ofx(trn("F1", "-10.00", "A"), trn("F1", "-10.00", "A")), acct).getOrThrow()
+
+        assertEquals(ImportSummary(totalInFile = 2, imported = 1, duplicates = 1, errors = 0), summary)
+        assertEquals(1, stack.database.storedTransactions().size)
+    }
+
+    @Test
+    fun `a fitId repeated inside a reviewed import is imported once`() = runTest {
+        val acct = account()
+
+        val summary = repo.importWithMappings(listOf(txn("M1", "SHOP", -100), txn("M1", "SHOP", -100)), acct, emptyMap()).getOrThrow()
+
+        assertEquals(1, summary.imported)
+        assertEquals(1, summary.duplicates)
+        assertEquals(1, stack.database.storedTransactions().size)
+    }
+
+    @Test
+    fun `an import that loses a race to an identical import reports duplicates instead of failing`() = runTest {
+        val acct = account()
+        // A competing import commits the same rows after this import's duplicate pre-check ran.
+        val racing = object : com.financeapp.domain.repository.TransactionRepository by stack.transactionRepository {
+            var raced = false
+            override suspend fun getExistingImportIds(accountId: Long, importIds: List<String>): Set<String> {
+                val seen = stack.transactionRepository.getExistingImportIds(accountId, importIds)
+                if (!raced) {
+                    raced = true
+                    stack.importRepository.importOfxFile(ofx(trn("F1", "-10.00", "A")), acct).getOrThrow()
+                }
+                return seen
+            }
+        }
+        val importRepo = ImportRepository(
+            racing, stack.payeeRepository, stack.accountRepository,
+            stack.payeeMatchingRepository, stack.tagRepository, stack.database,
+            SubscriptionScanService(stack.subscriptionRepository, PreferencesRepositoryImpl(InMemoryPreferencesStore())),
+            ioDispatcher = dispatcher
+        )
+
+        val summary = importRepo.importOfxFile(ofx(trn("F1", "-10.00", "A")), acct).getOrThrow()
+
+        assertEquals(0, summary.imported)
+        assertEquals(1, summary.duplicates)
         assertEquals(1, stack.database.storedTransactions().size)
     }
 
