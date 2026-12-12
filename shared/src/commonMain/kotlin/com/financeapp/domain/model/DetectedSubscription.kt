@@ -26,3 +26,15 @@ data class DetectedSubscription(
     val origin: SubscriptionOrigin = SubscriptionOrigin.DETECTED,
     val scheduledTransactionId: Long? = null
 )
+
+/** This subscription's typical charge expressed per month (yearly / 12, weekly * 52 / 12, ...). */
+fun DetectedSubscription.monthlyEquivalentCents(): Long = when (cadence) {
+    TransactionFrequency.DAILY -> medianAmountCents * 30
+    TransactionFrequency.WEEKLY -> medianAmountCents * 52 / 12
+    TransactionFrequency.BIWEEKLY -> medianAmountCents * 26 / 12
+    TransactionFrequency.MONTHLY -> medianAmountCents
+    TransactionFrequency.YEARLY -> medianAmountCents / 12
+}
+
+/** Subscriptions still being charged: not dismissed and not looking cancelled. */
+val DetectedSubscription.isCurrent: Boolean get() = status != SubscriptionStatus.DISMISSED && isActive

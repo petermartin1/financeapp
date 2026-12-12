@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.financeapp.data.repository.AccountRepositoryImpl
@@ -95,8 +96,14 @@ class DashboardScreenUiTest {
     private fun expense(name: String, parentId: Long? = null) =
         runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = name, type = CategoryType.EXPENSE, parentId = parentId)) }
 
+    private val goalRepo = com.financeapp.test.FakeGoalRepository()
+    private val subscriptionRepo = com.financeapp.test.FakeSubscriptionRepository()
+
     private fun show(onAccountClick: (Long) -> Unit = {}, customize: Boolean = false): DashboardViewModel {
-        val vm = DashboardViewModel(accounts, transactions, Prefs(), budgets).also { viewModels += it }
+        val vm = DashboardViewModel(
+            accounts, transactions, Prefs(), budgets,
+            goalRepository = goalRepo, subscriptionRepository = subscriptionRepo
+        ).also { viewModels += it }
         compose.setContent {
             FinanceAppTheme(ThemeMode.LIGHT) {
                 DashboardScreen(viewModel = vm, onAccountClick = onAccountClick, onCustomize = {})
@@ -244,5 +251,52 @@ class DashboardScreenUiTest {
 
         compose.onNodeWithText("Done").performClick()
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun `the goals tile shows each goal's progress and how many more there are`() {
+        goalRepo.flow.value = listOf(
+            com.financeapp.test.testGoal(1, 40), com.financeapp.test.testGoal(2, 100),
+            com.financeapp.test.testGoal(3, 5), com.financeapp.test.testGoal(4, 75), com.financeapp.test.testGoal(5, 60)
+        )
+        show()
+        scrollTo("Savings Goals")
+        scrollTo("Goal 1")
+        compose.onNodeWithText("40%").assertExists()
+        compose.onNodeWithText("$400.00 of $1,000.00").assertExists()
+        compose.onNodeWithContentDescription("Goal 1 progress").assertExists()
+        // Unfinished goals come first, so the completed one is beyond the three shown.
+        compose.onNodeWithText("Goal 2").assertDoesNotExist()
+        compose.onNodeWithText("+2 more").assertExists()
+    }
+
+    @Test
+    fun `the subscriptions card shows the monthly total and the next charges`() {
+        subscriptionRepo.flow.value = listOf(
+            com.financeapp.test.testSubscription("Music", 10_99, next = LocalDate(2026, 6, 28)),
+            com.financeapp.test.testSubscription("Cloud", 120_00, cadence = com.financeapp.domain.model.TransactionFrequency.YEARLY, next = LocalDate(2026, 6, 17))
+        )
+        show()
+        scrollTo("a month")
+        compose.onNodeWithText("About $20.99 a month · 2 active").assertExists()
+        scrollTo("Cloud")
+        compose.onNodeWithText("next 2026-06-17").assertExists()
+        compose.onNodeWithText("$120.00").assertExists()
+    }
+
+    @Test
+    fun `empty goals and subscriptions tiles say so`() {
+        show()
+        scrollTo("No savings goals yet")
+        scrollTo("No subscriptions found")
+    }
+
+    @Test
+    fun `spending rows carry a bar sized to the category`() {
+        val checking = account("Checking")
+        txn(checking, -80_00, categoryId = expense("Rent"))
+        show()
+        scrollTo("Spending This Month")
+        compose.onNodeWithContentDescription("Rent share of spending").assertExists()
     }
 }

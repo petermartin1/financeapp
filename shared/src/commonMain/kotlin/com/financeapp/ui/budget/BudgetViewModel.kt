@@ -23,11 +23,13 @@ import kotlinx.datetime.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BudgetViewModel(
-    private val budgetRepository: BudgetRepository
+    private val budgetRepository: BudgetRepository,
+    /** The user's local date; injectable so tests can pin "today". */
+    private val today: () -> LocalDate = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
 ) {
     private val scope = supervisedViewModelScope()
 
-    private val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+    private val now = today()
     private val _selectedYear = MutableStateFlow(now.year)
     private val _selectedMonth = MutableStateFlow(now.monthNumber)
 
@@ -57,7 +59,8 @@ class BudgetViewModel(
                     selectedYear = year,
                     selectedMonth = month,
                     summary = summary,
-                    isLoading = false
+                    isLoading = false,
+                    monthElapsedPercent = monthElapsedPercent(today(), year, month)
                 )
             }
     }.stateIn(
@@ -150,5 +153,22 @@ data class BudgetUiState(
     val selectedMonth: Int = kotlin.time.Clock.System.now()
         .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).monthNumber,
     val summary: BudgetSummary = BudgetSummary(0, 0, 0, emptyList()),
-    val isLoading: Boolean = true
+    val isLoading: Boolean = true,
+    /** Share of the viewed month's days that have started, for the pace marker; null unless it is this month. */
+    val monthElapsedPercent: Int? = null
 )
+
+/**
+ * How far through [year]/[month] [today] is, as a percent of its days (today counts as started), or
+ * null when [today] is in another month. Drawn as a pace marker on the budget bars (TODO 2.8).
+ */
+fun monthElapsedPercent(today: LocalDate, year: Int, month: Int): Int? {
+    if (today.year != year || today.monthNumber != month) return null
+    val first = LocalDate(year, month, 1)
+    val daysInMonth = first.daysUntil(first.plus(1, DateTimeUnit.MONTH))
+    return today.dayOfMonth * 100 / daysInMonth
+}
+
+/** Spent as a percent of what can be spent (budget plus carryover); null when nothing is available. */
+fun budgetUsedPercent(spent: Long, available: Long): Int? =
+    if (available <= 0) null else (spent * 100 / available).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()

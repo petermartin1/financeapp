@@ -3,7 +3,8 @@ package com.financeapp.ui.subscriptions
 import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.SubscriptionStatus
-import com.financeapp.domain.model.TransactionFrequency
+import com.financeapp.domain.model.isCurrent
+import com.financeapp.domain.model.monthlyEquivalentCents
 import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.SubscriptionRepository
 import com.financeapp.ui.supervisedViewModelScope
@@ -94,19 +95,11 @@ class SubscriptionViewModel(
         val showDismissed = _uiState.value.showDismissed
         val visible = all.filter { showDismissed || it.status != SubscriptionStatus.DISMISSED }
         val monthly = visible
-            .filter { it.status != SubscriptionStatus.DISMISSED && it.isActive }
-            .sumOf { monthlyEquivalentCents(it) }
+            .filter { it.isCurrent }
+            .sumOf { it.monthlyEquivalentCents() }
         _uiState.value = _uiState.value.copy(
             subscriptions = visible,
             estimatedMonthlyCents = monthly
         )
-    }
-
-    private fun monthlyEquivalentCents(s: DetectedSubscription): Long = when (s.cadence) {
-        TransactionFrequency.DAILY -> s.medianAmountCents * 30
-        TransactionFrequency.WEEKLY -> s.medianAmountCents * 52 / 12
-        TransactionFrequency.BIWEEKLY -> s.medianAmountCents * 26 / 12
-        TransactionFrequency.MONTHLY -> s.medianAmountCents
-        TransactionFrequency.YEARLY -> s.medianAmountCents / 12
     }
 }

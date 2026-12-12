@@ -22,6 +22,10 @@ import com.financeapp.ui.animations.StaggeredListItem
 import com.financeapp.ui.animations.pressAnimation
 import com.financeapp.ui.alerts.AlertsPanel
 import com.financeapp.ui.alerts.AlertsViewModel
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.financeapp.domain.model.DetectedSubscription
+import com.financeapp.domain.model.GoalWithProgress
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,6 +106,11 @@ fun DashboardScreen(
                             spending = uiState.spendingByCategory
                         )
                     }
+                    DashboardWidgetType.GOALS -> GoalsWidget(goals = uiState.goals)
+                    DashboardWidgetType.SUBSCRIPTIONS -> SubscriptionsWidget(
+                        subscriptions = uiState.subscriptions,
+                        monthlyCents = uiState.subscriptionsMonthlyCents
+                    )
                 }
             }
         }
@@ -297,10 +306,10 @@ private fun SpendingByCategoryWidget(spending: Map<String, Long>) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                spending.entries
-                    .sortedByDescending { it.value }
-                    .take(5)
-                    .forEach { (category, amount) ->
+                val top = spending.entries.sortedByDescending { it.value }.take(5)
+                // Each row carries a bar scaled to the biggest category: a mini bar chart (TODO 2.8).
+                val largest = top.first().value.coerceAtLeast(1)
+                top.forEach { (category, amount) ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -317,11 +326,128 @@ private fun SpendingByCategoryWidget(spending: Map<String, Long>) {
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
+                        LinearProgressIndicator(
+                            progress = { (amount.toFloat() / largest).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(4.dp)
+                                .semantics { contentDescription = "$category share of spending" },
+                            color = MaterialTheme.colorScheme.error,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            drawStopIndicator = {}
+                        )
                     }
             }
         }
     }
 }
+
+/** Savings goals at a glance: the first few with progress bars (TODO 2.8). */
+@Composable
+private fun GoalsWidget(goals: List<GoalWithProgress>) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Savings Goals",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (goals.isEmpty()) {
+                Text(
+                    text = "No savings goals yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                goals.take(MAX_TILE_ROWS).forEach { item ->
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = item.goal.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = if (item.progress.isComplete) "Done" else "${item.progress.percent}%",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { item.progress.percent / 100f },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                                .semantics { contentDescription = "${item.goal.name} progress" }
+                        )
+                        Text(
+                            text = "${formatCurrency(item.progress.currentCents)} of ${formatCurrency(item.goal.targetAmountCents)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (goals.size > MAX_TILE_ROWS) {
+                    Text(
+                        text = "+${goals.size - MAX_TILE_ROWS} more",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Recurring charges: the monthly total and the next few due (TODO 2.8). */
+@Composable
+private fun SubscriptionsWidget(subscriptions: List<DetectedSubscription>, monthlyCents: Long) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Subscriptions",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (subscriptions.isEmpty()) {
+                Text(
+                    text = "No subscriptions found",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = "About ${formatCurrency(monthlyCents)} a month · ${subscriptions.size} active",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                subscriptions.take(MAX_TILE_ROWS).forEach { sub ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = sub.displayName, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "next ${sub.nextExpectedDate}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(text = formatCurrency(sub.medianAmountCents), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (subscriptions.size > MAX_TILE_ROWS) {
+                    Text(
+                        text = "+${subscriptions.size - MAX_TILE_ROWS} more",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val MAX_TILE_ROWS = 3
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -355,6 +481,8 @@ fun DashboardCustomizeDialog(
                                 DashboardWidgetType.RECENT_TRANSACTIONS -> "Recent Transactions"
                                 DashboardWidgetType.BUDGET_PROGRESS -> "Budget Progress"
                                 DashboardWidgetType.SPENDING_BY_CATEGORY -> "Spending by Category"
+                                DashboardWidgetType.GOALS -> "Savings Goals"
+                                DashboardWidgetType.SUBSCRIPTIONS -> "Subscriptions"
                             }
                         )
                     }
