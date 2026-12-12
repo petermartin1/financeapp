@@ -1,5 +1,7 @@
 package com.financeapp.ui.search
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.PayeeRepositoryImpl
@@ -16,8 +18,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -48,7 +48,7 @@ class SearchViewModelBehaviorTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         transactions = TransactionRepositoryImpl(database, dispatcher)
         accounts = AccountRepositoryImpl(database, dispatcher)
@@ -65,7 +65,7 @@ class SearchViewModelBehaviorTest {
     fun teardown() {
         if (::vm.isInitialized) vm.dispose()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private suspend fun insert(

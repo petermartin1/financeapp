@@ -1,5 +1,8 @@
 package com.financeapp.ui.accounts
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,8 +15,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
@@ -43,11 +44,11 @@ class AccountsScreenUiTest {
 
     /** Waits for asynchronously loaded content (repositories that hop to Dispatchers.IO). */
     private fun waitForText(text: String, substring: Boolean = false) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
 
     @Before
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         accounts = AccountRepositoryImpl(database, dispatcher)
         transactions = TransactionRepositoryImpl(database, dispatcher)
@@ -61,7 +62,7 @@ class AccountsScreenUiTest {
         vm.cleanup()
         accounts.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private val clicked = mutableListOf<Long>()
@@ -153,7 +154,7 @@ class AccountsScreenUiTest {
         compose.onNodeWithText("Savings").performClick()
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { savedAccounts().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { savedAccounts().isNotEmpty() }
         val saved = savedAccounts().single()
         assertEquals("Rainy day", saved.name)
         assertEquals(AccountType.SAVINGS, saved.type)
@@ -171,7 +172,7 @@ class AccountsScreenUiTest {
         compose.onNodeWithText("Account Number (optional)").performTextInput("1009")
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { savedAccounts().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { savedAccounts().isNotEmpty() }
         val saved = savedAccounts().single()
         assertEquals("Amex", saved.institution)
         assertEquals("1009", saved.accountNumber)
@@ -210,7 +211,7 @@ class AccountsScreenUiTest {
         compose.onNodeWithContentDescription("Delete account").performClick()
         compose.onNodeWithText("Delete").performClick()
 
-        compose.waitUntil(5_000) { savedAccounts().isEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { savedAccounts().isEmpty() }
         assertEquals(0L, runBlocking { accounts.getAccountBalance(id) })
     }
 

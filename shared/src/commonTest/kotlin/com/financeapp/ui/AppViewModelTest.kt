@@ -1,5 +1,7 @@
 package com.financeapp.ui
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.quotes.YahooFinanceClient
 import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.InvestmentRepositoryImpl
@@ -28,8 +30,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -62,7 +62,7 @@ class AppViewModelTest {
     private lateinit var vm: AppViewModel
 
     @BeforeTest fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         CrashLog.sink = {}
         vm = AppViewModel(prefs, priceRefresh, DatabaseSeeder(categories), snapshots, subscriptionScan)
     }
@@ -72,7 +72,7 @@ class AppViewModelTest {
         priceRefresh.stopAutoRefresh()
         snapshots.stopDailySnapshots()
         serviceScope.cancel()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private suspend fun eventually(what: String, check: suspend () -> Boolean) {

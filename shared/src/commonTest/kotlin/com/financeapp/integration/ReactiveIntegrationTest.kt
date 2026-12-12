@@ -1,5 +1,7 @@
 package com.financeapp.integration
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.test.*
 import com.financeapp.data.repository.*
 import com.financeapp.domain.model.CategoryType
@@ -10,8 +12,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -44,7 +44,7 @@ class ReactiveIntegrationTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
         database = createTestDatabase()
         transactionRepo = TransactionRepositoryImpl(database, testDispatcher)
         accountRepo = AccountRepositoryImpl(database, testDispatcher)
@@ -57,7 +57,7 @@ class ReactiveIntegrationTest {
     @AfterTest
     fun teardown() {
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     // ============================================

@@ -1,5 +1,7 @@
 package com.financeapp.ui.backup
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.backup.BackupException
 import com.financeapp.data.backup.ExportRepository
 import com.financeapp.data.backup.FullBackup
@@ -7,8 +9,6 @@ import com.financeapp.test.createTestDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -32,10 +32,10 @@ class BackupViewModelFullBackupTest {
     private lateinit var viewModel: BackupViewModel
 
     @BeforeTest fun setup() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         viewModel = BackupViewModel(ExportRepository(createTestDatabase()), fake)
     }
-    @AfterTest fun teardown() { Dispatchers.resetMain() }
+    @AfterTest fun teardown() { Dispatchers.resetTestMain() }
 
     private fun awaitIdle() {
         val deadline = System.currentTimeMillis() + 5_000

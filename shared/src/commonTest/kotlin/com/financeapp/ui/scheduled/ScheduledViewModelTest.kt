@@ -1,5 +1,7 @@
 package com.financeapp.ui.scheduled
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.ScheduledTransactionRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
@@ -15,8 +17,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
@@ -36,14 +36,14 @@ class ScheduledViewModelTest {
     @BeforeTest
     fun setup() {
         // Real threads, so two catch-up runs can genuinely overlap.
-        Dispatchers.setMain(Dispatchers.Default)
+        Dispatchers.setTestMain(Dispatchers.Default)
         database = createTestDatabase()
     }
 
     @AfterTest
     fun teardown() {
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     /** Slows the "which occurrences are already posted?" read so concurrent runs interleave. */

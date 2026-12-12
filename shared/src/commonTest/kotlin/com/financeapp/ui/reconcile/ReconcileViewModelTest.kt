@@ -1,5 +1,7 @@
 package com.financeapp.ui.reconcile
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
 import com.financeapp.test.TestDataFactory
@@ -9,9 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
@@ -35,7 +35,7 @@ class ReconcileViewModelTest {
 
     @BeforeTest
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         accounts = AccountRepositoryImpl(database, dispatcher)
         transactions = TransactionRepositoryImpl(database, dispatcher)
@@ -47,7 +47,7 @@ class ReconcileViewModelTest {
         viewModel.cleanup()
         dispatcher.scheduler.advanceUntilIdle()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private suspend fun account(name: String) =

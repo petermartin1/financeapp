@@ -1,5 +1,7 @@
 package com.financeapp.ui.budget
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.test.*
 import com.financeapp.data.repository.*
 import com.financeapp.domain.model.CategoryType
@@ -9,9 +11,7 @@ import kotlinx.coroutines.withTimeout
 import app.cash.turbine.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.*
@@ -53,7 +53,7 @@ class BudgetViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
 
         database = createTestDatabase()
         budgetRepository = BudgetRepositoryImpl(database, testDispatcher)
@@ -73,7 +73,7 @@ class BudgetViewModelTest {
         // Clear database
         database.clearAllTables()
         // Reset dispatcher
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     // ============================================

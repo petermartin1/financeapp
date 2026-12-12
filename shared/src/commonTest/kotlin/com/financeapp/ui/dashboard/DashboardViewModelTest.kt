@@ -1,5 +1,7 @@
 package com.financeapp.ui.dashboard
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import kotlinx.datetime.LocalDate
 
 import com.financeapp.domain.model.CategoryType
@@ -23,9 +25,7 @@ import com.financeapp.test.createTestDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -48,7 +48,7 @@ class DashboardViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
         database = createTestDatabase()
     }
 
@@ -56,7 +56,7 @@ class DashboardViewModelTest {
     fun teardown() {
         viewModel?.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     @Test

@@ -75,12 +75,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       confirm (0.33) is already wired, so only the toolbar button is missing.
 - [ ] **0.64 Med — The navigation rail doesn't scroll.** In a 768px-tall window Investments, Import,
       Connections, Backup and Settings are clipped off and can't be clicked (`AppNavigationRailUiTest`).
-- [ ] **0.69 Low — Flaky tests.** `AppViewModelTest` and `VaultViewModelAutoLockTest` sometimes fail
-      with "Dispatchers.Main is used concurrently with setting it" (a coroutine leaking from an
-      earlier test); `AccountRepositoryTest` races `AccountRepositoryImpl`'s init refresh on
-      `Dispatchers.IO`; `TransactionsViewModelTest` has an `@Ignore("Timing issue")` test; `PerformanceTabContentUiTest.whenTheSummaryCannotLoadCreateSnapshotRecoversTheTab`
-      once threw an IndexOutOfBoundsException inside Compose during a full run.
-      Also seen 2026-12-12: a full run hung ~30 min in `TransactionsViewModelBehaviorTest` ("adding with an existing payee name reuses that payee…"), spinning in `DashboardViewModel` (line ~100); it passes alone and on rerun, so it is likely test interference.
 
 ## 1. Bugs and small fixes
 

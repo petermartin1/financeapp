@@ -1,5 +1,8 @@
 package com.financeapp
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.financeapp.data.repository.PreferencesStore
@@ -24,8 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Rule
@@ -55,7 +56,7 @@ class AppUiTest {
     private lateinit var koin: Koin
 
     init {
-        Dispatchers.setMain(Dispatchers.Unconfined)   // headless: no Swing Main dispatcher
+        Dispatchers.setTestMain(Dispatchers.Unconfined)   // headless: no Swing Main dispatcher
         CrashLog.sink = {}
     }
 
@@ -64,7 +65,7 @@ class AppUiTest {
         runCatching { koin.get<SnapshotScheduler>().shutdown() }
         runCatching { koin.get<HttpClient>().close() }
         stopKoin()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun startApp(legacyKey: String? = null, legacyKeyProvider: () -> String? = { legacyKey }) {
@@ -96,18 +97,18 @@ class AppUiTest {
     private fun unlock() {
         field("Master password").performTextInput(password)
         button("Unlock").performClick()
-        compose.waitUntil(10_000) { appShown() }
+        compose.waitUntil(UI_WAIT_MS) { appShown() }
     }
 
     @Test
     fun `a first launch creates the vault, shows the recovery key once, then opens the app`() {
         startApp()
-        compose.waitUntil(10_000) { shown("Create your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Create your master password") }
         field("Master password").performTextInput(password)
         field("Confirm password").performTextInput(password)
         button("Create").performClick()
 
-        compose.waitUntil(10_000) { shown("Save your recovery key") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Save your recovery key") }
         compose.onNode(isToggleable()).performClick()
         button("Done").performClick()
         compose.onNodeWithText("Save your recovery key").assertDoesNotExist()
@@ -115,17 +116,17 @@ class AppUiTest {
 
         // Post-unlock bootstrap ran against the new database.
         val categories = koin.get<CategoryRepository>()
-        compose.waitUntil(10_000) { runBlocking { categories.getAllCategories().first().isNotEmpty() } }
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { categories.getAllCategories().first().isNotEmpty() } }
     }
 
     @Test
     fun `an existing vault asks for the password and rejects a wrong one`() {
         existingVault()
         startApp()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         field("Master password").performTextInput("not the password")
         button("Unlock").performClick()
-        compose.waitUntil(10_000) { shown("Incorrect password.") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Incorrect password.") }
         assertTrue(!appShown(), "the app must be hidden while locked")
 
         field("Master password").performTextClearance()
@@ -136,18 +137,18 @@ class AppUiTest {
     @Test
     fun `a keystore that can't be read shows why instead of offering Setup`() {
         startApp(legacyKeyProvider = { throw IllegalStateException("Keychain access denied") })
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Setup is blocked", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Setup is blocked", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(!shown("Create your master password"), "Setup must not be offered over an existing database")
     }
 
     @Test
     fun `an install with an old keystore key is asked to migrate`() {
         startApp(legacyKey = "legacyKey==")
-        compose.waitUntil(10_000) { shown("Secure your data") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Secure your data") }
         field("Master password").performTextInput(password)
         field("Confirm password").performTextInput(password)
         button("Secure").performClick()
-        compose.waitUntil(10_000) { shown("Save your recovery key") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Save your recovery key") }
         assertTrue(koin.get<KeyVault>().currentDek() == "legacyKey==", "the old database key must be kept")
     }
 
@@ -155,10 +156,10 @@ class AppUiTest {
     fun `locking returns to the unlock screen and hides the app`() {
         existingVault()
         startApp()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         unlock()
         koin.get<VaultViewModel>().lock()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         assertTrue(!appShown(), "the app must be hidden while locked")
     }
 
@@ -166,7 +167,7 @@ class AppUiTest {
     fun `the navigation rail opens each top-level screen`() {
         existingVault()
         startApp()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         unlock()
         for (label in listOf(
             "Dashboard", "Budget", "Reports", "Scheduled", "Subscriptions", "Goals", "Templates",
@@ -183,10 +184,10 @@ class AppUiTest {
     fun `the backup screen is reachable and can export after unlock`() {
         existingVault()
         startApp()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         unlock()
         railItem("Backup").performClick()
-        compose.waitUntil(10_000) { shown("Export Transactions") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Export Transactions") }
         compose.onNodeWithText("Full Backup").assertDoesNotExist()   // no FullBackup in this graph
     }
 
@@ -202,10 +203,10 @@ class AppUiTest {
     private fun reconcileFromMenu(balance: String, expectRow: String = "Groceries run") {
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNode(hasClickAction() and hasText("Reconcile")).performClick()
-        compose.waitUntil(10_000) { shown("Start Reconciliation") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Start Reconciliation") }
         compose.onNode(hasSetTextAction() and hasText("Statement Ending Balance")).performTextInput(balance)
         button("Start").performClick()
-        compose.waitUntil(10_000) { shown("Reconcile: Checking") && shown(expectRow) }
+        compose.waitUntil(UI_WAIT_MS) { shown("Reconcile: Checking") && shown(expectRow) }
     }
 
     @Test
@@ -213,20 +214,20 @@ class AppUiTest {
         existingVault()
         startApp()
         val checking = seedChecking()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         unlock()
 
-        compose.waitUntil(10_000) { shown("Checking") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Checking") }
         compose.onAllNodes(hasClickAction() and hasText("Checking"))[0].performClick()
-        compose.waitUntil(10_000) { shown("Groceries run") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Groceries run") }
 
         reconcileFromMenu("-50.00")
         compose.onNodeWithText("Groceries run").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasClickAction() and hasText("Finish") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodes(hasClickAction() and hasText("Finish") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         button("Finish").performClick()
 
         // Finishing returns to the register, and the transaction is now reconciled.
-        compose.waitUntil(10_000) { !shown("Reconcile: Checking") }
+        compose.waitUntil(UI_WAIT_MS) { !shown("Reconcile: Checking") }
         val txn = runBlocking { koin.get<TransactionRepository>().getTransactionsByAccount(checking).first().single() }
         assertTrue(txn.isReconciled)
     }
@@ -242,17 +243,17 @@ class AppUiTest {
                 TestDataFactory.createTestTransaction(accountId = checking, amount = -1_000, memo = "Second item")
             )
         }
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         unlock()
-        compose.waitUntil(10_000) { shown("Checking") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Checking") }
         compose.onAllNodes(hasClickAction() and hasText("Checking"))[0].performClick()
-        compose.waitUntil(10_000) { shown("Groceries run") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Groceries run") }
 
         reconcileFromMenu("-50.00")
         compose.onNodeWithText("Groceries run").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasClickAction() and hasText("Finish") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodes(hasClickAction() and hasText("Finish") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         button("Finish").performClick()
-        compose.waitUntil(10_000) { !shown("Reconcile: Checking") }
+        compose.waitUntil(UI_WAIT_MS) { !shown("Reconcile: Checking") }
 
         reconcileFromMenu("-60.00", expectRow = "Second item")
         compose.waitForIdle()
@@ -264,10 +265,10 @@ class AppUiTest {
     fun `the search button opens transaction search`() {
         existingVault()
         startApp()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         unlock()
         compose.onNodeWithContentDescription("Search transactions").performClick()
-        compose.waitUntil(10_000) { shown("Search Transactions") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Search Transactions") }
     }
 
     @Ignore("BUG NEW: DashboardScreen never calls onCustomize, so the Customize Dashboard dialog can't be opened")
@@ -275,11 +276,11 @@ class AppUiTest {
     fun `the dashboard can be customised`() {
         existingVault()
         startApp()
-        compose.waitUntil(10_000) { shown("Enter your master password") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
         unlock()
         railItem("Dashboard").performClick()
         compose.waitForIdle()
         compose.onNode(hasClickAction() and (hasText("Customize") or hasContentDescription("Customize"))).performClick()
-        compose.waitUntil(10_000) { shown("Customize Dashboard") }
+        compose.waitUntil(UI_WAIT_MS) { shown("Customize Dashboard") }
     }
 }

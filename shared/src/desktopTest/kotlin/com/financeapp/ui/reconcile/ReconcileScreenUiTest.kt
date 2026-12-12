@@ -1,5 +1,8 @@
 package com.financeapp.ui.reconcile
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,8 +17,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -32,7 +33,7 @@ class ReconcileScreenUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    init { Dispatchers.setMain(Dispatchers.Unconfined) }   // headless: no Swing Main dispatcher
+    init { Dispatchers.setTestMain(Dispatchers.Unconfined) }   // headless: no Swing Main dispatcher
 
     private val database = createTestDatabase()
     private val accounts = AccountRepositoryImpl(database)
@@ -43,7 +44,7 @@ class ReconcileScreenUiTest {
 
     @After fun tearDown() {
         viewModel.cleanup()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun txn(accountId: Long, amount: Long, memo: String, reconciled: Boolean = false) = runBlocking {
@@ -67,7 +68,7 @@ class ReconcileScreenUiTest {
                 ReconcileScreen(viewModel, "Checking", onBack = { backs++ }, onComplete = { completes++ })
             }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Paycheck").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Paycheck").fetchSemanticsNodes().isNotEmpty() }
         return checking
     }
 
@@ -91,10 +92,10 @@ class ReconcileScreenUiTest {
     fun `ticking the matching transactions zeroes the difference and Finish reconciles them`() {
         val checking = startSession(statementBalance = 60_000)
         compose.onNodeWithText("Paycheck").performClick()
-        compose.waitUntil(5_000) { shown("$0.00") }
+        compose.waitUntil(UI_WAIT_MS) { shown("$0.00") }
         finish().assertIsEnabled().performClick()
 
-        compose.waitUntil(10_000) { completes == 1 }
+        compose.waitUntil(UI_WAIT_MS) { completes == 1 }
         val rows = runBlocking { transactions.getTransactionsByAccount(checking).first() }
         assertTrue(rows.single { it.memo == "Paycheck" }.isReconciled)
         assertTrue(!rows.single { it.memo == "Coffee" }.isReconciled, "unticked rows stay open")
@@ -104,11 +105,11 @@ class ReconcileScreenUiTest {
     fun `select all and clear all move the cleared balance`() {
         startSession(statementBalance = 57_500)
         compose.onNode(hasClickAction() and hasText("Select All")).performClick()
-        compose.waitUntil(5_000) { shown("$575.00") && shown("$0.00") }   // 100 + 500 - 25
+        compose.waitUntil(UI_WAIT_MS) { shown("$575.00") && shown("$0.00") }   // 100 + 500 - 25
         finish().assertIsEnabled()
 
         compose.onNode(hasClickAction() and hasText("Clear All")).performClick()
-        compose.waitUntil(5_000) { shown("$475.00") }                     // difference back to 575 - 100
+        compose.waitUntil(UI_WAIT_MS) { shown("$475.00") }                     // difference back to 575 - 100
         finish().assertIsNotEnabled()
     }
 

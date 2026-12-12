@@ -1,5 +1,7 @@
 package com.financeapp.ui.tags
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.test.*
 import com.financeapp.data.repository.*
 import com.financeapp.domain.model.Tag
@@ -12,8 +14,6 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
@@ -58,7 +58,7 @@ class TagsViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
 
         database = createTestDatabase()
         tagRepository = TagRepositoryImpl(database, testDispatcher)
@@ -75,7 +75,7 @@ class TagsViewModelTest {
         // Clear database
         database.clearAllTables()
         // Reset dispatcher
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     // ============================================

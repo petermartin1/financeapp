@@ -1,5 +1,7 @@
 package com.financeapp.ui.subscriptions
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.*
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.clearAllTables
@@ -10,8 +12,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
@@ -46,7 +46,7 @@ class SubscriptionViewModelStateTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         val transactions = TransactionRepositoryImpl(database, dispatcher)
         accounts = AccountRepositoryImpl(database, dispatcher)
@@ -61,7 +61,7 @@ class SubscriptionViewModelStateTest {
         if (::vm.isInitialized) vm.cleanup()
         accounts.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private var seq = 0

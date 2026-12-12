@@ -1,5 +1,7 @@
 package com.financeapp.ui.fileimport
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.fileimport.CsvImportConfig
 import com.financeapp.data.fileimport.DateFormat
 import com.financeapp.data.fileimport.ImportSummary
@@ -23,9 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -51,13 +51,13 @@ class ImportViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         stack = ImportTestStack(createTestDatabase(), dispatcher)
     }
 
     @AfterTest
     fun tearDown() {
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private val state get() = vm.uiState.value

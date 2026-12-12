@@ -1,5 +1,7 @@
 package com.financeapp.ui.goals
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.GoalRepositoryImpl
 import com.financeapp.domain.model.AccountType
@@ -10,9 +12,7 @@ import app.cash.turbine.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
@@ -28,7 +28,7 @@ class GoalsViewModelTest {
 
     @BeforeTest
     fun setup() {
-        kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+        kotlinx.coroutines.Dispatchers.setTestMain(testDispatcher)
         database = createTestDatabase()
         accounts = AccountRepositoryImpl(database, testDispatcher)
         goals = GoalRepositoryImpl(database, accounts, testDispatcher)
@@ -43,7 +43,7 @@ class GoalsViewModelTest {
     @AfterTest
     fun teardown() {
         database.clearAllTables()
-        kotlinx.coroutines.Dispatchers.resetMain()
+        kotlinx.coroutines.Dispatchers.resetTestMain()
     }
 
     @Test

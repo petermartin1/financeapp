@@ -1,5 +1,7 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.QuoteRepositoryImpl
@@ -25,9 +27,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
@@ -59,7 +59,7 @@ class InvestmentViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         CrashLog.sink = {}
         database = createTestDatabase()
         investments = InvestmentRepositoryImpl(database)
@@ -74,7 +74,7 @@ class InvestmentViewModelTest {
     fun tearDown() {
         serviceScope.cancel()
         CrashLog.sink = originalSink
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
         database.clearAllTables()
     }
 

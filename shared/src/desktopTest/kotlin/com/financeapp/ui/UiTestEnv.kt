@@ -1,5 +1,7 @@
 package com.financeapp.ui
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.PayeeRepositoryImpl
@@ -16,12 +18,17 @@ import com.financeapp.ui.categories.CategoriesViewModel
 import com.financeapp.ui.tags.TagsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.runBlocking
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
+
+/**
+ * How long a UI test waits (real time) for the screen or database to reach a state. The wait ends
+ * as soon as the state is reached, so this only matters on a loaded machine: 5-10 s waits timed out
+ * when several Gradle builds ran at once (TODO 0.69).
+ */
+const val UI_WAIT_MS = 30_000L
 
 /**
  * Real repositories over a fresh in-memory H2 database, registered in Koin for composables that
@@ -33,7 +40,7 @@ class UiTestEnv : AutoCloseable {
     init {
         // View models launch on Dispatchers.Main; the JVM test classpath has no Swing Main, so run
         // their work inline.
-        Dispatchers.setMain(Dispatchers.Unconfined)
+        Dispatchers.setTestMain(Dispatchers.Unconfined)
     }
 
     val database = createTestDatabase()
@@ -63,6 +70,6 @@ class UiTestEnv : AutoCloseable {
     override fun close() {
         stopKoin()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 }

@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assert
@@ -43,17 +44,17 @@ class InvestmentScreenUiTest {
     private fun show(investmentAccounts: Int? = null) {
         val vm = env.investmentViewModel()
         if (investmentAccounts != null) runBlocking {
-            kotlinx.coroutines.withTimeout(5_000) { vm.uiState.first { it.investmentAccounts.size == investmentAccounts } }
+            kotlinx.coroutines.withTimeout(UI_WAIT_MS) { vm.uiState.first { it.investmentAccounts.size == investmentAccounts } }
         }
         val perf = env.performanceViewModel().also { performanceVms += it }
         compose.setContent { MaterialTheme { InvestmentScreen(vm, perf, onBack = { backPresses++ }) } }
     }
 
     private fun waitForText(text: String) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     private fun waitFor(condition: suspend () -> Boolean) =
-        compose.waitUntil(5_000) { runBlocking { condition() } }
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { condition() } }
 
     private fun openMenuItem(item: String) {
         compose.onNodeWithContentDescription("More").performClick()

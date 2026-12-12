@@ -1,5 +1,8 @@
 package com.financeapp.ui.fileimport
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,8 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import org.junit.Rule
@@ -63,14 +64,14 @@ class ImportScreenUiTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(mainThread)
+        Dispatchers.setTestMain(mainThread)
         stack = ImportTestStack(createTestDatabase(), Dispatchers.IO)
         accountId = runBlocking { stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Everyday Checking")) }
     }
 
     @AfterTest
     fun tearDown() {
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
         mainThread.close()
     }
 
@@ -84,11 +85,11 @@ class ImportScreenUiTest {
                 ImportScreen(viewModel = vm, onBack = { backPressed++ }, onPickFile = { deliver -> deliver(fileContent) })
             }
         }
-        compose.waitUntil(5_000) { vm.uiState.value.accounts.isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { vm.uiState.value.accounts.isNotEmpty() }
     }
 
     private fun waitForText(text: String) =
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun chooseAccount() {
         compose.onNodeWithText("Select an account").performClick()

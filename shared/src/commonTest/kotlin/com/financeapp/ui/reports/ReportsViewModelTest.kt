@@ -1,5 +1,7 @@
 package com.financeapp.ui.reports
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import kotlinx.coroutines.flow.first
 
 import com.financeapp.data.repository.AccountRepositoryImpl
@@ -19,9 +21,7 @@ import app.cash.turbine.test
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.math.abs
@@ -47,7 +47,7 @@ class ReportsViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
         database = createTestDatabase()
         transactionRepository = TransactionRepositoryImpl(database, testDispatcher)
         categoryRepository = CategoryRepositoryImpl(database, testDispatcher)
@@ -60,7 +60,7 @@ class ReportsViewModelTest {
         if (::viewModel.isInitialized) viewModel.cleanup()
         testDispatcher.scheduler.advanceUntilIdle()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     @Test

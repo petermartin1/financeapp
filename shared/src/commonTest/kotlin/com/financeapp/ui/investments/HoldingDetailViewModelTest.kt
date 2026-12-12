@@ -1,5 +1,7 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.domain.model.DividendEvent
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
@@ -25,9 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -42,7 +42,7 @@ class HoldingDetailViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         investmentRepository = FakeInvestmentRepository()
         performanceRepository = FakePerformanceRepository()
         priceRefreshService = PriceRefreshService(
@@ -54,7 +54,7 @@ class HoldingDetailViewModelTest {
 
     @AfterTest
     fun tearDown() {
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     @Test

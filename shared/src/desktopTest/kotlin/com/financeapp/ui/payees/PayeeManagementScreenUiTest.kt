@@ -1,5 +1,8 @@
 package com.financeapp.ui.payees
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -19,8 +22,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
@@ -47,11 +48,11 @@ class PayeeManagementScreenUiTest {
     private var accountId = 0L
 
     private fun waitForText(text: String, substring: Boolean = false) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
 
     @Before
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         payees = PayeeRepositoryImpl(database, dispatcher)
         categories = CategoryRepositoryImpl(database, dispatcher)
@@ -67,7 +68,7 @@ class PayeeManagementScreenUiTest {
         vm.cleanup()
         accounts.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun show(narrow: Boolean = false, onBack: () -> Unit = {}) = compose.setContent {
@@ -213,7 +214,7 @@ class PayeeManagementScreenUiTest {
         compose.onNodeWithText("Fuel").performClick()
         compose.onNodeWithText("Save").performClick()
 
-        compose.waitUntil(5_000) { allPayees().single().let { it.name == "Shell" && it.defaultCategoryId != null } }
+        compose.waitUntil(UI_WAIT_MS) { allPayees().single().let { it.name == "Shell" && it.defaultCategoryId != null } }
     }
 
     @Test
@@ -228,7 +229,7 @@ class PayeeManagementScreenUiTest {
         compose.onNodeWithText("None").performClick()
         compose.onNodeWithText("Save").performClick()
 
-        compose.waitUntil(5_000) { allPayees().single().defaultCategoryId == null }
+        compose.waitUntil(UI_WAIT_MS) { allPayees().single().defaultCategoryId == null }
         assertEquals("Shell", allPayees().single().name)
     }
 
@@ -263,7 +264,7 @@ class PayeeManagementScreenUiTest {
         compose.onNode(hasText("Amazon") and hasAnyAncestor(isDialog()) and hasClickAction()).performClick()
         compose.onNodeWithText("Merge").performClick()
 
-        compose.waitUntil(5_000) { allPayees().map { it.name } == listOf("Amazon", "Apple") }
+        compose.waitUntil(UI_WAIT_MS) { allPayees().map { it.name } == listOf("Amazon", "Apple") }
         assertEquals(amazon, runBlocking { transactions.getTransactionsByAccount(accountId).first() }.single().payeeId)
     }
 
@@ -282,7 +283,7 @@ class PayeeManagementScreenUiTest {
         menu("Delete")
         compose.onNodeWithText("Delete").performClick()
 
-        compose.waitUntil(5_000) { allPayees().isEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { allPayees().isEmpty() }
         val kept = runBlocking { transactions.getTransactionById(id) }
         assertEquals(-3_000L, kept?.amount)
         assertNull(kept?.payeeId)

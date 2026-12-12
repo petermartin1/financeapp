@@ -1,5 +1,7 @@
 package com.financeapp.ui
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AppLockRepositoryImpl
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.security.EventType
@@ -8,9 +10,7 @@ import com.financeapp.security.vault.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
 
@@ -23,8 +23,8 @@ import kotlin.test.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class VaultViewModelAutoLockTest {
 
-    @BeforeTest fun setUp() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
-    @AfterTest fun tearDown() { Dispatchers.resetMain() }
+    @BeforeTest fun setUp() { Dispatchers.setTestMain(UnconfinedTestDispatcher()) }
+    @AfterTest fun tearDown() { Dispatchers.resetTestMain() }
 
     private class MapPrefs : PreferencesStore {
         val m = mutableMapOf<String, String>()

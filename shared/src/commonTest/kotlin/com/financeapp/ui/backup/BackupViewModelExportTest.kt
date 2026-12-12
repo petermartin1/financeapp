@@ -1,5 +1,7 @@
 package com.financeapp.ui.backup
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.SaveOutcome
 import com.financeapp.data.backup.ExportRepository
 import com.financeapp.data.repository.AccountRepositoryImpl
@@ -12,8 +14,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlin.test.*
 
@@ -29,11 +29,11 @@ class BackupViewModelExportTest {
     private lateinit var viewModel: BackupViewModel
 
     @BeforeTest fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         viewModel = BackupViewModel(ExportRepository(database))
     }
 
-    @AfterTest fun tearDown() { Dispatchers.resetMain() }
+    @AfterTest fun tearDown() { Dispatchers.resetTestMain() }
 
     private fun save(content: String, filename: String): SaveOutcome {
         saved += content to filename
