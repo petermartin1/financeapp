@@ -79,9 +79,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Security, backup and export
 
-- [ ] **0.47 Med — `vault.json` is replaced without fsync** (`desktopMain/.../DesktopVaultStore.kt:30-41`). A
-      power cut after setup or recovery reset can leave it empty → lockout. `fd.sync()` before the
-      atomic move, fsync the directory, keep a `.bak`. Same for `finance.config` and preferences.
 - [ ] **0.48 Med — Closing the window before unlock throws.** `Main.kt:32-37` resolves
       `PriceRefreshService` (→ DB) on quit. Use `getOrNull` + `runCatching`; always `exitApplication()`.
 - [ ] **0.49 Med — Transaction export drops splits and transfer info** *(test ready)* (`data/backup/ExportRepository.kt:32-65,103-122`).

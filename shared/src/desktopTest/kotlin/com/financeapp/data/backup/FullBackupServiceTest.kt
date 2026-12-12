@@ -73,6 +73,8 @@ class FullBackupServiceTest {
         assertNull(unlock("newer-password"))
         val restoredDek = assertNotNull(unlock("backup-password"))
         assertEquals(listOf("Checking"), open(restoredDek).accountNames())
+        // The replaced vault's crash-recovery mirror must not outlive it (TODO 0.47).
+        assertFalse(File(dataDir, "vault.json.bak").exists())
 
         // The replaced database is kept, not deleted.
         val kept = dataDir.listFiles()!!.single { it.isDirectory && it.name.startsWith("pre-restore-") }

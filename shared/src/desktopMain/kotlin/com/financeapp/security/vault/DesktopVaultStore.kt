@@ -1,12 +1,12 @@
 package com.financeapp.security.vault
 
+import com.financeapp.security.DurableFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 
 class DesktopVaultStore(
@@ -14,39 +14,30 @@ class DesktopVaultStore(
 ) : VaultStore {
 
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    private val backup get() = DurableFile.backupOf(file)
 
     override suspend fun read(): VaultFile? = withContext(Dispatchers.IO) {
-        if (!file.exists()) return@withContext null
-        json.decodeFromString(VaultFile.serializer(), file.readText())
+        val main = if (file.exists()) runCatching { decode(file) } else null
+        if (main != null && main.isSuccess) return@withContext main.getOrThrow()
+        // vault.json is missing, empty or damaged (e.g. a power cut mid-replace): fall back to the
+        // mirror kept beside it, so the user isn't locked out (TODO 0.47).
+        val bak = if (backup.exists()) runCatching { decode(backup) }.getOrNull() else null
+        if (bak != null) return@withContext bak
+        main?.getOrThrow()
     }
 
+    private fun decode(f: File): VaultFile = json.decodeFromString(VaultFile.serializer(), f.readText())
+
     override suspend fun write(vault: VaultFile) = withContext(Dispatchers.IO) {
-        val dir = file.parentFile
+        val dir = file.absoluteFile.parentFile
         if (dir != null) ensureRestrictedDir(dir)
         val content = json.encodeToString(VaultFile.serializer(), vault)
-
-        // Write to a temp file restricted to owner-only BEFORE writing content, then atomically
-        // move it into place, so the vault is never momentarily readable with default perms.
-        val tmp = File.createTempFile("vault", ".tmp", dir)
-        try {
-            restrictOwnerOnly(tmp)
-            tmp.writeText(content)
-            try {
-                Files.move(
-                    tmp.toPath(), file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
-                )
-            } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            restrictOwnerOnly(file)
-        } finally {
-            tmp.delete()
-        }
+        DurableFile.write(file, content.toByteArray(Charsets.UTF_8), ownerOnly = true, keepBackup = true)
     }
 
     override suspend fun deleteVault() = withContext(Dispatchers.IO) {
         file.delete()
+        backup.delete()
         Unit
     }
 
@@ -55,19 +46,5 @@ class DesktopVaultStore(
         try {
             Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------"))
         } catch (_: Exception) { /* non-POSIX: rely on default ACLs */ }
-    }
-
-    private fun restrictOwnerOnly(f: File) {
-        val posix = try {
-            Files.setPosixFilePermissions(f.toPath(), PosixFilePermissions.fromString("rw-------"))
-            true
-        } catch (_: Exception) { false }
-        if (!posix) {
-            try {
-                f.setReadable(false, false); f.setReadable(true, true)
-                f.setWritable(false, false); f.setWritable(true, true)
-                f.setExecutable(false, false)
-            } catch (_: Exception) { /* best effort */ }
-        }
     }
 }

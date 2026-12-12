@@ -207,6 +207,8 @@ object PendingRestore {
         }
         if (crashAfterSetAside) return false
 
+        // The vault's crash-recovery mirror belongs to the vault being replaced (TODO 0.47).
+        File(dataDir, DataFiles.VAULT + ".bak").delete()
         for (name in DataFiles.ALL) {
             val staged = File(pending, name)
             val tmp = File(dataDir, ".$name.restoring")
