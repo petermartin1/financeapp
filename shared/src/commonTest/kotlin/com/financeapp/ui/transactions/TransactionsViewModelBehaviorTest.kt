@@ -186,7 +186,6 @@ class TransactionsViewModelBehaviorTest {
         assertEquals(listOf(-150_000L), filtered(TransactionFilter(categoryId = rent)))
     }
 
-    @Ignore("BUG NEW: the register's category filter skips split transactions that have a line in that category")
     @Test
     fun `category filter includes a split transaction with a line in that category`() = runTest {
         val food = categories.insertCategory(TestDataFactory.createTestCategory(name = "Food"))

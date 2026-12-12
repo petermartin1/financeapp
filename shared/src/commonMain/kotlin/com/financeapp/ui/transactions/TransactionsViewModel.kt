@@ -90,7 +90,14 @@ class TransactionsViewModel(
             val accountInfo = accountsWithBalances.firstOrNull { it.account.id == accountId }
             val accountName = accountInfo?.account?.name ?: ""
             val accountBalance = accountInfo?.balance ?: 0L
-            val filtered = applyFilterToTransactions(transactions, filter)
+            // A split transaction matches a category filter through any of its lines.
+            val splitCategoryIds = if (filter.categoryId == null) emptyMap() else {
+                val splitIds = transactions.filter { it.isSplit }.map { it.transaction.id }
+                if (splitIds.isEmpty()) emptyMap()
+                else transactionRepository.getSplitsByTransactionIds(splitIds)
+                    .mapValues { (_, lines) -> lines.mapNotNull { it.categoryId }.toSet() }
+            }
+            val filtered = applyFilterToTransactions(transactions, filter, splitCategoryIds)
             val isActive = isFilterActive(filter)
 
             TransactionsUiState(
@@ -129,7 +136,8 @@ class TransactionsViewModel(
 
     private fun applyFilterToTransactions(
         transactions: List<TransactionWithDetails>,
-        filter: TransactionFilter
+        filter: TransactionFilter,
+        splitCategoryIds: Map<Long, Set<Long>> = emptyMap()
     ): List<TransactionWithDetails> {
         return transactions.filter { txn ->
             // Search query - check payee, category, memo, amount
@@ -146,7 +154,8 @@ class TransactionsViewModel(
 
             // Category filter
             val matchesCategory = filter.categoryId == null ||
-                txn.transaction.categoryId == filter.categoryId
+                txn.transaction.categoryId == filter.categoryId ||
+                splitCategoryIds[txn.transaction.id]?.contains(filter.categoryId) == true
 
             // Cleared status
             // If both showCleared and showUncleared are false, show all (prevent empty results)
