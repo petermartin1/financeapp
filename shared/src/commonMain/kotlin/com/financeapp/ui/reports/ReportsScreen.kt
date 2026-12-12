@@ -47,7 +47,7 @@ fun ReportsScreen(
         ReportType.SPENDING_BY_CATEGORY -> uiState.spendingReport.categorySpending.isNotEmpty()
         ReportType.INCOME_VS_EXPENSES -> uiState.incomeExpenseReport.monthlyTrends.isNotEmpty()
         ReportType.NET_WORTH -> uiState.netWorthReport.history.isNotEmpty()
-        ReportType.TAX_SUMMARY -> false
+        ReportType.TAX_SUMMARY, ReportType.CAPITAL_GAINS -> false
     }
 
     val monthNames = listOf(
