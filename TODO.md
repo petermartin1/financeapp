@@ -103,7 +103,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       lists each lot sale as short- or long-term by tax year, with a CSV export. Not done: wash-sale
       adjustments (a loss disallowed by a repurchase within 30 days), the Form 8949 box
       (covered/noncovered basis) and a TXF export for tax software.
-- [ ] **NEW (unnumbered) Low — Brokerage import follow-ups (after 3.3).** Import &gt; OFX/QFX now reads
+- [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Import &gt; OFX/QFX now reads
       `INVSTMTRS` statements: buys add lots, sells draw lots down FIFO (a sale of shares not held is listed
       and skipped until the purchase is entered), income and reinvestments credit "Dividend/Interest Income",
       cash rows go to the register, all deduped by FITID. Not done: bank sync (OFX Direct Connect) of an
