@@ -1,5 +1,6 @@
 package com.financeapp.ui.backup
 
+import com.financeapp.SaveOutcome
 import com.financeapp.data.backup.ExportRepository
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
@@ -34,10 +35,17 @@ class BackupViewModelExportTest {
 
     @AfterTest fun tearDown() { Dispatchers.resetMain() }
 
-    private fun save(content: String, filename: String) { saved += content to filename }
+    private fun save(content: String, filename: String): SaveOutcome {
+        saved += content to filename
+        return SaveOutcome.SAVED
+    }
 
     private fun awaitDone() = runBlocking {
         withTimeout(10_000) { viewModel.uiState.first { !it.isExporting && it.lastResult != null } }
+    }
+
+    private fun awaitIdle() = runBlocking {
+        withTimeout(10_000) { viewModel.uiState.first { !it.isExporting } }
     }
 
     private fun seedTwoTransactions() = runBlocking {
@@ -103,6 +111,48 @@ class BackupViewModelExportTest {
         assertFalse(result.success)
         assertTrue(result.message.startsWith("Export failed: "), result.message)
         assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun `cancelling the save dialog reports nothing as exported`() {
+        seedTwoTransactions()
+        var asked = 0
+        viewModel.exportTransactions { _, _ -> asked++; SaveOutcome.CANCELLED }
+        runBlocking { withTimeout(10_000) { while (asked == 0) kotlinx.coroutines.delay(10) } }
+        val state = awaitIdle()
+
+        assertEquals(1, asked)
+        assertNull(state.lastResult, "a cancelled save must not claim anything was exported")
+    }
+
+    @Test
+    fun `a save that fails to write reports a failure, not a success`() {
+        seedTwoTransactions()
+        viewModel.exportTransactions { _, _ -> SaveOutcome.FAILED }
+        val result = assertNotNull(awaitDone().lastResult)
+
+        assertFalse(result.success)
+        assertTrue(result.message.startsWith("Export failed"), result.message)
+        assertFalse(result.message.contains("Exported"))
+    }
+
+    @Test
+    fun `a save that throws reports a failure`() {
+        seedTwoTransactions()
+        viewModel.exportTransactions { _, _ -> throw java.io.IOException("disk full") }
+        val result = assertNotNull(awaitDone().lastResult)
+
+        assertFalse(result.success)
+        assertTrue(result.message.contains("disk full"), result.message)
+    }
+
+    @Test
+    fun `the export stays busy until the save dialog has closed`() {
+        seedTwoTransactions()
+        var busyWhileSaving: Boolean? = null
+        viewModel.exportTransactions { _, _ -> busyWhileSaving = viewModel.uiState.value.isExporting; SaveOutcome.SAVED }
+        awaitDone()
+        assertEquals(true, busyWhileSaving)
     }
 
     @Test

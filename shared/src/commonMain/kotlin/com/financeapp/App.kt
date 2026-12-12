@@ -379,7 +379,7 @@ private fun MainContent(onRequestExit: () -> Unit) {
                     viewModel = backupViewModel,
                     onBack = navigateBack,
                     onSaveFile = { content, filename ->
-                        saveFile(content, filename) { /* result handled by ViewModel */ }
+                        saveFile(content, filename)
                     },
                     onQuitApp = onRequestExit,
                     onBusyChange = { busy -> if (busy) vaultViewModel.beginBusy() else vaultViewModel.endBusy() }
@@ -448,8 +448,11 @@ private fun MainContent(onRequestExit: () -> Unit) {
 // Expect function for platform-specific file picking
 expect fun pickFile(onFileContent: (String) -> Unit)
 
-// Expect function for platform-specific file saving
-expect fun saveFile(content: String, suggestedFilename: String, onResult: (Boolean) -> Unit)
+/** What became of a save: written, cancelled at the dialog, or not written because of an error. */
+enum class SaveOutcome { SAVED, CANCELLED, FAILED }
+
+/** Asks where to save [content] and writes it there; returns what happened (TODO 0.51). */
+expect fun saveFile(content: String, suggestedFilename: String): SaveOutcome
 
 /** Asks where to save a file; returns the chosen path, or null if cancelled. */
 expect fun chooseSavePath(title: String, suggestedFilename: String): String?

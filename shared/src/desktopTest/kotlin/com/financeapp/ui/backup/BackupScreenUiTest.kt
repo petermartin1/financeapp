@@ -3,6 +3,7 @@ package com.financeapp.ui.backup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.financeapp.SaveOutcome
 import com.financeapp.data.backup.ExportRepository
 import com.financeapp.data.backup.FullBackup
 import com.financeapp.data.repository.AccountRepositoryImpl
@@ -48,7 +49,7 @@ class BackupScreenUiTest {
                 BackupScreen(
                     viewModel = vm,
                     onBack = {},
-                    onSaveFile = { content, name -> saved += content to name },
+                    onSaveFile = { content, name -> saved += content to name; SaveOutcome.SAVED },
                     onQuitApp = { quit++ },
                 )
             }

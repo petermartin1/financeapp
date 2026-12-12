@@ -1,5 +1,6 @@
 package com.financeapp.ui.backup
 
+import com.financeapp.SaveOutcome
 import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.data.backup.BackupException
@@ -37,77 +38,78 @@ class BackupViewModel(
         _uiState.value = _uiState.value.copy(selectedFormat = format)
     }
 
+    /**
+     * Builds the export, hands it to [save] (the save dialog), and only then reports the result:
+     * a cancelled dialog reports nothing and a failed write reports a failure (TODO 0.51). The
+     * export stays busy while the dialog is open so the idle auto-lock holds off.
+     */
     private fun performExport(
         itemName: String,
         filename: String,
         exportAction: () -> Pair<String, Int>,
-        onComplete: (String, String) -> Unit
+        save: (String, String) -> SaveOutcome
     ) {
         _uiState.value = _uiState.value.copy(isExporting = true, lastResult = null)
 
         scope.launch {
-            try {
+            val result = try {
                 val (content, count) = withContext(Dispatchers.IO) {
                     exportAction()
                 }
-
-                _uiState.value = _uiState.value.copy(
-                    isExporting = false,
-                    lastResult = BackupResult(
+                when (save(content, filename)) {
+                    SaveOutcome.SAVED -> BackupResult(
                         success = true,
                         message = "Exported $count $itemName",
                         recordCount = count
                     )
-                )
-
-                onComplete(content, filename)
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isExporting = false,
-                    lastResult = BackupResult(
+                    SaveOutcome.CANCELLED -> null
+                    SaveOutcome.FAILED -> BackupResult(
                         success = false,
-                        message = "Export failed: ${e.message}"
+                        message = "Export failed: the file could not be saved"
                     )
-                )
+                }
+            } catch (e: Exception) {
+                BackupResult(success = false, message = "Export failed: ${e.message}")
             }
+            _uiState.value = _uiState.value.copy(isExporting = false, lastResult = result)
         }
     }
 
-    fun exportTransactions(onComplete: (String, String) -> Unit) {
+    fun exportTransactions(save: (String, String) -> SaveOutcome) {
         val state = _uiState.value
         val options = ExportOptions(format = state.selectedFormat, accountId = null)
         performExport(
             itemName = "transactions",
             filename = "transactions.${state.selectedFormat.extension}",
             exportAction = { exportRepository.exportTransactions(options) },
-            onComplete = onComplete
+            save = save
         )
     }
 
-    fun exportAccounts(onComplete: (String, String) -> Unit) {
+    fun exportAccounts(save: (String, String) -> SaveOutcome) {
         performExport(
             itemName = "accounts",
             filename = "accounts.csv",
             exportAction = { exportRepository.exportAccounts() },
-            onComplete = onComplete
+            save = save
         )
     }
 
-    fun exportCategories(onComplete: (String, String) -> Unit) {
+    fun exportCategories(save: (String, String) -> SaveOutcome) {
         performExport(
             itemName = "categories",
             filename = "categories.csv",
             exportAction = { exportRepository.exportCategories() },
-            onComplete = onComplete
+            save = save
         )
     }
 
-    fun exportBudgets(onComplete: (String, String) -> Unit) {
+    fun exportBudgets(save: (String, String) -> SaveOutcome) {
         performExport(
             itemName = "budget entries",
             filename = "budgets.csv",
             exportAction = { exportRepository.exportBudgets() },
-            onComplete = onComplete
+            save = save
         )
     }
 
