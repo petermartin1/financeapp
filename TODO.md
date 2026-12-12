@@ -57,10 +57,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
       affected counts and offer to reassign. Same for tags, templates and bank connections (Low).
 
-- [ ] **0.9 Med — Deleting an account turns its transfers' other legs into income/expense.** *(test ready)* The
-      surviving legs get `transferId = null` and have no category (`data/repository/AccountRepositoryImpl.kt:167-175`),
-      so reports classify them by sign. Historical income/expense changes. Mark surviving legs as
-      transfers (TRANSFER-type category), or steer users to deactivate instead of delete.
 - [ ] **0.10 Med — Dates are stored as local midnight and read in the current zone.**
       `atStartOfDayIn(TimeZone.currentSystemDefault())` on write and read (`TransactionRepositoryImpl.kt:196,230,262,476,533-535`,
       `AccountRepositoryImpl.kt:278,300`). Change the OS timezone westward (travel, move) and every date

@@ -1,6 +1,7 @@
 package com.financeapp.data.repository
 
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.ConnectedAccounts
 import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.DividendEvents
@@ -156,6 +157,17 @@ class AccountRepositoryImpl(
         notifyBalancesChanged()
     }
 
+    /** The TRANSFER-type "Account Transfer" category (a default category), created if missing. */
+    private fun transferCategoryId() =
+        Categories.select(Categories.id)
+            .where { (Categories.name eq TRANSFER_CATEGORY_NAME) and (Categories.type eq "TRANSFER") and Categories.parentId.isNull() }
+            .firstOrNull()?.get(Categories.id)
+            ?: Categories.insertAndGetId {
+                it[name] = TRANSFER_CATEGORY_NAME
+                it[type] = "TRANSFER"
+                it[icon] = "sync_alt"
+            }
+
     override suspend fun deleteAccount(id: Long): Unit = withContext(ioDispatcher) {
         transaction(database) {
             // Get all transaction IDs in this account
@@ -164,9 +176,21 @@ class AccountRepositoryImpl(
                 .where { Transactions.accountId eq id.toInt() }
                 .map { it[Transactions.id].value }
 
-            // Clear transferId on counterpart transactions in OTHER accounts
-            // (transactions that point to transactions being deleted)
+            // Counterpart legs in OTHER accounts point at transactions being deleted. Clear the
+            // dangling transferId, but keep them out of income/expense: an uncategorized surviving
+            // leg gets the TRANSFER-type "Account Transfer" category (TODO 0.9).
             if (transactionIds.isNotEmpty()) {
+                val survivingLegs = Transactions
+                    .select(Transactions.id, Transactions.categoryId)
+                    .where { (Transactions.transferId inList transactionIds) and (Transactions.accountId neq id.toInt()) }
+                    .toList()
+                val uncategorizedLegs = survivingLegs.filter { it[Transactions.categoryId] == null }.map { it[Transactions.id].value }
+                if (uncategorizedLegs.isNotEmpty()) {
+                    val transferCategory = transferCategoryId()
+                    Transactions.update({ Transactions.id inList uncategorizedLegs }) {
+                        it[categoryId] = transferCategory
+                    }
+                }
                 Transactions.update({
                     Transactions.transferId inList transactionIds
                 }) {
@@ -345,3 +369,5 @@ class AccountRepositoryImpl(
         )
     }
 }
+
+private const val TRANSFER_CATEGORY_NAME = "Account Transfer"

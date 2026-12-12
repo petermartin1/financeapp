@@ -80,7 +80,6 @@ class AccountDeleteTransferTest {
         assertNull(transactions.getTransactionById(savingsLeg)?.transferId)
     }
 
-    @Ignore("BUG TODO 0.9: the surviving leg loses all transfer marking and is reported as income/expense")
     @Test
     fun `the surviving leg is still classified as a transfer`() = runBlocking<Unit> {
         val (checking, _, savingsLeg) = transfer()
