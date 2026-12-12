@@ -400,10 +400,24 @@ class TransactionRepositoryImpl(
             val endMillis = now.toEpochMilliseconds()
 
             // Get expense categories only (not income or transfer categories)
-            val expenseCategories = Categories
-                .selectAll()
-                .where { Categories.type eq "EXPENSE" }
-                .associate { it[Categories.id].value.toLong() to it[Categories.name] }
+            val categoryRows = Categories.selectAll().toList()
+            val nameOf = categoryRows.associate { it[Categories.id].value.toLong() to it[Categories.name] }
+            val parentOf = categoryRows.associate { it[Categories.id].value.toLong() to it[Categories.parentId]?.value?.toLong() }
+            // Subcategories are labeled with their full path ("Auto > Insurance"), so two children
+            // with the same name under different parents stay apart (TODO 0.24).
+            fun pathOf(id: Long): String {
+                val names = mutableListOf<String>()
+                var current: Long? = id
+                val seen = HashSet<Long>()
+                while (current != null && seen.add(current)) {
+                    names += nameOf[current] ?: break
+                    current = parentOf[current]
+                }
+                return names.asReversed().joinToString(" > ")
+            }
+            val expenseCategories = categoryRows
+                .filter { it[Categories.type] == "EXPENSE" }
+                .associate { it[Categories.id].value.toLong() to pathOf(it[Categories.id].value.toLong()) }
 
             // Load this month's non-transfer transactions, then expand any split transactions into
             // their per-category lines so spending reflects how the money was actually allocated.
@@ -421,12 +435,9 @@ class TransactionRepositoryImpl(
             // lines are excluded here, matching the dashboard's long-standing behavior.
             expandSpendingLines(transactions, splitsByTransactionId)
                 .filter { it.amount < 0 && it.categoryId != null && expenseCategories.containsKey(it.categoryId) }
-                .groupBy { it.categoryId }
-                .mapNotNull { (categoryId, lines) ->
-                    val categoryName = categoryId?.let { expenseCategories[it] } ?: return@mapNotNull null
-                    categoryName to kotlin.math.abs(lines.sumOf { it.amount })
-                }
-                .toMap()
+                // Group by label and add, so even two identical labels never drop an amount.
+                .groupBy { expenseCategories.getValue(it.categoryId!!) }
+                .mapValues { (_, lines) -> kotlin.math.abs(lines.sumOf { it.amount }) }
         }
     }
 

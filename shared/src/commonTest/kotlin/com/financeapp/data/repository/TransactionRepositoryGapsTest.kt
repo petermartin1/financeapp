@@ -248,7 +248,6 @@ class TransactionRepositoryGapsTest {
 
     // ---- dashboard spending ----------------------------------------------------------------------------
 
-    @Ignore("BUG 0.24: getSpendingByCategory keys by name, so two expense categories both named Insurance merge and one amount is lost")
     @Test
     fun `same-named expense categories under different parents both count toward spending`() = runTest {
         val auto = categories.insertCategory(TestDataFactory.createTestCategory(name = "Auto"))

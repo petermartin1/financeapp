@@ -214,7 +214,6 @@ class DashboardScreenUiTest {
         compose.onNodeWithText("$10.00").assertDoesNotExist()
     }
 
-    @Ignore("BUG 0.24: spending is keyed by category name, so Auto > Insurance and Home > Insurance merge and one amount disappears")
     @Test
     fun `same-named categories under different parents are not merged`() {
         val checking = account("Checking")

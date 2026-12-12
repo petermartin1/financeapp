@@ -57,9 +57,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
       affected counts and offer to reassign. Same for tags, templates and bank connections (Low).
 
-- [ ] **0.8 Med — Refunds don't reduce budget "spent".** *(test ready)* Only negative lines are summed
-      (`BudgetRepositoryImpl.kt:101`); buy and return $200 of clothes and the budget shows 100% used,
-      while Income vs Expenses nets it to $0. Net signed lines per category, clamp at 0.
 - [ ] **0.9 Med — Deleting an account turns its transfers' other legs into income/expense.** *(test ready)* The
       surviving legs get `transferId = null` and have no category (`data/repository/AccountRepositoryImpl.kt:167-175`),
       so reports classify them by sign. Historical income/expense changes. Mark surviving legs as
@@ -111,9 +108,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.23 Med — "Today's Change" compares against whatever price row came before.** `priceHistory[1]`
       (`PerformanceRepositoryImpl.kt:314-315`) can be a week old, or an intraday price. Store and use
       Yahoo's `previousClose`.
-- [ ] **0.24 Low — Dashboard spending widget merges same-named categories.** *(test ready)* `getSpendingByCategory`
-      `.toMap()` is keyed by name (`TransactionRepositoryImpl.kt` ~393-430); "Auto > Insurance" or
-      "Home > Insurance" disappears. Key by id (root id to match reports).
 - [ ] **0.25 Low — Gain/loss dollar amounts lose their minus sign.** *(test ready)* `ui/investments/InvestmentScreen.kt:715`
       (`abs()`, no "-"), used for total and per-holding gain/loss; only color shows a loss.
 - [ ] **0.26 Low — "Net Worth Trend" is a single point.** *(test ready)* `ReportsViewModel.kt:247-268` builds only the
