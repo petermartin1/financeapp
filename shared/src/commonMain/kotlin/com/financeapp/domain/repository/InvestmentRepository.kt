@@ -5,6 +5,7 @@ import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
 import com.financeapp.domain.model.SecurityPrice
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 interface InvestmentRepository {
     fun getPortfolio(): Flow<List<HoldingWithPrice>>
@@ -32,6 +33,7 @@ interface InvestmentRepository {
         notes: String?,
         paidFromCash: Boolean = false
     ): Long
+    /** Saves the holding's symbol and name only; shares and cost basis come from its lots. */
     suspend fun updateHolding(holding: Holding)
     suspend fun deleteHolding(id: Long)
     fun getLots(holdingId: Long): Flow<List<HoldingLot>>
@@ -46,6 +48,12 @@ interface InvestmentRepository {
      */
     suspend fun updatePrice(symbol: String, price: Long, date: Long, previousClose: Long? = null)
     suspend fun getPriceHistory(symbol: String, limit: Int): List<SecurityPrice>
+
+    /**
+     * Emits once on collection and again whenever holdings, lots or prices change, so screens
+     * showing derived figures (performance, totals) can reload.
+     */
+    fun observeChanges(): Flow<Unit> = getPortfolio().map { }
 
     // Notification methods for reactive updates
     fun notifyHoldingsChanged()

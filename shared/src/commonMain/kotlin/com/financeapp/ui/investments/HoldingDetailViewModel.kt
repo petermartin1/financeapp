@@ -7,6 +7,7 @@ import com.financeapp.domain.model.*
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.repository.PerformanceRepository
 import com.financeapp.domain.service.PriceRefreshService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +31,11 @@ class HoldingDetailViewModel(
 
     private val _holdingPerformance = MutableStateFlow<HoldingPerformance?>(null)
     val holdingPerformance: StateFlow<HoldingPerformance?> = _holdingPerformance.asStateFlow()
+
+    // The holding itself, so the screen can show its symbol/name even when it has no price and
+    // so no performance (TODO 0.57).
+    private val _holding = MutableStateFlow<Holding?>(null)
+    val holding: StateFlow<Holding?> = _holding.asStateFlow()
 
     private val _selectedTimeRange = MutableStateFlow(TimeRange.ONE_MONTH)
     val selectedTimeRange: StateFlow<TimeRange> = _selectedTimeRange.asStateFlow()
@@ -74,28 +80,38 @@ class HoldingDetailViewModel(
     val isRefreshing: StateFlow<Boolean> = priceRefreshService.isRefreshing
 
     init {
-        loadHoldingDetails()
+        // Follow lot/holding/price changes so shares, cost and gain don't go stale after a lot
+        // edit (TODO 0.56). The first emission is the initial load.
+        viewModelScope.launch {
+            performanceRepository.observeChanges().collectLatest { loadDetails() }
+        }
         loadDividends()
         observeLots()
     }
 
     fun loadHoldingDetails() {
-        viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
+        viewModelScope.launch { loadDetails() }
+    }
 
-            try {
-                // Load holding performance
-                val performance = performanceRepository.getHoldingPerformance(holdingId)
-                _holdingPerformance.value = performance
+    private suspend fun loadDetails() {
+        _isLoading.value = true
+        _error.value = null
 
-                // Load chart data for selected time range
-                loadChartData()
-            } catch (e: Exception) {
-                _error.value = e.message ?: "Failed to load holding details"
-            } finally {
-                _isLoading.value = false
-            }
+        try {
+            _holding.value = investmentRepository.getHoldingById(holdingId)
+
+            // Load holding performance (null while the holding has no price)
+            val performance = performanceRepository.getHoldingPerformance(holdingId)
+            _holdingPerformance.value = performance
+
+            // Load chart data for selected time range
+            loadChartData()
+        } catch (e: CancellationException) {
+            throw e // superseded by a newer change; not an error
+        } catch (e: Exception) {
+            _error.value = e.message ?: "Failed to load holding details"
+        } finally {
+            _isLoading.value = false
         }
     }
 
@@ -138,7 +154,7 @@ class HoldingDetailViewModel(
 
     fun refreshPrice() {
         viewModelScope.launch {
-            val symbol = _holdingPerformance.value?.symbol ?: return@launch
+            val symbol = _holdingPerformance.value?.symbol ?: _holding.value?.symbol ?: return@launch
 
             priceRefreshService.refreshSymbol(symbol)
                 .onSuccess {

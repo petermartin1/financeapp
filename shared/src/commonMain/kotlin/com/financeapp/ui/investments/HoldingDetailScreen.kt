@@ -42,6 +42,7 @@ fun HoldingDetailScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val error by viewModel.error.collectAsState()
     val lots by viewModel.lots.collectAsState()
+    val holding by viewModel.holding.collectAsState()
     val lotAnalytics by viewModel.lotAnalytics.collectAsState()
     var showLotsDialog by remember { mutableStateOf(false) }
 
@@ -51,12 +52,12 @@ fun HoldingDetailScreen(
                 title = {
                     Column {
                         Text(
-                            text = holdingPerformance?.symbol ?: "Loading...",
+                            text = holdingPerformance?.symbol ?: holding?.symbol ?: "Loading...",
                             style = MaterialTheme.typography.titleLarge
                         )
-                        holdingPerformance?.let {
+                        (holdingPerformance?.name ?: holding?.name)?.takeIf { it.isNotBlank() }?.let {
                             Text(
-                                text = it.name,
+                                text = it,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

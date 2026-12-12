@@ -43,15 +43,8 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.37 Med — Performance tab is stale for the whole session.** *(test ready)* `PerformanceTabViewModel` loads only
-      in `init` and is a Koin `single` (`PerformanceTabViewModel.kt:50`, `di/Modules.kt:168`). Reload on tab
-      select or on holdings/price changes.
 - [ ] **0.38 Med — "Use" on a template does nothing but switch screens** (`App.kt:390-396`). Open
       `AddTransactionDialog` pre-filled, or hide the action.
-- [ ] **0.40 Low — Saving a holding's name rewrites its shares and cost basis** *(test ready)* from the copy the dialog
-      opened with (`InvestmentRepositoryImpl.updateHolding`, :177-187). Update only symbol/name.
-- [ ] **0.41 Low — "Prices updated" is stamped even when every quote failed** *(test ready)*
-      (`domain/service/PriceRefreshService.kt:82-84`). Only when `successCount > 0`.
 - [ ] **0.42 Low — Credit-card reconcile sign trap.** Card balances are negative but the dialog asks for
       the statement balance, which banks show positive (`ui/reconcile/ReconcileScreen.kt:249-271`). The
       statement date is also fixed to today. Flip/label the sign for cards; wire up the date picker.
@@ -73,10 +66,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
 
-- [ ] **0.56 Med — Holding detail doesn't reload performance after a lot change,** so shares,
-      cost and gain go stale (`HoldingDetailViewModelIntegrationTest`). Related to 0.37.
-- [ ] **0.57 Low — Unpriced holdings:** the detail title stays "Loading..." forever, and the row shows
-      "@ $0.00" instead of "—" (`HoldingDetailScreenUiTest`, `InvestmentScreenUiTest`).
 - [ ] **0.59 Med — The dashboard layout can't be customized or saved.** `DashboardScreen` never
       calls `onCustomize`, so the dialog can't open (`AppUiTest`), and `DashboardConfig`/`DashboardWidget`
       aren't `@Serializable`, so every toggle or reorder throws and shows an error

@@ -29,6 +29,8 @@ class PerformanceRepositoryImpl(
     private val quoteRepository: QuoteRepository
 ) : PerformanceRepository {
 
+    override fun observeChanges(): Flow<Unit> = investmentRepository.observeChanges()
+
     override suspend fun createPortfolioSnapshot(snapshotType: SnapshotType): Long = withContext(Dispatchers.IO) {
         val now = Clock.System.now().toEpochMilliseconds()
 

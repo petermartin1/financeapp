@@ -5,6 +5,7 @@ import com.financeapp.ui.supervisedViewModelScope
 import com.financeapp.domain.model.*
 import com.financeapp.domain.repository.PerformanceRepository
 import com.financeapp.domain.service.PriceRefreshService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,29 +48,37 @@ class PerformanceTabViewModel(
     val lastError: StateFlow<String?> = priceRefreshService.lastError
 
     init {
-        loadPerformanceData()
+        // The VM is a Koin single that outlives the tab, so follow holdings/lot/price changes
+        // rather than loading once (TODO 0.37). The first emission is the initial load.
+        viewModelScope.launch {
+            performanceRepository.observeChanges().collectLatest { load() }
+        }
     }
 
     fun loadPerformanceData() {
-        viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
+        viewModelScope.launch { load() }
+    }
 
-            try {
-                // Load performance summary
-                val summary = performanceRepository.getPerformanceSummary()
-                _performanceSummary.value = summary
+    private suspend fun load() {
+        _isLoading.value = true
+        _error.value = null
 
-                // Load all holding performances once to avoid long-lived collectors
-                _allHoldingPerformance.value = performanceRepository.getAllHoldingPerformance().first()
+        try {
+            // Load performance summary
+            val summary = performanceRepository.getPerformanceSummary()
+            _performanceSummary.value = summary
 
-                // Load performance metrics and chart data sequentially
-                loadTimeRangeData()
-            } catch (e: Exception) {
-                _error.value = e.message ?: "Failed to load performance data"
-            } finally {
-                _isLoading.value = false
-            }
+            // Load all holding performances once to avoid long-lived collectors
+            _allHoldingPerformance.value = performanceRepository.getAllHoldingPerformance().first()
+
+            // Load performance metrics and chart data sequentially
+            loadTimeRangeData()
+        } catch (e: CancellationException) {
+            throw e // superseded by a newer change; not an error
+        } catch (e: Exception) {
+            _error.value = e.message ?: "Failed to load performance data"
+        } finally {
+            _isLoading.value = false
         }
     }
 
@@ -92,6 +101,8 @@ class PerformanceTabViewModel(
 
             val data = performanceRepository.getPerformanceChartData(_selectedTimeRange.value)
             _chartData.value = data
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _error.value = e.message ?: "Failed to load time range data"
         }

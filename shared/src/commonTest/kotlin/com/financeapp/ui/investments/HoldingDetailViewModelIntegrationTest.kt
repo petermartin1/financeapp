@@ -38,7 +38,6 @@ import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -223,7 +222,6 @@ class HoldingDetailViewModelIntegrationTest {
     }
 
     @Test
-    @Ignore("BUG NEW: HoldingDetailViewModel does not reload performance after a lot change, so shares/cost/gain go stale")
     fun `adding a lot updates the holding's performance figures`() = runTest {
         val id = purchase("VTI", shares = 1.0, cost = 100_00L, price = 100_00L)
         val vm = viewModel(id)

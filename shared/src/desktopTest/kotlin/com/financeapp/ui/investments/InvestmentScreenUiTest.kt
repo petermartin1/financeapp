@@ -21,7 +21,6 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -96,7 +95,6 @@ class InvestmentScreenUiTest {
     }
 
     @Test
-    @Ignore("BUG NEW: an unpriced holding's row shows its price as '@ $0.00' instead of '—'")
     fun anUnpricedHoldingDoesNotClaimAZeroPrice() {
         env.purchase(env.account(), "NEWCO", shares = 3.0, cost = 500_00L)
         show()

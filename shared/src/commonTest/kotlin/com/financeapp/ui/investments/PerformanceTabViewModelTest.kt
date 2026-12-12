@@ -33,7 +33,6 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -194,7 +193,6 @@ class PerformanceTabViewModelTest {
     }
 
     @Test
-    @Ignore("BUG TODO 0.37: the Performance tab never reloads after holdings or prices change")
     fun `the summary follows holdings added after the tab was opened`() = runTest {
         val vm = viewModel()
         awaitValue(vm.isLoading) { !it }
