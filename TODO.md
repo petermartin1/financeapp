@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.31 and 0.3: uneditable signed splits, duplicate scheduled+imported entries
+1. 0.31: uneditable signed splits (waiting on a design decision)
 2. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
 3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
 4. 1.1 Confirm the Chase CSV sign with one real export
@@ -37,11 +37,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Wrong money or misleading numbers
 
-- [ ] **0.3 High — Schedule-posted entries are duplicated by the later bank import.** Import dedups only
-      by `importId`, and scheduled entries carry `SCHEDULED_…` ids (`data/fileimport/ImportRepository.kt:166,314`).
-      Rent posted by "Enter due" on the 1st plus the bank's rent row on the 5th = -$4,000. Match incoming
-      rows to unmatched schedule-posted entries (same account/payee, amount ±15%, date ±5 days, as
-      `ScheduledEntryPlanner` does) and replace or link instead of inserting.
 - [ ] **0.4 High — Investment account cash and holdings can double count in net worth.** Adding a
       holding/lot writes no cash debit (`data/repository/InvestmentRepositoryImpl.kt:134-175`), and net worth
       is cash balance + holdings (`domain/reporting/NetWorth.kt:15-20`). Fund the brokerage by transfer,

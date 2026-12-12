@@ -35,6 +35,13 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
+import com.financeapp.ui.scheduled.MATCH_AMOUNT_TOLERANCE
+import com.financeapp.ui.scheduled.MATCH_WINDOW_DAYS
+import com.financeapp.ui.scheduled.SCHEDULED_IMPORT_ID_PREFIX
+import kotlinx.datetime.toLocalDateTime
+import kotlin.math.abs
+import kotlin.time.Instant
 
 class ImportRepository(
     private val transactionRepository: TransactionRepository,
@@ -190,6 +197,7 @@ class ImportRepository(
                     else Payee(name = mappings.first().newPayeeName!!, defaultCategoryId = mappings.first().categoryId)
                 }
 
+            var matchedCount = 0
             // --- All writes in ONE transaction so a mid-way failure leaves nothing behind (N9) ---
             transaction(database) {
                 // Payees
@@ -249,7 +257,13 @@ class ImportRepository(
                 // Transactions, their split lines and tags together, so a tagged or split import
                 // never leaves a transaction inserted but its tags/splits missing.
                 val categoriesForSplits = if (newTransactions.any { it.splits.isNotEmpty() }) loadCategoriesForSplits() else emptyList()
-                for (importedTxn in newTransactions) {
+                val scheduleMatches = matchSchedulePostedEntries(accountId, newTransactions) { importedTxn ->
+                    if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()]
+                }
+                mergeIntoSchedulePosted(scheduleMatches, newTransactions, nowMillis)
+                matchedCount = scheduleMatches.size
+                for ((index, importedTxn) in newTransactions.withIndex()) {
+                    if (index in scheduleMatches) continue
                     val mapping = payeeMappings[importedTxn.name]
                     val dateMillis = importedTxn.date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
                     val txnId = Transactions.insert {
@@ -289,9 +303,10 @@ class ImportRepository(
 
             return@withContext Result.success(ImportSummary(
                 totalInFile = transactions.size,
-                imported = newTransactions.size,
+                imported = newTransactions.size - matchedCount,
                 duplicates = duplicates,
-                errors = 0
+                errors = 0,
+                matchedScheduled = matchedCount
             ))
         } catch (e: Exception) {
             return@withContext Result.failure(e)
@@ -347,8 +362,17 @@ class ImportRepository(
             // Step 5: Build payee name -> ID map
             val payeeMap = existingPayees.mapValues { it.value.id } + newPayeeIds
 
+            // Step 5b: Rows the user already entered via "Enter due" are merged into that entry
+            // rather than inserted a second time (TODO 0.3).
+            val scheduleMatches = transaction(database) {
+                matchSchedulePostedEntries(accountId, newTransactions) { importedTxn ->
+                    if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()]
+                }.also { mergeIntoSchedulePosted(it, newTransactions, now.toEpochMilliseconds()) }
+            }
+            val toInsert = newTransactions.filterIndexed { index, _ -> index !in scheduleMatches }
+
             // Step 6: Create all transactions
-            val transactionsToInsert = newTransactions.map { importedTxn ->
+            val transactionsToInsert = toInsert.map { importedTxn ->
                 Transaction(
                     accountId = accountId,
                     date = importedTxn.date,
@@ -372,15 +396,17 @@ class ImportRepository(
             val insertedIds = transactionRepository.batchInsertTransactions(transactionsToInsert)
 
             // Step 7b: Split lines from the file (QIF), stored against the new transactions (M20)
-            if (newTransactions.any { it.splits.isNotEmpty() }) {
+            if (toInsert.any { it.splits.isNotEmpty() }) {
                 transaction(database) {
                     val categories = loadCategoriesForSplits()
-                    newTransactions.zip(insertedIds).forEach { (importedTxn, txnId) ->
+                    toInsert.zip(insertedIds).forEach { (importedTxn, txnId) ->
                         insertImportedSplits(txnId, importedTxn, categories)
                     }
                 }
                 transactionRepository.notifyTransactionsChanged()
             }
+
+            if (scheduleMatches.isNotEmpty()) transactionRepository.notifyTransactionsChanged()
 
             // Step 8: Notify that balances have changed so UI can update
             accountRepository.notifyBalancesChanged()
@@ -388,9 +414,10 @@ class ImportRepository(
 
             return Result.success(ImportSummary(
                 totalInFile = transactions.size + skippedRows,
-                imported = newTransactions.size,
+                imported = toInsert.size,
                 duplicates = duplicates,
-                errors = skippedRows
+                errors = skippedRows,
+                matchedScheduled = scheduleMatches.size
             ))
         } catch (e: Exception) {
             return Result.failure(e)
@@ -402,7 +429,9 @@ data class ImportSummary(
     val totalInFile: Int,
     val imported: Int,
     val duplicates: Int,
-    val errors: Int
+    val errors: Int,
+    /** Rows that matched an entry already posted by a schedule and were merged into it (TODO 0.3). */
+    val matchedScheduled: Int = 0
 )
 
 /** The user's categories, for resolving imported split categories. Call inside a DB transaction. */
@@ -424,6 +453,78 @@ private fun insertImportedSplits(txnId: Long, importedTxn: ImportedTransaction, 
             it[SplitItems.categoryId] = split.categoryId?.toInt()
             it[SplitItems.amount] = split.amount
             it[SplitItems.memo] = split.memo
+        }
+    }
+}
+
+/**
+ * Pairs incoming bank rows with entries already posted by "Enter due" (import id SCHEDULED_…) in
+ * [accountId] that no bank row has claimed yet: same payee, same direction, amount within
+ * [MATCH_AMOUNT_TOLERANCE] and date within [MATCH_WINDOW_DAYS] days, the same rule the schedule
+ * catch-up uses in the other direction. Closest dates pair first; each entry and each row pairs at
+ * most once. Rows with no payee (checks) or with split lines never match. Returns row index ->
+ * transaction id. Call inside a DB transaction. (TODO 0.3)
+ */
+private fun matchSchedulePostedEntries(
+    accountId: Long,
+    rows: List<ImportedTransaction>,
+    payeeOf: (ImportedTransaction) -> Long?
+): Map<Int, Long> {
+    data class Posted(val id: Long, val payeeId: Long?, val amount: Long, val epochDay: Long)
+
+    val tz = TimeZone.currentSystemDefault()
+    val posted = Transactions.selectAll().where {
+        (Transactions.accountId eq accountId.toInt()) and (Transactions.importId like "$SCHEDULED_IMPORT_ID_PREFIX%")
+    }.map {
+        Posted(
+            id = it[Transactions.id].value.toLong(),
+            payeeId = it[Transactions.payeeId]?.value?.toLong(),
+            amount = it[Transactions.amount],
+            epochDay = Instant.fromEpochMilliseconds(it[Transactions.date]).toLocalDateTime(tz).date.toEpochDays().toLong()
+        )
+    }
+    if (posted.isEmpty()) return emptyMap()
+
+    val pairs = rows.withIndex().flatMap { (index, row) ->
+        val payeeId = payeeOf(row)
+        if (payeeId == null || row.splits.isNotEmpty()) return@flatMap emptyList()
+        val rowDay = row.date.toEpochDays().toLong()
+        posted.filter { entry ->
+            entry.payeeId == payeeId &&
+                (entry.amount < 0) == (row.amount < 0) &&
+                abs(abs(row.amount) - abs(entry.amount)) <= abs(entry.amount) * MATCH_AMOUNT_TOLERANCE &&
+                abs(rowDay - entry.epochDay) <= MATCH_WINDOW_DAYS
+        }.map { entry -> Triple(index, entry.id, abs(rowDay - entry.epochDay)) }
+    }.sortedBy { it.third }
+
+    val matches = LinkedHashMap<Int, Long>()
+    val claimed = mutableSetOf<Long>()
+    for ((index, entryId, _) in pairs) {
+        if (index in matches || entryId in claimed) continue
+        matches[index] = entryId
+        claimed += entryId
+    }
+    return matches
+}
+
+/**
+ * Turns each matched schedule-posted entry into the bank's record of the payment: the bank's date,
+ * amount and fitId (so a re-import is a duplicate), keeping the user's payee, category and memo.
+ * Call inside a DB transaction.
+ */
+private fun mergeIntoSchedulePosted(matches: Map<Int, Long>, rows: List<ImportedTransaction>, nowMillis: Long) {
+    val tz = TimeZone.currentSystemDefault()
+    for ((index, entryId) in matches) {
+        val row = rows[index]
+        Transactions.update({ Transactions.id eq entryId.toInt() }) {
+            it[Transactions.date] = row.date.atStartOfDayIn(tz).toEpochMilliseconds()
+            it[Transactions.amount] = row.amount
+            it[Transactions.importId] = row.fitId
+            it[Transactions.importedName] = row.name
+            it[Transactions.transactionType] = row.type.name
+            it[Transactions.sic] = row.sic
+            row.effectiveCheckNumber?.let { number -> it[Transactions.checkNumber] = number }
+            it[Transactions.updatedAt] = nowMillis
         }
     }
 }

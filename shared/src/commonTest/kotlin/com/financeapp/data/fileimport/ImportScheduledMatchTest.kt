@@ -1,0 +1,169 @@
+package com.financeapp.data.fileimport
+
+import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.Payee
+import com.financeapp.domain.model.PayeeMapping
+import com.financeapp.domain.model.Transaction
+import com.financeapp.test.ImportTestStack
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.createTestDatabase
+import com.financeapp.test.storedTransactions
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Clock
+
+/**
+ * TODO 0.3: an entry posted by "Enter due" (importId SCHEDULED_…) and the bank's row for the same
+ * payment must end up as ONE transaction, whichever import path brings the bank row in.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ImportScheduledMatchTest {
+
+    private val dispatcher = UnconfinedTestDispatcher()
+    private lateinit var stack: ImportTestStack
+    private val repo get() = stack.importRepository
+
+    @BeforeTest
+    fun setup() {
+        stack = ImportTestStack(createTestDatabase(), dispatcher)
+    }
+
+    private suspend fun account() = stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+
+    private suspend fun rentCategory() =
+        stack.categoryRepository.insertCategory(Category(name = "Rent", type = CategoryType.EXPENSE))
+
+    /** What "Enter due" writes for one occurrence of a schedule. */
+    private suspend fun schedulePosted(acct: Long, payeeId: Long, amount: Long, date: LocalDate, categoryId: Long? = null): Long {
+        val now = Clock.System.now()
+        return stack.transactionRepository.insertTransaction(
+            Transaction(
+                accountId = acct, date = date, amount = amount, payeeId = payeeId, categoryId = categoryId,
+                memo = "Monthly rent", importId = "SCHEDULED_7_" + date.toEpochDays(), createdAt = now, updatedAt = now
+            )
+        )
+    }
+
+    private fun ofx(vararg trns: String) = """
+        <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD
+        <BANKACCTFROM><BANKID>1<ACCTID>999<ACCTTYPE>CHECKING</BANKACCTFROM>
+        <BANKTRANLIST>${trns.joinToString("")}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
+    """.trimIndent()
+
+    private fun trn(fitId: String, amount: String, name: String, date: String) =
+        "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>$date<TRNAMT>$amount<FITID>$fitId<NAME>$name</STMTTRN>"
+
+    @Test
+    fun `a bank row for rent already posted by Enter due replaces it instead of doubling it`() = runTest {
+        val acct = account()
+        val landlord = stack.payeeRepository.insertPayee(Payee(name = "LANDLORD"))
+        val rent = rentCategory()
+        val posted = schedulePosted(acct, landlord, -4_000_00, LocalDate(2024, 1, 1), rent)
+
+        val summary = repo.importOfxFile(ofx(trn("BANK1", "-4000.00", "LANDLORD", "20240105")), acct).getOrThrow()
+
+        val rows = stack.database.storedTransactions()
+        assertEquals(1, rows.size, "the rent must be recorded once, not twice")
+        val row = rows.single()
+        assertEquals(posted, row.id, "the schedule-posted entry is kept, not replaced by a new row")
+        assertEquals(-4_000_00, row.amount)
+        assertEquals("BANK1", row.importId, "the bank's fitId is recorded so a re-import is a duplicate")
+        assertEquals(rent, row.categoryId, "the user's category from the schedule is kept")
+        assertEquals(1, summary.matchedScheduled)
+        assertEquals(0, summary.imported)
+        assertEquals(LocalDate(2024, 1, 5), stack.transactionRepository.getTransactionById(posted)!!.date,
+            "the bank's posting date wins")
+
+        val again = repo.importOfxFile(ofx(trn("BANK1", "-4000.00", "LANDLORD", "20240105")), acct).getOrThrow()
+        assertEquals(1, again.duplicates)
+        assertEquals(1, stack.database.storedTransactions().size)
+    }
+
+    @Test
+    fun `the bank's amount wins when it differs from the schedule within the tolerance`() = runTest {
+        val acct = account()
+        val power = stack.payeeRepository.insertPayee(Payee(name = "POWER CO"))
+        schedulePosted(acct, power, -100_00, LocalDate(2024, 1, 10))
+
+        repo.importOfxFile(ofx(trn("B1", "-110.00", "POWER CO", "20240112")), acct).getOrThrow()
+
+        assertEquals(listOf(-110_00L), stack.database.storedTransactions().map { it.amount })
+    }
+
+    @Test
+    fun `a reviewed import (payee mappings) also matches the schedule-posted entry`() = runTest {
+        val acct = account()
+        val landlord = stack.payeeRepository.insertPayee(Payee(name = "Landlord"))
+        val posted = schedulePosted(acct, landlord, -4_000_00, LocalDate(2024, 1, 1))
+        val bankRow = ImportedTransaction("BANK1", LocalDate(2024, 1, 4), -4_000_00, "ACH LANDLORD LLC",
+            memo = null, checkNumber = null, type = TransactionType.DEBIT)
+
+        val summary = repo.importWithMappings(
+            listOf(bankRow), acct,
+            mapOf("ACH LANDLORD LLC" to PayeeMapping(importedName = "ACH LANDLORD LLC", resolvedPayeeId = landlord, createNew = false))
+        ).getOrThrow()
+
+        val rows = stack.database.storedTransactions()
+        assertEquals(listOf(posted), rows.map { it.id })
+        assertEquals("BANK1", rows.single().importId)
+        assertEquals(1, summary.matchedScheduled)
+    }
+
+    @Test
+    fun `rows outside the window, of another payee, or beyond the tolerance are imported normally`() = runTest {
+        val acct = account()
+        val landlord = stack.payeeRepository.insertPayee(Payee(name = "LANDLORD"))
+        schedulePosted(acct, landlord, -4_000_00, LocalDate(2024, 1, 1))
+
+        val summary = repo.importOfxFile(
+            ofx(
+                trn("FAR", "-4000.00", "LANDLORD", "20240110"),   // 9 days later
+                trn("OTHER", "-4000.00", "GROCER", "20240102"),   // another payee
+                trn("BIG", "-5000.00", "LANDLORD", "20240102"),   // 25% more
+                trn("REFUND", "4000.00", "LANDLORD", "20240102")  // opposite direction
+            ),
+            acct
+        ).getOrThrow()
+
+        assertEquals(4, summary.imported)
+        assertEquals(0, summary.matchedScheduled)
+        assertEquals(5, stack.database.storedTransactions().size)
+    }
+
+    @Test
+    fun `one schedule-posted entry absorbs at most one bank row, the closest in date`() = runTest {
+        val acct = account()
+        val landlord = stack.payeeRepository.insertPayee(Payee(name = "LANDLORD"))
+        val posted = schedulePosted(acct, landlord, -4_000_00, LocalDate(2024, 1, 1))
+
+        val summary = repo.importOfxFile(
+            ofx(trn("LATE", "-4000.00", "LANDLORD", "20240105"), trn("NEAR", "-4000.00", "LANDLORD", "20240102")),
+            acct
+        ).getOrThrow()
+
+        assertEquals(1, summary.matchedScheduled)
+        assertEquals(1, summary.imported)
+        val rows = stack.database.storedTransactions()
+        assertEquals(2, rows.size)
+        assertEquals("NEAR", rows.single { it.id == posted }.importId)
+    }
+
+    @Test
+    fun `an entry already matched to a bank row is not matched again`() = runTest {
+        val acct = account()
+        val landlord = stack.payeeRepository.insertPayee(Payee(name = "LANDLORD"))
+        schedulePosted(acct, landlord, -4_000_00, LocalDate(2024, 1, 1))
+        repo.importOfxFile(ofx(trn("BANK1", "-4000.00", "LANDLORD", "20240102")), acct).getOrThrow()
+
+        val second = repo.importOfxFile(ofx(trn("BANK2", "-4000.00", "LANDLORD", "20240103")), acct).getOrThrow()
+
+        assertEquals(1, second.imported)
+        assertEquals(2, stack.database.storedTransactions().size)
+    }
+}

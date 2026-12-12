@@ -80,10 +80,10 @@ internal fun nextScheduledDate(
 ): LocalDate = nextRecurrenceDate(current, frequency, anchorDay)
 
 /** How far (days) a real transaction's date may be from an occurrence and still record it. */
-private const val MATCH_WINDOW_DAYS = 5
+internal const val MATCH_WINDOW_DAYS = 5
 
 /** Relative amount difference tolerated when matching (variable bills, small price changes). */
-private const val MATCH_AMOUNT_TOLERANCE = 0.15
+internal const val MATCH_AMOUNT_TOLERANCE = 0.15
 
 /**
  * Drops occurrences that a real transaction already records, so a schedule doesn't double-count a

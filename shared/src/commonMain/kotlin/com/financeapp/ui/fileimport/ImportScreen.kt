@@ -242,7 +242,8 @@ fun ImportScreen(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                "${summary.imported} imported, ${summary.duplicates} duplicates skipped",
+                                "${summary.imported} imported, ${summary.duplicates} duplicates skipped" +
+                                    if (summary.matchedScheduled > 0) ", ${summary.matchedScheduled} matched to scheduled entries" else "",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             if (summary.errors > 0) {

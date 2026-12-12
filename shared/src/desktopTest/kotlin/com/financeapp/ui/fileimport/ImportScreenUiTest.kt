@@ -56,6 +56,7 @@ class ImportScreenUiTest {
     private lateinit var vm: ImportViewModel
     private var fileContent = ""
     private var backPressed = 0
+    private var accountId = 0L
 
     // Tests run headless, where there is no Swing main dispatcher: the view model gets its own thread.
     private val mainThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -64,7 +65,7 @@ class ImportScreenUiTest {
     fun setup() {
         Dispatchers.setMain(mainThread)
         stack = ImportTestStack(createTestDatabase(), Dispatchers.IO)
-        runBlocking { stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Everyday Checking")) }
+        accountId = runBlocking { stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Everyday Checking")) }
     }
 
     @AfterTest
@@ -182,6 +183,32 @@ class ImportScreenUiTest {
         compose.onNodeWithText("2 imported, 0 duplicates skipped").assertIsDisplayed()
         assertEquals(listOf(-8765L, -1235L), stack.database.storedTransactions().map { it.amount })
         assertEquals(listOf("Kroger", "Kroger"), stack.database.storedTransactions().map { it.payeeName })
+    }
+
+    @Test
+    fun `a row matched to an entry posted by Enter due is reported as matched, not imported`() {
+        val kroger = runBlocking { stack.payeeRepository.insertPayee(Payee(name = "Kroger")) }
+        remember("KROGER #5", kroger)
+        runBlocking {
+            val now = kotlin.time.Clock.System.now()
+            stack.transactionRepository.insertTransaction(
+                com.financeapp.domain.model.Transaction(
+                    accountId = accountId, date = kotlinx.datetime.LocalDate(2024, 1, 14), amount = -8765,
+                    payeeId = kroger, importId = "SCHEDULED_1_0", createdAt = now, updatedAt = now
+                )
+            )
+        }
+        open()
+        chooseAccount()
+        chooseFormat("QIF (Quicken)")
+        pickFile(qif("D01/15/2024\nT-87.65\nPKROGER #5\n^\n"))
+        waitForText("Import 1")
+
+        compose.onNodeWithText("Import 1").performClick()
+        waitForText("Import Complete")
+
+        compose.onNodeWithText("0 imported, 0 duplicates skipped, 1 matched to scheduled entries").assertIsDisplayed()
+        assertEquals(1, stack.database.storedTransactions().size)
     }
 
     @Test
