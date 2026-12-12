@@ -461,6 +461,7 @@ fun EditTransactionDialog(
     var selectedDate by remember { mutableStateOf(txn.date) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showRemoveSplitConfirmation by remember { mutableStateOf(false) }
+    var showUnreconcileConfirmation by remember { mutableStateOf(false) }
 
     // Existing split lines, loaded once; the split switch appears after they load so saving can
     // never clobber splits it hasn't seen.
@@ -639,7 +640,10 @@ fun EditTransactionDialog(
                 ) {
                     Checkbox(
                         checked = isCleared,
-                        onCheckedChange = { isCleared = it }
+                        onCheckedChange = { checked ->
+                            // Un-clearing a reconciled transaction un-reconciles it on Save (0.33).
+                            if (!checked && txn.isReconciled) showUnreconcileConfirmation = true else isCleared = checked
+                        }
                     )
                     Text("Cleared")
                 }
@@ -695,6 +699,25 @@ fun EditTransactionDialog(
             }
         }
     )
+
+    if (showUnreconcileConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showUnreconcileConfirmation = false },
+            title = { Text("Un-reconcile Transaction?") },
+            text = {
+                Text("This transaction is reconciled. Marking it uncleared also un-reconciles it when you save " +
+                    "and changes your reconciled balance.")
+            },
+            confirmButton = {
+                TextButton(onClick = { isCleared = false; showUnreconcileConfirmation = false }) {
+                    Text("Un-reconcile")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnreconcileConfirmation = false }) { Text("Keep reconciled") }
+            }
+        )
+    }
 
     if (showRemoveSplitConfirmation) {
         AlertDialog(

@@ -28,4 +28,21 @@ class ReconciledWarningTest {
             reconciledDeleteWarning(listOf(txn(true), txn(false), txn(true)))
         )
     }
+
+    @Test
+    fun `bulk mark-uncleared needs no confirmation when nothing is reconciled`() {
+        assertNull(reconciledUnclearWarning(listOf(txn(false), txn(false))))
+    }
+
+    @Test
+    fun `bulk mark-uncleared warns that reconciled transactions get un-reconciled`() {
+        assertEquals(
+            "2 of these transactions are reconciled. Marking them uncleared also un-reconciles them and changes your reconciled balance.",
+            reconciledUnclearWarning(listOf(txn(true), txn(false), txn(true)))
+        )
+        assertEquals(
+            "This transaction is reconciled. Marking it uncleared also un-reconciles it and changes your reconciled balance.",
+            reconciledUnclearWarning(listOf(txn(true)))
+        )
+    }
 }

@@ -56,6 +56,15 @@ fun TransactionsScreen(
     var showBulkCategorize by remember { mutableStateOf(false) }
     var showBulkTag by remember { mutableStateOf(false) }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var bulkUnclearWarning by remember { mutableStateOf<String?>(null) }
+    val markSelectedUncleared = {
+        selectedTransactionIds.forEach { id ->
+            uiState.filteredTransactions.find { it.transaction.id == id }?.let { txn ->
+                viewModel.setCleared(txn.transaction, false)
+            }
+        }
+        selectedTransactionIds = emptySet()
+    }
 
     LaunchedEffect(accountId) {
         viewModel.loadTransactions(accountId)
@@ -186,12 +195,10 @@ fun TransactionsScreen(
                     selectedTransactionIds = emptySet()
                 },
                 onMarkUncleared = {
-                    selectedTransactionIds.forEach { id ->
-                        uiState.filteredTransactions.find { it.transaction.id == id }?.let { txn ->
-                            viewModel.setCleared(txn.transaction, false)
-                        }
-                    }
-                    selectedTransactionIds = emptySet()
+                    // Un-clearing reconciled transactions un-reconciles them: confirm first (0.33).
+                    val selected = uiState.filteredTransactions.map { it.transaction }.filter { it.id in selectedTransactionIds }
+                    val warning = reconciledUnclearWarning(selected)
+                    if (warning != null) bulkUnclearWarning = warning else markSelectedUncleared()
                 },
                 onDelete = { showBulkDeleteConfirm = true },
                 onClearSelection = { selectedTransactionIds = emptySet() }
@@ -412,6 +419,27 @@ fun TransactionsScreen(
     }
 
     // Bulk Delete Confirmation
+    bulkUnclearWarning?.let { warning ->
+        AlertDialog(
+            onDismissRequest = { bulkUnclearWarning = null },
+            title = { Text("Un-reconcile Transactions?") },
+            text = { Text(warning) },
+            confirmButton = {
+                Button(onClick = {
+                    bulkUnclearWarning = null
+                    markSelectedUncleared()
+                }) {
+                    Text("Un-reconcile")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bulkUnclearWarning = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showBulkDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },

@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import org.junit.Rule
 import kotlin.test.AfterTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -330,12 +329,43 @@ class EditTransactionDialogUiTest {
         assertEquals(listOf(salary, null), saved.single().splits!!.map { it.categoryId })
     }
 
-    @Ignore("BUG 0.33: unchecking Cleared in the edit dialog silently un-reconciles a reconciled transaction")
     @Test
     fun uncheckingClearedOnAReconciledTransactionAsksToConfirmTheUnreconcile() {
         show(insert(cleared = true, reconciled = true))
         compose.onNode(isToggleable()).performClick()
 
-        compose.onNodeWithText("un-reconcile", substring = true, ignoreCase = true).assertExists()
+        assertTrue(compose.onAllNodesWithText("un-reconcile", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun keepingAReconciledTransactionReconciledLeavesItClearedOnSave() {
+        show(insert(cleared = true, reconciled = true))
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Keep reconciled").performClick()
+
+        save().performClick()
+
+        assertTrue(saved.single().cleared)
+    }
+
+    @Test
+    fun confirmingTheUnreconcileSavesItUncleared() {
+        show(insert(cleared = true, reconciled = true))
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Un-reconcile").performClick()
+
+        save().performClick()
+
+        assertEquals(false, saved.single().cleared)
+    }
+
+    @Test
+    fun uncheckingClearedOnAnUnreconciledTransactionDoesNotAsk() {
+        show(insert(cleared = true, reconciled = false))
+        compose.onNode(isToggleable()).performClick()
+
+        compose.onNodeWithText("Un-reconcile Transaction?").assertDoesNotExist()
+        save().performClick()
+        assertEquals(false, saved.single().cleared)
     }
 }

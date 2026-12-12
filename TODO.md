@@ -41,9 +41,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.33 Med — Transactions get silently un-reconciled.** *(test ready)* `updateTransaction` saves
-      `isReconciled && isCleared` (`TransactionRepositoryImpl.kt:284`). The row toggle confirms (M13), but the
-      Edit dialog's Cleared checkbox and bulk "Mark Uncleared" (`TransactionsScreen.kt:187-193`) don't.
 - [ ] **0.34 Med — Payee names differing only by case break adding transactions.** *(test ready)* The unique index is
       case-sensitive and rename has no case-insensitive check; `getPayeeByName` then matches two rows,
       `singleOrNull()` gives null, and the insert hits the unique index → "Couldn't save the
@@ -122,7 +119,8 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       aren't `@Serializable`, so every toggle or reorder throws and shows an error
       (`DashboardViewModelWidgetsTest`).
 - [ ] **0.60 Low — Bulk "Mark Uncleared" is unreachable.** `BulkActionToolbarExtended` takes
-      `onMarkUncleared` but renders no control (`BulkActionToolbarUiTest`). Needs the 0.33 confirm.
+      `onMarkUncleared` but renders no control (`BulkActionToolbarUiTest`). The screen-side reconciled
+      confirm (0.33) is already wired, so only the toolbar button is missing.
 - [ ] **0.61 Med — PayeePicker's "Create" never fires with no matching payee.** Pressing it moves
       focus off the field, the list hides, and `onNewPayee` is never called (`PayeePickerUiTest`).
 - [ ] **0.62 Med — AmountFieldCents fights the user's typing.** It resets its text to the formatted
