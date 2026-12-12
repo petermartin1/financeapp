@@ -197,12 +197,15 @@ fun PercentageText(
  * [showSign] is true. (N7)
  */
 fun formatPercent(value: Double, decimals: Int = 1, showSign: Boolean = true): String {
+    val formattedValue = String.format(Locale.ROOT, "%.${decimals}f", abs(value))
+    // A value that rounds to zero is shown unsigned ("0.0%", never "-0.0%").
+    val roundsToZero = formattedValue.all { it == '0' || it == '.' }
     val sign = when {
+        roundsToZero -> ""
         value > 0 && showSign -> "+"
         value < 0 -> "-"
         else -> ""
     }
-    val formattedValue = String.format(Locale.ROOT, "%.${decimals}f", abs(value))
     return "$sign$formattedValue%"
 }
 
@@ -222,9 +225,10 @@ fun formatCurrency(amountCents: Long, showSign: Boolean = false): String =
  * integer cents app-wide, so all currencies use 2 decimal places; only the symbol varies.
  */
 fun formatCurrency(amountCents: Long, currencyCode: String, showSign: Boolean = false): String {
-    val absCents = abs(amountCents)
-    val wholeDollars = absCents / 100
-    val cents = absCents % 100
+    // Unsigned magnitude: abs(Long.MIN_VALUE) would overflow back to a negative number.
+    val absCents = if (amountCents < 0) (-(amountCents + 1)).toULong() + 1u else amountCents.toULong()
+    val wholeDollars = absCents / 100u
+    val cents = absCents % 100u
 
     val sign = when {
         amountCents > 0 && showSign -> "+"
@@ -234,7 +238,7 @@ fun formatCurrency(amountCents: Long, currencyCode: String, showSign: Boolean = 
 
     // Format with thousands separator. Locale.ROOT keeps the grouping/decimal separators
     // consistent ("$1,234.56") regardless of the JVM default locale (N7).
-    val dollarsStr = String.format(Locale.ROOT, "%,d", wholeDollars)
+    val dollarsStr = wholeDollars.toString().reversed().chunked(3).joinToString(",").reversed()
     val centsStr = cents.toString().padStart(2, '0')
 
     return "$sign${currencySymbol(currencyCode)}$dollarsStr.$centsStr"
@@ -270,13 +274,18 @@ fun formatCentsToDecimal(amountCents: Long): String {
  * floating-point precision issues (e.g., "1.005" converting incorrectly).
  */
 fun parseDecimalToCents(decimalString: String): Long? {
-    val cleaned = decimalString.replace(",", "").trim()
-    val negative = cleaned.startsWith("-")
-    val abs = if (negative) cleaned.substring(1) else cleaned
+    val trimmed = decimalString.trim()
+    val negative = trimmed.startsWith("-")
+    val abs = if (negative) trimmed.substring(1) else trimmed
 
     val parts = abs.split(".")
     if (parts.size > 2) return null
-    val whole = parts[0]
+    // Commas are accepted only as thousands separators ("1,234.56"). Anything else, such as a
+    // comma decimal separator ("12,50"), is rejected rather than read as 100x the amount.
+    val rawWhole = parts[0]
+    if (',' in rawWhole && !THOUSANDS_GROUPED.matches(rawWhole)) return null
+    if (',' in parts.getOrElse(1) { "" }) return null
+    val whole = rawWhole.replace(",", "")
     val frac = parts.getOrElse(1) { "" }
     // Digits only (so "1.-5" or "1.+5" can't sneak a sign into the fraction), and at least one
     // digit overall (".50" is fine, "." and "-" are not).
@@ -292,9 +301,16 @@ fun parseDecimalToCents(decimalString: String): Long? {
         else -> frac.substring(0, 2).toLong() + if (frac[2].digitToInt() >= 5) 1 else 0
     }
 
-    val totalCents = wholePart * 100 + centsPart
+    // Too large to store as cents: reject instead of silently wrapping around.
+    val totalCents = try {
+        Math.addExact(Math.multiplyExact(wholePart, 100L), centsPart)
+    } catch (e: ArithmeticException) {
+        return null
+    }
     return if (negative) -totalCents else totalCents
 }
+
+private val THOUSANDS_GROUPED = Regex("""\d{1,3}(,\d{3})+""")
 
 /**
  * Parses user-entered money for a confirm action: returns cents only when the text is a valid

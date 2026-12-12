@@ -219,7 +219,6 @@ class BudgetScreenUiTest {
         compose.onNodeWithText("No budgets set").assertExists()
     }
 
-    @Ignore("BUG TODO 0.11: a comma decimal separator is stripped, so '12,50' is saved as $1,250.00")
     @Test
     fun `a comma decimal amount is never saved as a hundred times larger`() {
         show()

@@ -35,7 +35,6 @@ class CurrencyFormattingEdgeTest {
         assertEquals("$92,233,720,368,547,758.07", formatCurrency(Long.MAX_VALUE))
     }
 
-    @Ignore("BUG 0.11: formatCurrency(Long.MIN_VALUE) overflows abs() and prints garbage")
     @Test
     fun `the smallest storable amount formats exactly`() {
         assertEquals("-$92,233,720,368,547,758.08", formatCurrency(Long.MIN_VALUE))
@@ -83,13 +82,11 @@ class CurrencyFormattingEdgeTest {
         assertNull(parseDecimalToCents("1e5"))
     }
 
-    @Ignore("BUG 0.11: every comma is stripped, so a comma decimal separator makes 12,50 into $1,250.00")
     @Test
     fun `a comma used as a decimal separator is not read as a thousands separator`() {
         assertNull(parseDecimalToCents("12,50"))
     }
 
-    @Ignore("BUG 0.11: wholePart * 100 overflows for amounts above ~$92 quadrillion and wraps to a wrong value")
     @Test
     fun `an amount too large to store is rejected instead of wrapping`() {
         assertNull(parseDecimalToCents("92233720368547758.08"))
@@ -117,7 +114,6 @@ class CurrencyFormattingEdgeTest {
         assertEquals("-3.25%", formatPercent(-3.25, decimals = 2, showSign = false))
     }
 
-    @Ignore("BUG NEW: a tiny negative percentage that rounds to zero is shown as \"-0.0%\"")
     @Test
     fun `a percentage that rounds to zero has no minus sign`() {
         assertEquals("0.0%", formatPercent(-0.04))
