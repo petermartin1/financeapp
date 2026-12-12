@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
@@ -29,6 +30,7 @@ fun AccountsScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var accountToDelete by remember { mutableStateOf<AccountWithBalance?>(null) }
+    var loanAccountId by remember { mutableStateOf<Long?>(null) }
 
     Scaffold(
         topBar = {
@@ -61,6 +63,7 @@ fun AccountsScreen(
                 totalBalance = uiState.totalBalance,
                 onAccountClick = onAccountClick,
                 onDeleteAccount = { accountToDelete = it },
+                onLoanDetails = { loanAccountId = it.account.id },
                 modifier = Modifier.padding(padding)
             )
         }
@@ -74,6 +77,13 @@ fun AccountsScreen(
                 showAddDialog = false
             }
         )
+    }
+
+    loanAccountId?.let { id ->
+        // Injected only while open, so screens/tests without loans never need a LoanViewModel.
+        val loanViewModel: LoanViewModel = koinInject()
+        DisposableEffect(loanViewModel) { onDispose { loanViewModel.cleanup() } }
+        LoanDetailsDialog(viewModel = loanViewModel, accountId = id, onDismiss = { loanAccountId = null })
     }
 
     // Delete confirmation dialog
@@ -142,6 +152,7 @@ private fun AccountsList(
     totalBalance: Long,
     onAccountClick: (Long) -> Unit,
     onDeleteAccount: (AccountWithBalance) -> Unit,
+    onLoanDetails: (AccountWithBalance) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -198,7 +209,10 @@ private fun AccountsList(
                     AccountCard(
                         accountWithBalance = accountWithBalance,
                         onClick = { onAccountClick(accountWithBalance.account.id) },
-                        onDelete = { onDeleteAccount(accountWithBalance) }
+                        onDelete = { onDeleteAccount(accountWithBalance) },
+                        onLoanDetails = if (type == AccountType.LOAN) {
+                            { onLoanDetails(accountWithBalance) }
+                        } else null
                     )
                 }
             }
@@ -210,7 +224,8 @@ private fun AccountsList(
 private fun AccountCard(
     accountWithBalance: AccountWithBalance,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onLoanDetails: (() -> Unit)? = null
 ) {
     Card(
         modifier = Modifier
@@ -257,6 +272,11 @@ private fun AccountCard(
                     )
                 }
             }
+            if (onLoanDetails != null) {
+                IconButton(onClick = onLoanDetails) {
+                    Icon(Icons.Default.DateRange, contentDescription = "Loan details")
+                }
+            }
             IconButton(onClick = onDelete) {
                 Icon(
                     Icons.Default.Delete,
@@ -274,4 +294,5 @@ private fun AccountType.displayName(): String = when (this) {
     AccountType.CREDIT_CARD -> "Credit Cards"
     AccountType.INVESTMENT -> "Investments"
     AccountType.CASH -> "Cash"
+    AccountType.LOAN -> "Loans"
 }

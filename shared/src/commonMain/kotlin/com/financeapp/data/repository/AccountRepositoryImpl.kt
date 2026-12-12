@@ -9,6 +9,7 @@ import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.HoldingSnapshots
+import com.financeapp.db.schema.LoanTermsTable
 import com.financeapp.db.schema.ReconciliationSessions
 import com.financeapp.db.schema.SavingsGoals
 import com.financeapp.db.schema.ScheduledTransactions
@@ -276,6 +277,9 @@ class AccountRepositoryImpl(
             SavingsGoals.update({ SavingsGoals.accountId eq id.toInt() }) {
                 it[accountId] = null
             }
+
+            // A loan's repayment terms FK-reference the account (TODO 2.3).
+            LoanTermsTable.deleteWhere { LoanTermsTable.accountId eq id.toInt() }
 
             // Finally delete the account
             Accounts.deleteWhere { Accounts.id eq id.toInt() }

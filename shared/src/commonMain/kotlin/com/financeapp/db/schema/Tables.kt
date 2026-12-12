@@ -6,7 +6,7 @@ import org.jetbrains.exposed.v1.core.ReferenceOption
 // Accounts (bank accounts, credit cards, investment accounts)
 object Accounts : IntIdTable("Account") {
     val name = varchar("name", 255)
-    val type = varchar("type", 50) // CHECKING, SAVINGS, CREDIT_CARD, INVESTMENT, CASH
+    val type = varchar("type", 50) // CHECKING, SAVINGS, CREDIT_CARD, INVESTMENT, CASH, LOAN
     val institution = varchar("institution", 255).nullable()
     val accountNumber = varchar("account_number", 255).nullable()
     val currency = varchar("currency", 3).default("USD")
@@ -272,6 +272,15 @@ object SavingsGoals : IntIdTable("SavingsGoal") {
     val deadline = long("deadline").nullable()                   // calendar date: UTC-midnight millis
     val createdAt = long("created_at")                           // epoch millis
     val archived = bool("archived").default(false)
+}
+
+// Repayment terms of a LOAN account (TODO 2.3); at most one row per account. The amount owed is the
+// account's balance, not stored here. Account deletion removes the row (FK).
+object LoanTermsTable : IntIdTable("LoanTerms") {
+    val accountId = reference("account_id", Accounts).uniqueIndex()
+    val annualRateMilliPercent = integer("annual_rate_milli_percent") // 6.125% = 6125
+    val monthlyPayment = long("monthly_payment")                       // cents, principal + interest
+    val paymentDay = integer("payment_day")                            // 1..31, clamped to month end
 }
 
 // One row per one-time data migration already applied to this database, so it never runs twice.

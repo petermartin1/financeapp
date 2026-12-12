@@ -7,7 +7,12 @@ enum class AccountType {
     SAVINGS,
     CREDIT_CARD,
     INVESTMENT,
-    CASH
+    CASH,
+    /** A loan or mortgage. Its balance is negative (money owed), so it counts against net worth. */
+    LOAN;
+
+    /** Money owed: statements show the balance as a positive amount owed. */
+    val isLiability: Boolean get() = this == CREDIT_CARD || this == LOAN
 }
 
 data class Account(

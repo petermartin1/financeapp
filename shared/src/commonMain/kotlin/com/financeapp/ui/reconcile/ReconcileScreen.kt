@@ -223,7 +223,7 @@ private fun ReconcileTransactionItem(
 }
 
 /**
- * Asks for the statement date and ending balance. For a credit card ([isCreditCard]) the user
+ * Asks for the statement date and ending balance. For a credit card or loan ([isCreditCard]) the user
  * types the amount owed as the bank prints it (positive), while the ledger keeps card debt
  * negative, so the entered amount is negated before it reaches [onStart] (TODO 0.42).
  */
@@ -261,7 +261,7 @@ fun ReconcileStartDialog(
 
                 Text(
                     if (isCreditCard)
-                        "Enter the balance owed as printed on your card statement (a credit balance as a negative amount)."
+                        "Enter the balance owed as printed on your statement (a credit balance as a negative amount)."
                     else
                         "Enter the ending balance from your bank statement.",
                     style = MaterialTheme.typography.bodySmall,

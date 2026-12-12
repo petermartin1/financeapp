@@ -21,7 +21,6 @@ import com.financeapp.ui.fileimport.ImportViewModel
 import com.financeapp.ui.fileimport.PayeeMappingStep
 import com.financeapp.ui.reconcile.ReconcileScreen
 import com.financeapp.ui.reconcile.ReconcileStartDialog
-import com.financeapp.domain.model.AccountType
 import com.financeapp.ui.reconcile.ReconcileViewModel
 import com.financeapp.ui.scheduled.ScheduledScreen
 import com.financeapp.ui.subscriptions.SubscriptionViewModel
@@ -424,7 +423,7 @@ private fun MainContent(onRequestExit: () -> Unit) {
         ReconcileStartDialog(
             isCreditCard = accountsState.accounts
                 .firstOrNull { it.account.id == selectedAccountId }
-                ?.account?.type == AccountType.CREDIT_CARD,
+                ?.account?.type?.isLiability == true,
             onDismiss = { showReconcileDialog = false },
             onStart = { date, balance ->
                 showReconcileDialog = false

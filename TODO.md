@@ -86,9 +86,11 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **2.2 High — Cash-flow forecasting.** Project account balances forward from scheduled
       transactions and confirmed subscriptions ("you go negative on the 14th"). The data is
       already captured.
-- [ ] **2.3 High — Loan and mortgage accounts.** There's no liability account type, so a mortgage
-      or car loan can't count against net worth. Needs a new account type, an amortization
-      schedule, the principal/interest split, and payoff projections. Large job.
+- [ ] **NEW (unnumbered) Low — Loan follow-ups (after 2.3).** Loan accounts, terms, the
+      amortization schedule, payoff projections and "Record payment" (transfer + "Loan Interest"
+      charge) exist under Accounts > Loan details. Not done: an escrow (tax/insurance) part of the
+      payment, a scheduled loan payment that splits itself when entered, adjustable-rate (ARM)
+      rate changes, and OFX export of loan accounts (they export as a CHECKING bank account).
 - [ ] **2.4 Med — Tax summary.** Mark categories as tax-related, then show an annual summary and
       export it. Needs 2.1.
 - [ ] **2.5 Med — Report export (CSV first, PDF later).** For the spending, income/expense and

@@ -27,6 +27,7 @@ object AccountTypeIcons {
         AccountType.CREDIT_CARD -> Icons.Default.Warning
         AccountType.CASH -> Icons.Default.Star
         AccountType.INVESTMENT -> Icons.Default.Add
+        AccountType.LOAN -> Icons.Default.DateRange
     }
 
     /**
@@ -38,6 +39,7 @@ object AccountTypeIcons {
         AccountType.CREDIT_CARD -> Color(0xFFD32F2F)   // Red
         AccountType.CASH -> Color(0xFF689F38)          // Light Green
         AccountType.INVESTMENT -> Color(0xFF7B1FA2)    // Purple
+        AccountType.LOAN -> Color(0xFFE64A19)          // Deep Orange
     }
 
     /**
@@ -49,6 +51,7 @@ object AccountTypeIcons {
         AccountType.CREDIT_CARD -> Color(0xFFFFCDD2)   // Light Red
         AccountType.CASH -> Color(0xFFDCEDC8)          // Very Light Green
         AccountType.INVESTMENT -> Color(0xFFE1BEE7)    // Light Purple
+        AccountType.LOAN -> Color(0xFFFFCCBC)          // Light Deep Orange
     }
 
     /**
@@ -60,6 +63,7 @@ object AccountTypeIcons {
         AccountType.CREDIT_CARD -> "Credit Card"
         AccountType.CASH -> "Cash"
         AccountType.INVESTMENT -> "Investment"
+        AccountType.LOAN -> "Loan / Mortgage"
     }
 
     /**
@@ -71,5 +75,6 @@ object AccountTypeIcons {
         AccountType.CREDIT_CARD -> "CC"
         AccountType.CASH -> "CASH"
         AccountType.INVESTMENT -> "INV"
+        AccountType.LOAN -> "LOAN"
     }
 }

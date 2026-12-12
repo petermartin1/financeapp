@@ -88,12 +88,14 @@ fun AddAccountDialog(
                 OutlinedTextField(
                     value = openingBalanceText,
                     onValueChange = { openingBalanceText = it },
-                    label = { Text("Opening Balance (optional)") },
+                    label = { Text(if (selectedType == AccountType.LOAN) "Amount Owed (opening balance)" else "Opening Balance (optional)") },
                     prefix = { Text("$") },
                     isError = openingBalanceCents == null,
                     supportingText = {
                         Text(
-                            if (selectedType == AccountType.CREDIT_CARD)
+                            if (selectedType == AccountType.LOAN)
+                                "The principal you still owe; add the rate and payment under Loan details"
+                            else if (selectedType == AccountType.CREDIT_CARD)
                                 "Enter money owed as a negative amount"
                             else
                                 "Today's balance; enter an overdraft as a negative amount"
@@ -112,7 +114,10 @@ fun AddAccountDialog(
                         selectedType,
                         institution.ifBlank { null },
                         accountNumber.ifBlank { null },
-                        openingBalanceCents ?: return@TextButton
+                        // A loan's balance is what's owed, kept negative so it counts against net worth.
+                        (openingBalanceCents ?: return@TextButton).let {
+                            if (selectedType == AccountType.LOAN) -kotlin.math.abs(it) else it
+                        }
                     )
                 },
                 enabled = name.isNotBlank() && openingBalanceCents != null
@@ -134,4 +139,5 @@ private fun AccountType.displayName(): String = when (this) {
     AccountType.CREDIT_CARD -> "Credit Card"
     AccountType.INVESTMENT -> "Investment"
     AccountType.CASH -> "Cash"
+    AccountType.LOAN -> "Loan / Mortgage"
 }
