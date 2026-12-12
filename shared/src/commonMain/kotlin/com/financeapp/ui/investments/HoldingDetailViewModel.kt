@@ -2,6 +2,7 @@ package com.financeapp.ui.investments
 
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.ui.supervisedViewModelScope
+import com.financeapp.ui.launchReporting
 
 import com.financeapp.domain.model.*
 import com.financeapp.domain.repository.InvestmentRepository
@@ -76,6 +77,10 @@ class HoldingDetailViewModel(
             started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
+
+    /** Sales recorded for this holding, newest first (TODO 3.1). */
+    val sales: StateFlow<List<LotSale>> = investmentRepository.getSales(holdingId)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val isRefreshing: StateFlow<Boolean> = priceRefreshService.isRefreshing
 
@@ -215,6 +220,16 @@ class HoldingDetailViewModel(
     fun deleteLot(lotId: Long) {
         viewModelScope.launch {
             investmentRepository.deleteHoldingLot(lotId)
+        }
+    }
+
+    /**
+     * Records a sale of [shares] for [proceeds] cents on [date]: FIFO, or from [lotId] only. When
+     * [depositToCash], the proceeds are credited to the account's cash (TODO 3.1).
+     */
+    fun sellShares(date: LocalDate, shares: Double, proceeds: Long, lotId: Long?, depositToCash: Boolean) {
+        viewModelScope.launchReporting("record the sale") {
+            investmentRepository.sellShares(holdingId, shares, proceeds, date.toStoredMillis(), lotId, depositToCash)
         }
     }
 

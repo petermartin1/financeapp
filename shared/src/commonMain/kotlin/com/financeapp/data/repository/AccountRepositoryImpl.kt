@@ -8,6 +8,7 @@ import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.HoldingLots
+import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.LoanTermsTable
 import com.financeapp.db.schema.ReconciliationSessions
@@ -244,8 +245,9 @@ class AccountRepositoryImpl(
                 DividendEvents.deleteWhere { DividendEvents.holdingId eq holdingId }
             }
 
-            // Delete holdings for this account
+            // Delete holdings and their recorded sales for this account
             Holdings.deleteWhere { Holdings.accountId eq id.toInt() }
+            LotSales.deleteWhere { LotSales.accountId eq id.toInt() }
 
             // Delete scheduled transactions for this account. A detected subscription bridged to one
             // of them FK-references it, so unlink the bridge first (the subscription itself survives,

@@ -183,6 +183,40 @@ class InvestmentViewModelTest {
     }
 
     @Test
+    fun `a sale draws down the lots, records the gain and deposits the proceeds, TODO 3-1`() = runTest {
+        val account = database.insertAccountRow()
+        val vm = viewModel()
+        vm.addHolding(account, "VTI", null, 4.0, 400_00L, LocalDate(2024, 1, 2), null, null)
+        val id = vm.awaitState { it.portfolio.holdings.isNotEmpty() }.portfolio.holdings.single().holding.id
+
+        vm.sellShares(id, LocalDate(2025, 3, 3), 1.0, 150_00L, lotId = null, depositToCash = true)
+
+        vm.awaitState { it.portfolio.holdings.singleOrNull()?.holding?.shares == 3.0 }
+        val sale = withContext(Dispatchers.Default) { withTimeout(5_000) { vm.observeSales(id).first { it.isNotEmpty() } } }.single()
+        assertEquals(100_00L, sale.costBasis)
+        assertEquals(50_00L, sale.gainLoss)
+        assertEquals(LocalDateTime(2025, 3, 3, 0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds(), sale.saleDate)
+        val credits = transaction(database) {
+            Transactions.selectAll().where { Transactions.accountId eq account.toInt() }.map { it[Transactions.amount] }
+        }
+        assertEquals(listOf(150_00L), credits)
+    }
+
+    @Test
+    fun `selling more than is held is reported to the user`() = runTest {
+        val account = database.insertAccountRow()
+        val vm = viewModel()
+        vm.addHolding(account, "VTI", null, 1.0, 100_00L, LocalDate(2024, 1, 2), null, null)
+        val id = vm.awaitState { it.portfolio.holdings.isNotEmpty() }.portfolio.holdings.single().holding.id
+        val message = async(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { AppErrorBus.messages.first() } }
+
+        vm.sellShares(id, LocalDate(2025, 3, 3), 2.0, 300_00L, lotId = null, depositToCash = true)
+
+        assertTrue(message.await().startsWith("Couldn't record the sale."), "the user is told the sale failed")
+        assertEquals(1.0, investments.getHoldingById(id)!!.shares)
+    }
+
+    @Test
     fun `a failed add is reported to the user`() = runTest {
         val vm = viewModel()
         val message = async(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { AppErrorBus.messages.first() } }

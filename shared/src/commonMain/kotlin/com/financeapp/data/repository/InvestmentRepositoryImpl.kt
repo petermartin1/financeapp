@@ -4,6 +4,7 @@ import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.HoldingLots
+import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.SecurityPrices
@@ -11,6 +12,7 @@ import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
+import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.SecurityPrice
 import com.financeapp.domain.repository.InvestmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -41,6 +43,7 @@ class InvestmentRepositoryImpl(
     private val holdingsRefreshTrigger = MutableStateFlow(0L)
     private val pricesRefreshTrigger = MutableStateFlow(0L)
     private val lotsRefreshTrigger = MutableStateFlow(0L)
+    private val salesRefreshTrigger = MutableStateFlow(0L)
 
     override fun notifyHoldingsChanged() {
         holdingsRefreshTrigger.value += 1
@@ -52,6 +55,10 @@ class InvestmentRepositoryImpl(
 
     private fun notifyLotsChanged() {
         lotsRefreshTrigger.value += 1
+    }
+
+    private fun notifySalesChanged() {
+        salesRefreshTrigger.value += 1
     }
 
     // Lot edits always also bump the holdings trigger, so holdings + prices covers every change.
@@ -265,6 +272,118 @@ class InvestmentRepositoryImpl(
         notifyHoldingsChanged()
     }
 
+    override suspend fun sellShares(
+        holdingId: Long, shares: Double, proceeds: Long, saleDate: Long, lotId: Long?, depositToCash: Boolean
+    ): List<LotSale> = withContext(ioDispatcher) {
+        require(shares.isFinite() && shares > 0.0) { "Enter how many shares were sold." }
+        require(proceeds >= 0) { "Proceeds can't be negative." }
+        val sales = transaction(database) {
+            val holding = Holdings.selectAll().where { Holdings.id eq holdingId.toInt() }.singleOrNull()
+                ?: throw IllegalArgumentException("Holding $holdingId does not exist")
+            val hid = holding[Holdings.id].value
+            val accountId = holding[Holdings.accountId].value
+            val symbol = holding[Holdings.symbol]
+            ensureLotsExist(hid)
+
+            val candidates = HoldingLots.selectAll()
+                .where {
+                    val ofHolding = HoldingLots.holdingId eq hid
+                    if (lotId != null) ofHolding and (HoldingLots.id eq lotId.toInt()) else ofHolding
+                }
+                .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
+                .toList()
+            if (lotId != null) {
+                val lot = candidates.singleOrNull() ?: throw IllegalArgumentException("That lot no longer exists.")
+                require(lot[HoldingLots.acquiredDate] <= saleDate) { "That lot was bought after the sale date." }
+            }
+            val lots = candidates.filter { it[HoldingLots.acquiredDate] <= saleDate }
+            val available = lots.sumOf { it[HoldingLots.shares] }
+            require(shares <= available + SHARE_EPSILON) {
+                "Only ${formatShares(available)} shares " +
+                    (if (lotId != null) "are in that lot." else "of $symbol were held on the sale date.")
+            }
+
+            var sharesLeft = shares
+            var proceedsLeft = proceeds
+            val recorded = mutableListOf<LotSale>()
+            for (lot in lots) {
+                if (sharesLeft <= SHARE_EPSILON) break
+                val lotShares = lot[HoldingLots.shares]
+                val lotCost = lot[HoldingLots.costBasis]
+                val take = minOf(lotShares, sharesLeft)
+                val usesUpLot = lotShares - take <= SHARE_EPSILON
+                val isLast = sharesLeft - take <= SHARE_EPSILON
+                // Cost and proceeds are split by shares; the last slice takes the remainder so the
+                // pieces add up to the cent.
+                val cost = if (usesUpLot) lotCost else kotlin.math.round(lotCost * (take / lotShares)).toLong()
+                val lotProceeds = if (isLast) proceedsLeft else kotlin.math.round(proceeds * (take / shares)).toLong()
+                val sale = LotSale(
+                    accountId = accountId.toLong(),
+                    symbol = symbol,
+                    acquiredDate = lot[HoldingLots.acquiredDate],
+                    saleDate = saleDate,
+                    shares = take,
+                    costBasis = cost,
+                    proceeds = lotProceeds,
+                    lotPurpose = lot[HoldingLots.purpose]
+                )
+                val saleId = LotSales.insert {
+                    it[LotSales.accountId] = accountId
+                    it[LotSales.symbol] = symbol
+                    it[LotSales.acquiredDate] = sale.acquiredDate
+                    it[LotSales.saleDate] = saleDate
+                    it[LotSales.shares] = take
+                    it[LotSales.costBasis] = cost
+                    it[LotSales.proceeds] = lotProceeds
+                    it[LotSales.lotPurpose] = sale.lotPurpose
+                }[LotSales.id].value.toLong()
+                recorded += sale.copy(id = saleId)
+
+                val id = lot[HoldingLots.id]
+                if (usesUpLot) {
+                    HoldingLots.deleteWhere { HoldingLots.id eq id }
+                } else {
+                    HoldingLots.update({ HoldingLots.id eq id }) {
+                        it[HoldingLots.shares] = lotShares - take
+                        it[HoldingLots.costBasis] = lotCost - cost
+                    }
+                }
+                sharesLeft -= take
+                proceedsLeft -= lotProceeds
+            }
+            recalculateHoldingTotals(hid)
+            if (depositToCash) insertSellCredit(accountId, symbol, proceeds, saleDate)
+            recorded.toList()
+        }
+        notifyLotsChanged()
+        notifySalesChanged()
+        notifyHoldingsChanged()
+        if (depositToCash) onCashChanged()
+        sales
+    }
+
+    override fun getSales(holdingId: Long): Flow<List<LotSale>> =
+        salesRefreshTrigger.map { _ ->
+            withContext(ioDispatcher) {
+                transaction(database) {
+                    val holding = Holdings.selectAll().where { Holdings.id eq holdingId.toInt() }.singleOrNull()
+                        ?: return@transaction emptyList()
+                    LotSales.selectAll()
+                        .where { (LotSales.accountId eq holding[Holdings.accountId]) and (LotSales.symbol eq holding[Holdings.symbol]) }
+                        .orderBy(LotSales.saleDate to SortOrder.DESC, LotSales.id to SortOrder.ASC)
+                        .map { it.toSaleDomain() }
+                }
+            }
+        }
+
+    override suspend fun getAllSales(): List<LotSale> = withContext(ioDispatcher) {
+        transaction(database) {
+            LotSales.selectAll()
+                .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
+                .map { it.toSaleDomain() }
+        }
+    }
+
     override suspend fun getLatestPrice(symbol: String): SecurityPrice? = withContext(Dispatchers.IO) {
         transaction(database) {
             SecurityPrices
@@ -340,6 +459,18 @@ class InvestmentRepositoryImpl(
         )
     }
 
+    private fun ResultRow.toSaleDomain(): LotSale = LotSale(
+        id = this[LotSales.id].value.toLong(),
+        accountId = this[LotSales.accountId].value.toLong(),
+        symbol = this[LotSales.symbol],
+        acquiredDate = this[LotSales.acquiredDate],
+        saleDate = this[LotSales.saleDate],
+        shares = this[LotSales.shares],
+        costBasis = this[LotSales.costBasis],
+        proceeds = this[LotSales.proceeds],
+        lotPurpose = this[LotSales.lotPurpose]
+    )
+
     private fun ResultRow.toPriceDomain(): SecurityPrice {
         return SecurityPrice(
             id = this[SecurityPrices.id].value.toLong(),
@@ -400,6 +531,22 @@ class InvestmentRepositoryImpl(
         }
     }
 
+    /** The cash side of a sale: a "Sell SYMBOL" credit of the proceeds, like [insertBuyDebit] (TODO 3.1). */
+    private fun insertSellCredit(accountId: Int, symbol: String, proceeds: Long, date: Long) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val category = transferCategoryId()
+        Transactions.insert {
+            it[Transactions.accountId] = accountId
+            it[Transactions.date] = date
+            it[Transactions.amount] = proceeds
+            it[Transactions.categoryId] = category
+            it[Transactions.memo] = "Sell $symbol"
+            it[Transactions.transactionType] = "SELL"
+            it[Transactions.createdAt] = now
+            it[Transactions.updatedAt] = now
+        }
+    }
+
     private fun Transaction.recalculateHoldingTotals(holdingId: Int) {
         val shareSum = HoldingLots.shares.sum()
         val costSum = HoldingLots.costBasis.sum()
@@ -416,5 +563,13 @@ class InvestmentRepositoryImpl(
             it[shares] = totalShares
             it[costBasis] = totalCostBasis
         }
+    }
+
+    private companion object {
+        // Shares are Doubles; treat anything within this of zero as nothing left.
+        const val SHARE_EPSILON = 1e-6
+
+        fun formatShares(shares: Double): String =
+            java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }
 }

@@ -300,6 +300,28 @@ class InvestmentScreenUiTest {
     }
 
     @Test
+    fun sharesCanBeSoldFromTheLotsDialog() {
+        val account = env.account()
+        val id = env.purchase(account, "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        show()
+        waitForText("VTI")
+
+        openMenuItem("Edit")
+        compose.onNodeWithText("Manage Lots").performClick()
+        waitForText("+$200.00 +20.00%")
+        compose.onNodeWithText("Sell Shares").performClick()
+        compose.onNodeWithText("Shares Sold *").performTextInput("4")
+        compose.onNodeWithText("Proceeds after fees *").performTextInput("500")
+        compose.onNodeWithText("Record Sale").performClick()
+
+        waitFor { env.investments.getHoldingById(id)?.shares == 6.0 }
+        assertEquals(600_00L, runBlocking { env.investments.getHoldingById(id)!!.costBasis })
+        assertEquals(listOf(500_00L), cashAmounts(account)) // proceeds deposited by default (TODO 3.1)
+        waitForText("+$100.00") // the recorded sale: $500 for $400 of cost
+        assertEquals(100_00L, runBlocking { env.investments.getAllSales().single().gainLoss })
+    }
+
+    @Test
     fun lotsCanBeDeletedFromTheLotsDialog() {
         val id = env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
         show()

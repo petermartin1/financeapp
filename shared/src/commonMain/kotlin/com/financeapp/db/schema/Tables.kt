@@ -134,6 +134,24 @@ object HoldingLots : IntIdTable("HoldingLot") {
     }
 }
 
+// Realized sales (TODO 3.1): the shares one sale took from one lot, with that lot's cost and its
+// share of the proceeds. Keyed by account and symbol rather than holding/lot, so the record (tax
+// history for the realized-gains report) outlives deleting the holding or the used-up lot.
+object LotSales : IntIdTable("LotSale") {
+    val accountId = reference("account_id", Accounts)
+    val symbol = varchar("symbol", 20)
+    val acquiredDate = long("acquired_date")   // the lot's acquired date (calendar date)
+    val saleDate = long("sale_date")           // calendar date
+    val shares = double("shares")
+    val costBasis = long("cost_basis")         // cents: the part of the lot's cost that was sold
+    val proceeds = long("proceeds")            // cents: this lot's share of the sale proceeds
+    val lotPurpose = varchar("lot_purpose", 255).nullable()
+
+    init {
+        index(false, accountId, symbol, saleDate)
+    }
+}
+
 // Security prices
 object SecurityPrices : IntIdTable("SecurityPrice") {
     val symbol = varchar("symbol", 20)
