@@ -479,7 +479,6 @@ class ImportRepositoryIntegrationTest {
         assertEquals(1, stack.database.storedTransactions().size)
     }
 
-    @Ignore // BUG TODO 0.39: a failure after the import committed (subscription rescan) reports the import as failed
     @Test
     fun `a subscription rescan failure after commit still reports the import as successful`() = runTest {
         val acct = account()
