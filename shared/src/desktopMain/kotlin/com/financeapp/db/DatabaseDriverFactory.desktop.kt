@@ -134,6 +134,16 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: Add rollover to Budget for envelope-style carryover (TODO 4.1).
+                // Existing budgets start without rollover, so their numbers don't change.
+                exec("ALTER TABLE ${Budgets.tableName} ADD COLUMN IF NOT EXISTS rollover BOOLEAN DEFAULT FALSE NOT NULL")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 

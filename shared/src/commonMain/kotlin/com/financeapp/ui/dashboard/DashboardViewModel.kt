@@ -113,7 +113,8 @@ class DashboardViewModel(
                     .take(5)
                 val spending = transactionRepository.getSpendingByCategory()
                 val budgetTotals = budgetsWithSpending.monthTotals()
-                val monthlyBudgetTotal = budgetTotals.budgeted
+                // What can be spent this month, including money rolled over from last month (TODO 4.1).
+                val monthlyBudgetTotal = budgetTotals.budgeted + budgetTotals.carryover
                 val monthlyBudgetSpent = budgetTotals.spent
 
                 _uiState.value.copy(

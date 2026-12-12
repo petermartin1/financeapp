@@ -70,8 +70,8 @@ class BudgetScreenUiTest {
 
     private fun show(onBack: () -> Unit = {}) = compose.setContent { MaterialTheme { BudgetScreen(viewModel = vm, onBack = onBack) } }
 
-    private fun budget(categoryId: Long, cents: Long, year: Int = 2024, month: Int = 12) =
-        runBlocking { budgets.insertOrUpdateBudget(Budget(0, categoryId, cents, year, month)) }
+    private fun budget(categoryId: Long, cents: Long, year: Int = 2024, month: Int = 12, rollover: Boolean = false) =
+        runBlocking { budgets.insertOrUpdateBudget(Budget(0, categoryId, cents, year, month, rollover)) }
 
     private fun spend(categoryId: Long, cents: Long, date: LocalDate = LocalDate(2024, 12, 10)) = runBlocking {
         transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = accountId, categoryId = categoryId, amount = -cents, date = date))
@@ -156,6 +156,73 @@ class BudgetScreenUiTest {
 
         assertEquals(25_075L, savedBudget()?.amount)
         compose.onNodeWithText("$0.00 of $250.75").assertExists()
+    }
+
+    // TODO 4.1: budget rollover
+    @Test
+    fun `money rolled over from last month is shown and spendable`() {
+        budget(groceries, 30_000, month = 11, rollover = true)
+        budget(groceries, 50_000)
+        spend(groceries, 12_345)
+        show()
+
+        compose.onNodeWithText("Carried over: $300.00").assertExists()
+        compose.onNodeWithText("$123.45 of $800.00").assertExists()
+        compose.onNodeWithText("$676.55").assertExists() // remaining in the summary
+    }
+
+    @Test
+    fun `last month's overspend shows as a negative carryover`() {
+        budget(groceries, 10_000, month = 11, rollover = true)
+        spend(groceries, 15_000, date = LocalDate(2024, 11, 5))
+        budget(groceries, 50_000)
+        show()
+
+        compose.onNodeWithText("Carried over: -$50.00").assertExists()
+        compose.onNodeWithText("$0.00 of $450.00").assertExists()
+    }
+
+    @Test
+    fun `adding a budget can turn on rollover`() {
+        show()
+        compose.onNodeWithContentDescription("Add Budget").performClick()
+        compose.onNodeWithText("Category").performClick()
+        compose.onNodeWithText("Groceries").performClick()
+        compose.onNodeWithText("Monthly Budget").performTextInput("100")
+
+        compose.onNodeWithText("Roll over to next month").performClick()
+        compose.onNodeWithText("Add").performClick()
+        compose.waitForIdle()
+
+        assertEquals(true, savedBudget()?.rollover)
+    }
+
+    @Test
+    fun `a new budget does not roll over unless asked`() {
+        show()
+        compose.onNodeWithContentDescription("Add Budget").performClick()
+        compose.onNodeWithText("Category").performClick()
+        compose.onNodeWithText("Groceries").performClick()
+        compose.onNodeWithText("Monthly Budget").performTextInput("100")
+        compose.onNodeWithText("Add").performClick()
+        compose.waitForIdle()
+
+        assertEquals(false, savedBudget()?.rollover)
+    }
+
+    @Test
+    fun `the card's rollover checkbox switches rollover on and off`() {
+        budget(groceries, 50_000)
+        show()
+
+        compose.onNodeWithText("Roll over to next month").assertIsOff().performClick()
+        compose.waitForIdle()
+        assertEquals(true, savedBudget()?.rollover)
+        compose.onNodeWithText("Roll over to next month").assertIsOn()
+
+        compose.onNodeWithText("Roll over to next month").performClick()
+        compose.waitForIdle()
+        assertEquals(false, savedBudget()?.rollover)
     }
 
     @Test

@@ -113,6 +113,28 @@ class DashboardViewModelTest {
         vm.cleanup()
     }
 
+    // TODO 4.1: money rolled over from last month is part of what can be spent this month.
+    @Test
+    fun `budget widget total includes rolled-over money`() = runTest(testDispatcher, timeout = 10.seconds) {
+        val accounts = AccountRepositoryImpl(database, testDispatcher)
+        val transactions = TransactionRepositoryImpl(database, testDispatcher)
+        val budgets = BudgetRepositoryImpl(database, testDispatcher)
+        val categoryId = CategoryRepositoryImpl(database, testDispatcher)
+            .insertCategory(TestDataFactory.createTestCategory(name = "Food", type = CategoryType.EXPENSE))
+        budgets.insertOrUpdateBudget(Budget(0, categoryId, 50_000, 2026, 8, rollover = true))
+        budgets.insertOrUpdateBudget(Budget(0, categoryId, 50_000, 2026, 9))
+
+        val vm = DashboardViewModel(
+            accounts, transactions, PreferencesRepositoryImpl(InMemoryPrefs()), budgets,
+            today = { LocalDate(2026, 9, 15) }
+        )
+        viewModel = vm
+        testScheduler.runCurrent()
+
+        assertEquals(100_000L, vm.uiState.value.monthlyBudgetTotal)
+        vm.cleanup()
+    }
+
     // Regression (TODO 0.2): budgets roll up subcategories, so when "Housing" and "Housing > Rent"
     // are both budgeted, the Housing budget already contains rent. Month totals count it once.
     @Test

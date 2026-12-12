@@ -101,6 +101,7 @@ object Budgets : IntIdTable("Budget") {
     val amount = long("amount") // monthly budget in cents
     val year = integer("year")
     val month = integer("month")
+    val rollover = bool("rollover").default(false) // carry leftover into next month (TODO 4.1)
 
     init {
         uniqueIndex(categoryId, year, month)

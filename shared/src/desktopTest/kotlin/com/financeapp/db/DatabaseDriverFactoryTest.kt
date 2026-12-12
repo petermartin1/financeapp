@@ -1,6 +1,7 @@
 package com.financeapp.db
 
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.Holdings
@@ -214,6 +215,30 @@ class DatabaseDriverFactoryTest {
         val reopened = open()
         assertTrue("is_tax_related" in reopened.columnNames(Categories.tableName))
         val flags = transaction(reopened) { Categories.selectAll().map { it[Categories.isTaxRelated] } }
+        assertEquals(listOf(false), flags)
+    }
+
+    @Test
+    fun `an older database gets the budget rollover flag, off for existing budgets`() {
+        val db = open()
+        transaction(db) {
+            val categoryId = Categories.insert {
+                it[Categories.name] = "Food"
+                it[Categories.type] = "EXPENSE"
+            }[Categories.id]
+            Budgets.insert {
+                it[Budgets.categoryId] = categoryId
+                it[Budgets.amount] = 10_000L
+                it[Budgets.year] = 2025
+                it[Budgets.month] = 1
+            }
+            exec("ALTER TABLE ${Budgets.tableName} DROP COLUMN rollover")
+        }
+        assertFalse("rollover" in db.columnNames(Budgets.tableName))
+
+        val reopened = open()
+        assertTrue("rollover" in reopened.columnNames(Budgets.tableName))
+        val flags = transaction(reopened) { Budgets.selectAll().map { it[Budgets.rollover] } }
         assertEquals(listOf(false), flags)
     }
 
