@@ -11,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.BudgetWithSpending
@@ -103,6 +105,15 @@ fun BudgetScreen(
                         Text("Budgeted:")
                         Text(formatCurrency(uiState.summary.totalBudgeted))
                     }
+                    if (uiState.summary.totalCarryover != 0L) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Carried over:")
+                            Text(formatCurrency(uiState.summary.totalCarryover))
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -172,7 +183,8 @@ fun BudgetScreen(
                     items(uiState.summary.budgets) { budgetItem ->
                         BudgetCard(
                             item = budgetItem,
-                            onDelete = { viewModel.deleteBudget(budgetItem.budget.id) }
+                            onDelete = { viewModel.deleteBudget(budgetItem.budget.id) },
+                            onRolloverChange = { viewModel.setRollover(budgetItem.budget.id, it) }
                         )
                     }
                 }
@@ -184,8 +196,8 @@ fun BudgetScreen(
         AddBudgetDialog(
             categories = availableCategories,
             onDismiss = { showAddDialog = false },
-            onConfirm = { categoryId, amount ->
-                viewModel.addBudget(categoryId, amount)
+            onConfirm = { categoryId, amount, rollover ->
+                viewModel.addBudget(categoryId, amount, rollover)
                 showAddDialog = false
             }
         )
@@ -195,7 +207,8 @@ fun BudgetScreen(
 @Composable
 private fun BudgetCard(
     item: BudgetWithSpending,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onRolloverChange: (Boolean) -> Unit
 ) {
     val progressColor = when {
         item.percentUsed >= 100 -> MaterialTheme.colorScheme.error
@@ -246,7 +259,7 @@ private fun BudgetCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "${formatCurrency(item.spent)} of ${formatCurrency(item.budget.amount)}",
+                    "${formatCurrency(item.spent)} of ${formatCurrency(item.available)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
@@ -257,6 +270,15 @@ private fun BudgetCard(
                 )
             }
 
+            if (item.carryover != 0L) {
+                Text(
+                    "Carried over: ${formatCurrency(item.carryover)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (item.carryover < 0) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             if (item.remaining < 0) {
                 Text(
                     "Over budget by ${formatCurrency(-item.remaining)}",
@@ -264,6 +286,8 @@ private fun BudgetCard(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+
+            RolloverToggle(checked = item.budget.rollover, onCheckedChange = onRolloverChange)
         }
     }
 }
@@ -273,8 +297,9 @@ private fun BudgetCard(
 private fun AddBudgetDialog(
     categories: List<Pair<Long, String>>,
     onDismiss: () -> Unit,
-    onConfirm: (Long, Long) -> Unit
+    onConfirm: (categoryId: Long, amount: Long, rollover: Boolean) -> Unit
 ) {
+    var rollover by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.first ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var categoryExpanded by remember { mutableStateOf(false) }
@@ -320,13 +345,15 @@ private fun AddBudgetDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                RolloverToggle(checked = rollover, onCheckedChange = { rollover = it })
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val amount = parsePositiveCents(amountText) ?: return@Button
-                    onConfirm(selectedCategoryId, amount)
+                    onConfirm(selectedCategoryId, amount, rollover)
                 },
                 enabled = parsePositiveCents(amountText) != null && selectedCategoryId != 0L
             ) {
@@ -341,3 +368,20 @@ private fun AddBudgetDialog(
     )
 }
 
+/**
+ * "Roll over to next month": carry this budget's leftover (or overspend) into the same category's
+ * budget next month, envelope style (TODO 4.1).
+ */
+@Composable
+private fun RolloverToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Roll over to next month", style = MaterialTheme.typography.bodySmall)
+    }
+}

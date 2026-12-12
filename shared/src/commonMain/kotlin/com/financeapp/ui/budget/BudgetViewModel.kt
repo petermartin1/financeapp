@@ -48,8 +48,9 @@ class BudgetViewModel(
                 val summary = BudgetSummary(
                     totalBudgeted = totalBudgeted,
                     totalSpent = totalSpent,
-                    totalRemaining = totalBudgeted - totalSpent,
-                    budgets = sortedBudgets
+                    totalRemaining = totals.remaining,
+                    budgets = sortedBudgets,
+                    totalCarryover = totals.carryover
                 )
 
                 BudgetUiState(
@@ -86,7 +87,7 @@ class BudgetViewModel(
         loadBudgets(newYear, newMonth)
     }
 
-    fun addBudget(categoryId: Long, amount: Long) {
+    fun addBudget(categoryId: Long, amount: Long, rollover: Boolean = false) {
         val year = _selectedYear.value
         val month = _selectedMonth.value
         scope.launch {
@@ -96,9 +97,19 @@ class BudgetViewModel(
                     categoryId = categoryId,
                     amount = amount,
                     year = year,
-                    month = month
+                    month = month,
+                    rollover = rollover
                 )
             )
+        }
+    }
+
+    /** Turns carrying this budget's leftover (or overspend) into next month on or off (TODO 4.1). */
+    fun setRollover(budgetId: Long, enabled: Boolean) {
+        scope.launch {
+            budgetRepository.getBudgetById(budgetId)?.let {
+                budgetRepository.updateBudget(it.copy(rollover = enabled))
+            }
         }
     }
 

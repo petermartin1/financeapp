@@ -341,6 +341,74 @@ class BudgetViewModelTest {
         assertEquals(8, state.summary.budgets[0].budget.month)
     }
 
+    // TODO 4.1: budget rollover
+    @Test
+    fun `addBudget can mark the new budget to roll over`() = runTest(timeout = 10.seconds) {
+        val categoryId = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(type = CategoryType.EXPENSE)
+        )
+        viewModel.loadBudgets(2024, 8)
+        waitForState(timeout = 10.seconds) { !it.isLoading }
+
+        viewModel.addBudget(categoryId, 40000, rollover = true)
+        val state = waitForState(timeout = 10.seconds) { it.summary.budgets.size == 1 }
+        assertTrue(state.summary.budgets[0].budget.rollover)
+    }
+
+    @Test
+    fun `setRollover switches a budget's rollover and keeps its amount`() = runTest(timeout = 10.seconds) {
+        val categoryId = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(type = CategoryType.EXPENSE)
+        )
+        val budgetId = budgetRepository.insertOrUpdateBudget(
+            TestDataFactory.createTestBudget(categoryId = categoryId, amount = 30000, year = 2024, month = 9)
+        )
+        viewModel.loadBudgets(2024, 9)
+        waitForState(timeout = 10.seconds) { it.summary.budgets.isNotEmpty() }
+
+        viewModel.setRollover(budgetId, true)
+        val on = waitForState(timeout = 10.seconds) { it.summary.budgets.firstOrNull()?.budget?.rollover == true }
+        assertEquals(30000L, on.summary.budgets[0].budget.amount)
+
+        viewModel.setRollover(budgetId, false)
+        waitForState(timeout = 10.seconds) { it.summary.budgets.firstOrNull()?.budget?.rollover == false }
+    }
+
+    @Test
+    fun `updateBudget keeps the rollover flag`() = runTest(timeout = 10.seconds) {
+        val categoryId = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(type = CategoryType.EXPENSE)
+        )
+        val budgetId = budgetRepository.insertOrUpdateBudget(
+            TestDataFactory.createTestBudget(categoryId = categoryId, amount = 30000, year = 2024, month = 9).copy(rollover = true)
+        )
+        viewModel.loadBudgets(2024, 9)
+        waitForState(timeout = 10.seconds) { it.summary.budgets.isNotEmpty() }
+
+        viewModel.updateBudget(budgetId, 50000)
+        val state = waitForState(timeout = 10.seconds) { it.summary.budgets.firstOrNull()?.budget?.amount == 50000L }
+        assertTrue(state.summary.budgets[0].budget.rollover)
+    }
+
+    @Test
+    fun `summary includes money carried over from last month`() = runTest(timeout = 10.seconds) {
+        val categoryId = categoryRepository.insertCategory(
+            TestDataFactory.createTestCategory(type = CategoryType.EXPENSE)
+        )
+        budgetRepository.insertOrUpdateBudget(
+            TestDataFactory.createTestBudget(categoryId = categoryId, amount = 30000, year = 2024, month = 9).copy(rollover = true)
+        )
+        budgetRepository.insertOrUpdateBudget(
+            TestDataFactory.createTestBudget(categoryId = categoryId, amount = 30000, year = 2024, month = 10)
+        )
+
+        viewModel.loadBudgets(2024, 10)
+        val state = waitForState(timeout = 10.seconds) { it.summary.budgets.isNotEmpty() }
+        assertEquals(30000L, state.summary.totalBudgeted)
+        assertEquals(30000L, state.summary.totalCarryover)
+        assertEquals(60000L, state.summary.totalRemaining)
+    }
+
     @Test
     fun `updateBudget modifies budget amount`() = runTest(timeout = 10.seconds) {
         val categoryId = categoryRepository.insertCategory(

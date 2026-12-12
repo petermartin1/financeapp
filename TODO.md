@@ -105,8 +105,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 4. Budgets, goals and subscriptions
 
-- [ ] **4.1 Med — Budget rollover.** Carry unspent or overspent amounts into the next month
-      (envelope style). Best fit for irregular expenses; annual budgets can come later.
+- [ ] **NEW (unnumbered) Low — Copy budgets into the next month.** Budgets are entered per month, so
+      rollover (done in 4.1) only shows once next month's budget for the category exists. A
+      "Copy last month's budgets" action (amounts and rollover flags) would make envelopes practical.
+      Annual budgets are still open too.
 - [ ] **4.2 Med — Alerts:** bills coming due, budget overspend, low balance, subscription price
       increases. They only show while the app is open, so make them a list on the dashboard
       rather than OS notifications.
