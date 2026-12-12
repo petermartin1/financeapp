@@ -43,17 +43,11 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.36 Med — Cancelling "Analyzing…" doesn't stop the import.** `cancelMapping()` resets state but
-      not the running job, which may go on to `importWithMappings` (`ui/fileimport/ImportViewModel.kt:155-206`).
-      Keep and cancel the `Job`.
 - [ ] **0.37 Med — Performance tab is stale for the whole session.** *(test ready)* `PerformanceTabViewModel` loads only
       in `init` and is a Koin `single` (`PerformanceTabViewModel.kt:50`, `di/Modules.kt:168`). Reload on tab
       select or on holdings/price changes.
 - [ ] **0.38 Med — "Use" on a template does nothing but switch screens** (`App.kt:390-396`). Open
       `AddTransactionDialog` pre-filled, or hide the action.
-- [ ] **0.39 Low–Med — Post-commit failures make a successful import look failed.** The subscription
-      rescan and notifies run inside the import's `try` (`ImportRepository.kt:283-286,384-385`); a retry
-      then reports "0 imported, N duplicates". Wrap post-commit steps separately.
 - [ ] **0.40 Low — Saving a holding's name rewrites its shares and cost basis** *(test ready)* from the copy the dialog
       opened with (`InvestmentRepositoryImpl.updateHolding`, :177-187). Update only symbol/name.
 - [ ] **0.41 Low — "Prices updated" is stamped even when every quote failed** *(test ready)*
@@ -61,9 +55,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.42 Low — Credit-card reconcile sign trap.** Card balances are negative but the dialog asks for
       the statement balance, which banks show positive (`ui/reconcile/ReconcileScreen.kt:249-271`). The
       statement date is also fixed to today. Flip/label the sign for cards; wire up the date picker.
-- [ ] **0.43 Low — Import parser edge cases.** *(test ready)* One bad `DTPOSTED` fails the whole OFX file
-      (`OfxParser.kt:121,156-168`); SGML escapes (`&amp;`) aren't decoded (`:151-154`); the payee-mapping
-      dialog forgets earlier choices on Previous (`PayeeMappingDialog.kt:52-71`).
 - [ ] **0.44 Low — Misc.** *(test ready)* Goal editor and filter sheet format ≥ $10M as "1.0E7" and then fail to parse
       (`GoalsScreen.kt:233`, `TransactionFilterSheet.kt:32,35`); manual prices are overwritten by the next
       auto-refresh (`InvestmentRepositoryImpl.kt:262-289`); legacy holdings converted to lots get today as

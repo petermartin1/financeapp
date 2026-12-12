@@ -143,7 +143,8 @@ class OfxParser {
             val typeStr = extractTag(block, "TRNTYPE") ?: "OTHER"
             val sic = extractTag(block, "SIC")
 
-            val date = parseOfxDate(dateStr)
+            // One unreadable date skips that row rather than failing the whole file.
+            val date = runCatching { parseOfxDate(dateStr) }.getOrNull() ?: run { skipped++; continue }
             // Skip the transaction when the amount can't be parsed rather than importing $0.00.
             val amount = parseAmount(amountStr) ?: run { skipped++; continue }
             val type = parseTransactionType(typeStr)
@@ -168,14 +169,26 @@ class OfxParser {
         val endStr = extractTag(content, "DTEND")
 
         return Pair(
-            startStr?.let { parseOfxDate(it) },
-            endStr?.let { parseOfxDate(it) }
+            startStr?.let { runCatching { parseOfxDate(it) }.getOrNull() },
+            endStr?.let { runCatching { parseOfxDate(it) }.getOrNull() }
         )
     }
 
     private fun extractTag(content: String, tag: String): String? {
         val regex = Regex("<$tag>([^<]*)</$tag>", RegexOption.IGNORE_CASE)
-        return regex.find(content)?.groupValues?.get(1)?.trim()
+        return regex.find(content)?.groupValues?.get(1)?.trim()?.let(::decodeEntities)
+    }
+
+    /** Decodes the SGML character entities OFX uses for reserved characters (e.g. AT&amp;T). */
+    private fun decodeEntities(value: String): String {
+        if ('&' !in value) return value
+        return value
+            .replace("&lt;", "<", ignoreCase = true)
+            .replace("&gt;", ">", ignoreCase = true)
+            .replace("&quot;", "\"", ignoreCase = true)
+            .replace("&apos;", "'", ignoreCase = true)
+            .replace("&nbsp;", " ", ignoreCase = true)
+            .replace("&amp;", "&", ignoreCase = true) // last, so "&amp;lt;" becomes "&lt;", not "<"
     }
 
     private fun parseOfxDate(dateStr: String): LocalDate {

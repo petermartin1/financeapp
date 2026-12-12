@@ -49,26 +49,48 @@ fun PayeeMappingDialog(
 
     // State for user selections
     // Default to MAP_TO_EXISTING if we found suggestions, otherwise CREATE_NEW
+    // Choices already made for each name in this review, so going back with Previous shows them
+    // again instead of the defaults. Plain map: it is only read when a name is (re)opened.
+    val drafts = remember(unresolvedPayees) { mutableMapOf<String, PayeeDraft>() }
+    val draft = currentPayee?.let { drafts[it.importedName] }
+
     var mappingMode by remember(currentIndex) {
         mutableStateOf(
-            if (hasAnySuggestions) MappingMode.MAP_TO_EXISTING else MappingMode.CREATE_NEW
+            draft?.mode ?: if (hasAnySuggestions) MappingMode.MAP_TO_EXISTING else MappingMode.CREATE_NEW
         )
     }
     var selectedPayeeId by remember(currentIndex) {
         mutableLongStateOf(
-            currentPayee?.suggestedMatches?.firstOrNull()?.payee?.id
+            draft?.payeeId
+                ?: currentPayee?.suggestedMatches?.firstOrNull()?.payee?.id
                 ?: similarRecentlyCreated.firstOrNull()?.id
                 ?: 0L
         )
     }
-    var newPayeeName by remember(currentIndex) { mutableStateOf(currentPayee?.importedName ?: "") }
+    var newPayeeName by remember(currentIndex) { mutableStateOf(draft?.newPayeeName ?: currentPayee?.importedName ?: "") }
     // Pre-select a predicted category (if any) so the suggestion is visible and one tap to accept.
     val categorySuggestion = currentPayee?.let { categorySuggestions[it.importedName] }
     var selectedCategory by remember(currentIndex) {
-        mutableStateOf(categorySuggestion?.let { sug -> allCategories.find { it.id == sug.categoryId } })
+        mutableStateOf(
+            if (draft != null) draft.category
+            else categorySuggestion?.let { sug -> allCategories.find { it.id == sug.categoryId } }
+        )
     }
-    var selectedTagIds by remember(currentIndex) { mutableStateOf(emptyList<Long>()) }
-    var rememberMapping by remember(currentIndex) { mutableStateOf(true) }
+    var selectedTagIds by remember(currentIndex) { mutableStateOf(draft?.tagIds ?: emptyList<Long>()) }
+    var rememberMapping by remember(currentIndex) { mutableStateOf(draft?.rememberMapping ?: true) }
+
+    // The fields are edited inside the Dialog's own composition, so watch them as snapshot state
+    // rather than relying on this scope recomposing.
+    fun saveDraft() {
+        val name = currentPayee?.importedName ?: return
+        drafts[name] = PayeeDraft(mappingMode, selectedPayeeId, newPayeeName, selectedCategory, selectedTagIds, rememberMapping)
+    }
+    LaunchedEffect(currentIndex, drafts) {
+        val name = currentPayee?.importedName ?: return@LaunchedEffect
+        snapshotFlow {
+            PayeeDraft(mappingMode, selectedPayeeId, newPayeeName, selectedCategory, selectedTagIds, rememberMapping)
+        }.collect { drafts[name] = it }
+    }
 
     val selectablePayees = remember(allPayees, recentlyCreatedPayees) {
         buildSelectablePayees(allPayees, recentlyCreatedPayees)
@@ -346,9 +368,10 @@ fun PayeeMappingDialog(
                     currentIndex = currentIndex,
                     totalCount = unresolvedPayees.size,
                     canGoBack = currentIndex > 0,
-                    onPrevious = onPrevious,
+                    onPrevious = { saveDraft(); onPrevious() },
                     onSkip = onSkip,
                     onNext = {
+                        saveDraft()
                         // Save the mapping before moving to next
                         when (mappingMode) {
                             MappingMode.MAP_TO_EXISTING -> {
@@ -944,3 +967,13 @@ internal fun buildSelectablePayees(
     recentlyCreatedPayees: List<Payee>
 ): List<Payee> =
     (allPayees + recentlyCreatedPayees).distinctBy { it.id }.sortedBy { it.name }
+
+/** The choices made for one name in the review dialog, restored when the user comes back to it. */
+private data class PayeeDraft(
+    val mode: MappingMode,
+    val payeeId: Long,
+    val newPayeeName: String,
+    val category: Category?,
+    val tagIds: List<Long>,
+    val rememberMapping: Boolean
+)

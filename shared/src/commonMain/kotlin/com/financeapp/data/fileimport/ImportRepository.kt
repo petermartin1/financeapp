@@ -277,6 +277,17 @@ class ImportRepository(
         return first
     }
 
+    /** Runs a post-commit step, keeping its failure from failing an import that already committed. */
+    private suspend inline fun afterCommit(step: () -> Unit) {
+        try {
+            step()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("Import committed, but a follow-up step failed: ${e.message}")
+        }
+    }
+
     private suspend fun importWithMappingsOnce(
         transactions: List<ImportedTransaction>,
         accountId: Long,
@@ -424,10 +435,12 @@ class ImportRepository(
                 }
             }
 
-            accountRepository.notifyBalancesChanged()
-            payeeRepository.notifyPayeesChanged()
-            transactionRepository.notifyTransactionsChanged()
-            subscriptionScanService.scanAfterImport()
+            // The rows are committed: a failure in these follow-up refreshes must not make the
+            // import look failed (a retry would then report everything as duplicates).
+            afterCommit { accountRepository.notifyBalancesChanged() }
+            afterCommit { payeeRepository.notifyPayeesChanged() }
+            afterCommit { transactionRepository.notifyTransactionsChanged() }
+            afterCommit { subscriptionScanService.scanAfterImport() }
 
             return@withContext Result.success(ImportSummary(
                 totalInFile = transactions.size + skippedRows,

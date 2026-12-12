@@ -25,6 +25,8 @@ import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.TagRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +49,9 @@ class ImportViewModel(
     // Counter for generating unique temporary payee IDs (negative to distinguish from real IDs)
     // Uses monotonically decreasing values to avoid collisions even if payees are removed
     private var nextTempPayeeId = -1L
+
+    // The running payee analysis, kept so cancelMapping() can stop it before it goes on to import.
+    private var analysisJob: Job? = null
 
     init {
         loadAccounts()
@@ -169,8 +174,12 @@ class ImportViewModel(
             error = null
         )
 
-        scope.launch {
+        analysisJob?.cancel()
+        analysisJob = scope.launch {
             val result = importRepository.analyzeImportPayees(transactions)
+            // The user may have cancelled while the names were being analysed.
+            ensureActive()
+            if (_uiState.value.payeeMappingStep != PayeeMappingStep.Analyzing) return@launch
 
             if (result.isSuccess) {
                 val resolutionResult = result.getOrThrow()
@@ -487,6 +496,8 @@ class ImportViewModel(
 
     // Cancel mapping and return to preview
     fun cancelMapping() {
+        analysisJob?.cancel()
+        analysisJob = null
         nextTempPayeeId = -1L
         _uiState.value = _uiState.value.copy(
             payeeMappingStep = PayeeMappingStep.None,

@@ -32,7 +32,6 @@ import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeMatch
 import com.financeapp.domain.model.Tag
 import com.financeapp.domain.model.UnresolvedPayee
-import org.junit.Ignore
 import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -284,7 +283,6 @@ class PayeeMappingDialogUiTest {
         assertTrue(mapped.isEmpty() && createdPayees.isEmpty())
     }
 
-    @Ignore("BUG TODO 0.43: going back with Previous forgets the choice already made for that name")
     @Test
     fun `going back to a name shows the choice already made for it`() {
         var index by mutableIntStateOf(0)
