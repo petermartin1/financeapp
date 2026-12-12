@@ -1,7 +1,6 @@
 package com.financeapp.data.fileimport
 
 import kotlinx.datetime.LocalDate
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -181,7 +180,6 @@ class OfxParserStatementTest {
         assertEquals(0, result.skippedTransactions)
     }
 
-    @Ignore // BUG TODO 0.43: one unparseable DTPOSTED fails the whole OFX file instead of skipping that row
     @Test
     fun `one transaction with an invalid date is skipped, not the whole file`() {
         val result = parser.parse(bankStatement(
@@ -193,7 +191,6 @@ class OfxParserStatementTest {
         assertEquals(1, result.getOrThrow().skippedTransactions)
     }
 
-    @Ignore // BUG TODO 0.43: SGML character entities (&amp;, &lt;) in NAME/MEMO are not decoded
     @Test
     fun `SGML entities in a payee name are decoded`() {
         val result = parser.parse(bankStatement(trn("DEBIT", "20240110", "-60.00", "F1", "<NAME>AT&amp;T WIRELESS"))).getOrThrow()
