@@ -27,7 +27,9 @@ data class SubscriptionCandidate(
     val firstSeen: LocalDate,
     val lastSeen: LocalDate,
     val nextExpectedDate: LocalDate,
-    val confidence: Int
+    val confidence: Int,
+    /** False once the charges have stopped; see the today parameter of [SubscriptionDetector.detect]. */
+    val isActive: Boolean = true
 )
 
 /**
@@ -49,13 +51,29 @@ class SubscriptionDetector {
         )
     }
 
-    fun detect(sources: List<SubscriptionSource>): List<SubscriptionCandidate> {
+    /**
+     * Days past [SubscriptionCandidate.nextExpectedDate] a charge may still turn up before the
+     * subscription counts as cancelled: one more full cadence plus the cadence tolerance, so a
+     * single late or skipped charge doesn't flip it.
+     */
+    fun graceDays(cadence: TransactionFrequency): Int =
+        cadence.days + (cadence.days * CADENCE_TOLERANCE).toInt()
+
+    /**
+     * @param today when given, a candidate whose next expected charge is more than [graceDays]
+     *   in the past is returned with isActive = false (e.g. a gym cancelled two years ago).
+     */
+    fun detect(sources: List<SubscriptionSource>, today: LocalDate? = null): List<SubscriptionCandidate> {
         return sources
             .asSequence()
             .filter { it.amountCents < 0 && it.transferId == null }
             .mapNotNull { src -> matchKeyFor(src)?.let { key -> key to src } }
             .groupBy({ it.first }, { it.second })
             .mapNotNull { (key, group) -> candidateFor(key, group) }
+            .map { c ->
+                if (today == null) c
+                else c.copy(isActive = today.toEpochDays() - c.nextExpectedDate.toEpochDays() <= graceDays(c.cadence))
+            }
             .sortedByDescending { it.confidence }
     }
 

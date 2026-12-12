@@ -99,6 +99,24 @@ class SubscriptionDetectorTest {
         val src = (0..4).map { Src(8, "Gym", -500, LocalDate(2026, 1, 1).plusDays(it * 7)) }
         assertEquals(TransactionFrequency.WEEKLY, detector.detect(src).single().cadence)
     }
+
+    // TODO 0.20: a subscription whose charges stopped long ago must not stay active forever.
+    @Test
+    fun `a subscription whose charges stopped years ago is inactive`() {
+        val s = detector.detect(monthly(1, -4000, listOf(1, 2, 3, 4)), today = LocalDate(2028, 6, 1)).single()
+        assertEquals(false, s.isActive)
+    }
+
+    @Test
+    fun `a subscription stays active through one missed charge plus tolerance`() {
+        val src = monthly(1, -4000, listOf(1, 2, 3, 4))   // next expected 2026-05-15, grace 37 days
+        val grace = detector.graceDays(TransactionFrequency.MONTHLY)
+        assertEquals(37, grace)
+        val lastActiveDay = LocalDate(2026, 5, 15).plusDays(grace)
+        assertTrue(detector.detect(src, today = lastActiveDay).single().isActive)
+        assertEquals(false, detector.detect(src, today = lastActiveDay.plusDays(1)).single().isActive)
+        assertTrue(detector.detect(src, today = LocalDate(2026, 5, 20)).single().isActive)
+    }
 }
 
 private fun LocalDate.plusDays(n: Int) =

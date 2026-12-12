@@ -27,6 +27,8 @@ class SubscriptionRepositoryTest {
     private lateinit var scheduled: ScheduledTransactionRepository
     private var accountId: Long = 0
     private val dispatcher = UnconfinedTestDispatcher()
+    /** Pinned "today": soon after the 2026 test charges, so they still look active by default. */
+    private var today = LocalDate(2026, 5, 1)
 
     @BeforeTest
     fun setup() {
@@ -35,7 +37,7 @@ class SubscriptionRepositoryTest {
         accounts = AccountRepositoryImpl(database, dispatcher)
         payees = PayeeRepositoryImpl(database, dispatcher)
         scheduled = ScheduledTransactionRepositoryImpl(database, dispatcher)
-        subscriptions = SubscriptionRepositoryImpl(database, transactions, scheduled, SubscriptionDetector(), dispatcher)
+        subscriptions = SubscriptionRepositoryImpl(database, transactions, scheduled, SubscriptionDetector(), dispatcher) { today }
         accountId = runBlocking { accounts.insertAccount(TestDataFactory.createTestAccount()) }
     }
 
@@ -142,5 +144,37 @@ class SubscriptionRepositoryTest {
 
         assertEquals(1, runBlocking { scheduled.getAllScheduledTransactions().first().size })
         assertNotNull(subscriptions.getSubscriptions().first().single().scheduledTransactionId)
+    }
+
+    // TODO 0.20: a gym cancelled long ago must not stay active (and in the monthly total) forever.
+    @Test
+    fun `rescan marks a subscription whose charges stopped long ago inactive`() = runTest {
+        insertMonthly(null, "Gym", -4000, listOf(1, 2, 3, 4))
+        today = LocalDate(2028, 6, 1)
+        subscriptions.rescan()
+        assertFalse(subscriptions.getSubscriptions().first().single().isActive, "stale subscription must age out")
+    }
+
+    @Test
+    fun `a stale subscription becomes active again when charges resume`() = runTest {
+        insertMonthly(null, "Gym", -4000, listOf(1, 2, 3, 4))
+        today = LocalDate(2026, 9, 1)
+        subscriptions.rescan()
+        assertFalse(subscriptions.getSubscriptions().first().single().isActive)
+
+        insertMonthly(null, "Gym", -4000, listOf(5, 6, 7, 8))   // charges resume
+
+        subscriptions.rescan()
+        assertTrue(subscriptions.getSubscriptions().first().single().isActive)
+    }
+
+    @Test
+    fun `a manually marked subscription is not aged out`() = runTest {
+        val payeeId = runBlocking { payees.insertPayee(Payee(id = 0, name = "Gym", defaultCategoryId = null)) }
+        insertMonthly(payeeId, "Gym", -3000, listOf(1, 2, 3, 4))
+        subscriptions.markPayeeAsSubscription(payeeId)
+        today = LocalDate(2028, 6, 1)
+        subscriptions.rescan()
+        assertTrue(subscriptions.getSubscriptions().first().single().isActive, "manual row must not be auto-deactivated")
     }
 }

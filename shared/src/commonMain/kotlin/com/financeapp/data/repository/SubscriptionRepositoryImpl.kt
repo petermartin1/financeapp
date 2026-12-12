@@ -35,7 +35,11 @@ class SubscriptionRepositoryImpl(
     private val transactionRepository: TransactionRepository,
     private val scheduledTransactionRepository: ScheduledTransactionRepository,
     private val detector: SubscriptionDetector,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** The user's local date; injectable so tests can pin "today". */
+    private val today: () -> LocalDate = {
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    }
 ) : SubscriptionRepository {
 
     private val refreshTrigger = MutableStateFlow(0L)
@@ -71,7 +75,8 @@ class SubscriptionRepositoryImpl(
     override suspend fun rescan() = withContext(ioDispatcher) {
         // Load transactions off any open DB transaction, then reconcile in one DB transaction.
         val sources = loadSources()
-        val candidates = detector.detect(sources)
+        // Passing today lets the detector age out subscriptions whose charges have stopped.
+        val candidates = detector.detect(sources, today())
         val now = now()
 
         transaction(database) {
@@ -84,8 +89,10 @@ class SubscriptionRepositoryImpl(
                 if (row == null) {
                     DetectedSubscriptions.insert { it.applyStats(c, now, isNew = true) }
                 } else {
+                    // MANUAL rows are user-asserted, so they are never auto-deactivated.
+                    val manual = row[DetectedSubscriptions.origin] == SubscriptionOrigin.MANUAL.name
                     DetectedSubscriptions.update({ DetectedSubscriptions.matchKey eq c.matchKey }) {
-                        it.applyStats(c, now, isNew = false)
+                        it.applyStats(if (manual) c.copy(isActive = true) else c, now, isNew = false)
                     }
                 }
             }
@@ -162,7 +169,7 @@ class SubscriptionRepositoryImpl(
         // occurrence on or after today (keeping the original day-of-month anchor).
         val frequency = TransactionFrequency.valueOf(row[DetectedSubscriptions.cadence])
         val expected = row[DetectedSubscriptions.nextExpectedDate].toLocalDate()
-        val localToday = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val localToday = today()
         var start = expected
         while (start < localToday) start = nextRecurrenceDate(start, frequency, anchorDay = expected.dayOfMonth)
 
@@ -240,7 +247,7 @@ class SubscriptionRepositoryImpl(
         this[DetectedSubscriptions.lastSeen] = c.lastSeen.toMillis()
         this[DetectedSubscriptions.nextExpectedDate] = c.nextExpectedDate.toMillis()
         this[DetectedSubscriptions.confidence] = c.confidence
-        this[DetectedSubscriptions.isActive] = true
+        this[DetectedSubscriptions.isActive] = c.isActive
         this[DetectedSubscriptions.updatedAt] = now
         if (isNew) {
             this[DetectedSubscriptions.matchKey] = c.matchKey
@@ -276,8 +283,6 @@ class SubscriptionRepositoryImpl(
     }
 
     private fun now(): Long = Clock.System.now().toEpochMilliseconds()
-    private fun today(): LocalDate =
-        Clock.System.now().toLocalDateTime(TimeZone.UTC).date
 
     private fun LocalDate.toMillis(): Long = atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
     private fun Long.toLocalDate(): LocalDate =
