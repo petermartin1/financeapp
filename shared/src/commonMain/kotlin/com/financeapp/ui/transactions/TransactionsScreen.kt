@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.ui.components.formatCurrency
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.clickable
@@ -878,13 +879,6 @@ private fun TransactionCard(
     }
 }
 
-private fun formatCurrency(cents: Long): String {
-    val absCents = kotlin.math.abs(cents)
-    val wholeDollars = absCents / 100
-    val centsPart = absCents % 100
-    val sign = if (cents < 0) "-" else ""
-    return "$sign$$wholeDollars.${centsPart.toString().padStart(2, '0')}"
-}
 
 private fun formatDate(date: LocalDate): String {
     val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

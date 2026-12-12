@@ -1,5 +1,6 @@
 package com.financeapp.ui.components.filters
 
+import com.financeapp.ui.components.formatCurrency
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -335,9 +336,3 @@ data class FilterPreset(
     val filterData: Map<String, Any>
 )
 
-private fun formatCurrency(cents: Long): String {
-    val absCents = kotlin.math.abs(cents)
-    val wholeDollars = absCents / 100
-    val centsPart = absCents % 100
-    return "${'$'}$wholeDollars.${centsPart.toString().padStart(2, '0')}"
-}

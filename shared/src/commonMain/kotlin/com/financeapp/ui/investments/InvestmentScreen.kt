@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.ui.components.formatCurrency
 import java.util.Locale
 
 import androidx.compose.foundation.Canvas
@@ -712,12 +713,6 @@ private fun UpdatePriceDialog(
     )
 }
 
-private fun formatCurrency(cents: Long): String {
-    val absCents = kotlin.math.abs(cents)
-    val wholeDollars = absCents / 100
-    val centsPart = absCents % 100
-    return "$${String.format(Locale.ROOT, "%,d", wholeDollars)}.${centsPart.toString().padStart(2, '0')}"
-}
 
 private fun buildLotAnalytics(lots: List<HoldingLot>, currentPrice: Long?): List<LotAnalytics> {
     return lots.map { lot ->

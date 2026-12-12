@@ -69,7 +69,6 @@ class InvestmentScreenUiTest {
     }
 
     @Test
-    @Ignore("BUG TODO 0.25: gain/loss dollar amounts lose their minus sign on the Investments screen")
     fun aLossShowsAMinusSign() {
         env.purchase(env.account(), "DOWN", shares = 4.0, cost = 400_00L, price = 75_00L)
         show()

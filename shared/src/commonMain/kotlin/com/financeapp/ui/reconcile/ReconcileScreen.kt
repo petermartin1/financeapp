@@ -1,5 +1,6 @@
 package com.financeapp.ui.reconcile
 
+import com.financeapp.ui.components.formatCurrency
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -281,9 +282,3 @@ fun ReconcileStartDialog(
     )
 }
 
-private fun formatCurrency(cents: Long): String {
-    val dollars = kotlin.math.abs(cents) / 100
-    val centsPart = kotlin.math.abs(cents) % 100
-    val sign = if (cents < 0) "-" else ""
-    return "$sign$$dollars.${centsPart.toString().padStart(2, '0')}"
-}

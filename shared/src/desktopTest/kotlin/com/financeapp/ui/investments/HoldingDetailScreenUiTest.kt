@@ -92,7 +92,6 @@ class HoldingDetailScreenUiTest {
     }
 
     @Test
-    @Ignore("BUG TODO 0.25 (also in HoldingDetailScreen.formatCurrency): a loss is shown without its minus sign")
     fun aLossKeepsItsMinusSign() {
         show(vti(today = 150_00L))
 

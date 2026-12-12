@@ -423,7 +423,6 @@ class TransactionsScreenUiTest {
         compose.onNodeWithText("#1001").assertExists()
     }
 
-    @Ignore("BUG NEW: the register formats amounts without thousands separators (\"-$1234.56\") unlike the rest of the app")
     @Test
     fun largeAmountsUseThousandsSeparatorsLikeTheRestOfTheApp() {
         insert(-123_456, 1, memo = "TV")

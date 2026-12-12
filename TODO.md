@@ -66,10 +66,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       `AccountRepositoryImpl.kt:278,300`). Change the OS timezone westward (travel, move) and every date
       shifts back a day; the 1st moves into the prior month. Store UTC midnight or epoch days, with a
       one-time migration.
-- [ ] **0.11 Med — A comma decimal separator inflates amounts 100x.** *(test ready)* `parseDecimalToCents` strips every
-      comma (`ui/components/CurrencyText.kt:273`): "12,50" → $1,250.00 in Budget, Scheduled, Templates,
-      Reconcile, cost basis and price fields. Accept commas only in thousands positions. Also guard
-      `wholePart * 100` overflow (line 295) and `formatCurrency(Long.MIN_VALUE)` (line 225).
 
 - [ ] **0.13 Med — QIF `L` category (and lone splits) are dropped.** `QifTransaction.category` is parsed
       (`QifParser.kt:80`) but never passed on, and a single split equal to the total is discarded. A
@@ -108,8 +104,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.23 Med — "Today's Change" compares against whatever price row came before.** `priceHistory[1]`
       (`PerformanceRepositoryImpl.kt:314-315`) can be a week old, or an intraday price. Store and use
       Yahoo's `previousClose`.
-- [ ] **0.25 Low — Gain/loss dollar amounts lose their minus sign.** *(test ready)* `ui/investments/InvestmentScreen.kt:715`
-      (`abs()`, no "-"), used for total and per-holding gain/loss; only color shows a loss.
 - [ ] **0.26 Low — "Net Worth Trend" is a single point.** *(test ready)* `ReportsViewModel.kt:247-268` builds only the
       current month. Rebuild month-end history from transactions + snapshots, or rename it.
 - [ ] **0.27 Low — Schedule's "already imported" check can reuse an old real charge.** Across runs a Dec 3
@@ -197,19 +191,10 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
 
-- [ ] **0.53 Med — The register's category filter skips split transactions** that have a line in
-      that category (`TransactionsViewModelBehaviorTest`). Filtering by Groceries hides a split
-      Costco run.
-- [ ] **0.54 Low — Register, Reports and Dashboard format amounts without thousands separators**
-      ("-$1234.56", "$1234.56 of $2000.00"). Each has its own `formatCurrency`. Use the shared one
-      (`TransactionsScreenUiTest`, `ReportsScreenUiTest`, `DashboardScreenUiTest`).
-- [ ] **0.55 Low–Med — AmountRangeFilter drops the minus sign,** so a -$500.00 bound reads $500.00
-      (`AdvancedFiltersUiTest`).
 - [ ] **0.56 Med — Holding detail doesn't reload performance after a lot change,** so shares,
       cost and gain go stale (`HoldingDetailViewModelIntegrationTest`). Related to 0.37.
 - [ ] **0.57 Low — Unpriced holdings:** the detail title stays "Loading..." forever, and the row shows
       "@ $0.00" instead of "—" (`HoldingDetailScreenUiTest`, `InvestmentScreenUiTest`).
-- [ ] **0.58 Low — A tiny negative percentage is shown as "-0.0%"** (`CurrencyFormattingEdgeTest`).
 - [ ] **0.59 Med — The dashboard layout can't be customized or saved.** `DashboardScreen` never
       calls `onCustomize`, so the dialog can't open (`AppUiTest`), and `DashboardConfig`/`DashboardWidget`
       aren't `@Serializable`, so every toggle or reorder throws and shows an error

@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.ui.components.formatCurrency
 import java.util.Locale
 
 import androidx.compose.foundation.layout.*
@@ -583,12 +584,6 @@ private fun LotsSummaryCard(
     }
 }
 
-private fun formatCurrency(cents: Long): String {
-    val absCents = kotlin.math.abs(cents)
-    val wholeDollars = absCents / 100
-    val centsPart = absCents % 100
-    return "${'$'}${String.format(Locale.ROOT, "%,d", wholeDollars)}.${centsPart.toString().padStart(2, '0')}"
-}
 
 private fun formatShares(shares: Double): String {
     return String.format(Locale.ROOT, "%,.4f", shares)

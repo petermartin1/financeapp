@@ -1,5 +1,6 @@
 package com.financeapp.ui.dashboard
 
+import com.financeapp.ui.components.formatCurrency
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -352,10 +353,3 @@ fun DashboardCustomizeDialog(
     )
 }
 
-private fun formatCurrency(cents: Long): String {
-    val absCents = kotlin.math.abs(cents)
-    val wholeDollars = absCents / 100
-    val centsPart = absCents % 100
-    val sign = if (cents < 0) "-" else ""
-    return "$sign$$wholeDollars.${centsPart.toString().padStart(2, '0')}"
-}

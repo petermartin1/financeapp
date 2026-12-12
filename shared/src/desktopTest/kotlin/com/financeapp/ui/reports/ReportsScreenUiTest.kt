@@ -130,7 +130,6 @@ class ReportsScreenUiTest {
         compose.onNodeWithText("33%").assertExists()
     }
 
-    @Ignore("BUG NEW: ReportsScreen has its own formatCurrency without thousands separators, so totals read \"$1234.56\" while the drill-down header reads \"$1,234.56\"")
     @Test
     fun `report amounts use thousands separators like the rest of the app`() {
         txn(-1_234_56, 1, category("Rent"))

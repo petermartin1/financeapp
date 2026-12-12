@@ -30,7 +30,7 @@ class AdvancedFiltersUiTest {
         compose.setContent { MaterialTheme { AmountRangeFilter(null, null, onRangeChange = { _, _ -> }) } }
 
         compose.onNodeWithText("$0.00").assertExists()
-        compose.onNodeWithText("$10000.00").assertExists()
+        compose.onNodeWithText("$10,000.00").assertExists()
     }
 
     @Test
@@ -41,7 +41,6 @@ class AdvancedFiltersUiTest {
         compose.onNodeWithText("$567.80").assertExists()
     }
 
-    @Ignore("BUG NEW: AmountRangeFilter's formatter drops the minus sign, so a -$500.00 bound reads $500.00")
     @Test
     fun aNegativeBoundKeepsItsMinusSign() {
         compose.setContent { MaterialTheme { AmountRangeFilter(null, null, absoluteMin = -50_000, onRangeChange = { _, _ -> }) } }

@@ -187,7 +187,6 @@ class DashboardScreenUiTest {
         compose.onNodeWithText("$50.00 of $200.00").assertExists()
     }
 
-    @Ignore("BUG NEW: DashboardScreen has its own formatCurrency without thousands separators, so the budget reads \"$1234.56 of $2000.00\"")
     @Test
     fun `budget widget amounts use thousands separators`() {
         val checking = account("Checking")
