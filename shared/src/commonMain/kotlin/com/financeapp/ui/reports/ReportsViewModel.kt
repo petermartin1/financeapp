@@ -8,6 +8,11 @@ import com.financeapp.domain.reporting.rootCategoryId
 import com.financeapp.domain.reporting.buildTaxSummary
 import com.financeapp.domain.reporting.taxSummaryCsv
 import com.financeapp.domain.reporting.taxSummaryFileName
+import com.financeapp.domain.reporting.incomeExpenseCsv
+import com.financeapp.domain.reporting.netWorthCsv
+import com.financeapp.domain.reporting.netWorthFileName
+import com.financeapp.domain.reporting.reportFileName
+import com.financeapp.domain.reporting.spendingReportCsv
 import com.financeapp.SaveOutcome
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -70,7 +75,7 @@ class ReportsViewModel(
     }
 
     fun setReportType(type: ReportType) {
-        _uiState.value = _uiState.value.copy(selectedType = type, selectedSpendingCategoryId = null)
+        _uiState.value = _uiState.value.copy(selectedType = type, selectedSpendingCategoryId = null, exportMessage = null)
         loadReport()
     }
 
@@ -82,7 +87,9 @@ class ReportsViewModel(
         } else {
             state.customRange
         }
-        _uiState.value = state.copy(selectedPeriod = period, customRange = customRange, selectedSpendingCategoryId = null)
+        _uiState.value = state.copy(
+            selectedPeriod = period, customRange = customRange, selectedSpendingCategoryId = null, exportMessage = null
+        )
         loadReport()
     }
 
@@ -91,7 +98,8 @@ class ReportsViewModel(
         _uiState.value = _uiState.value.copy(
             selectedPeriod = ReportPeriod.CUSTOM,
             customRange = ReportDateRange(minOf(start, end), maxOf(start, end)),
-            selectedSpendingCategoryId = null
+            selectedSpendingCategoryId = null,
+            exportMessage = null
         )
         loadReport()
     }
@@ -108,12 +116,16 @@ class ReportsViewModel(
         loadJob = scope.launch {
             try {
                 val (startDate, endDate) = calculateDateRange(state)
+                // The dates an export's file is named after; All Time has no meaningful bounds.
+                fun exportRange(start: LocalDate) =
+                    if (state.selectedPeriod == ReportPeriod.ALL_TIME) null else ReportDateRange(start, endDate)
 
                 when (state.selectedType) {
                     ReportType.SPENDING_BY_CATEGORY -> {
                         val report = loadSpendingReport(startDate, endDate)
                         _uiState.value = _uiState.value.copy(
                             spendingReport = report,
+                            reportRange = exportRange(startDate),
                             selectedSpendingCategoryId = _uiState.value.selectedSpendingCategoryId
                                 ?.takeIf { report.detailLinesByCategory.containsKey(it) },
                             isLoading = false
@@ -128,6 +140,7 @@ class ReportsViewModel(
                         val report = loadIncomeExpenseReport(monthStart, endDate)
                         _uiState.value = _uiState.value.copy(
                             incomeExpenseReport = report,
+                            reportRange = exportRange(monthStart),
                             isLoading = false
                         )
                     }
@@ -258,9 +271,39 @@ class ReportsViewModel(
     fun exportTaxSummary(save: (content: String, filename: String) -> SaveOutcome) {
         val report = _uiState.value.taxSummaryReport
         val range = report.range ?: return
-        val filename = taxSummaryFileName(range)
+        saveExport(save, taxSummaryCsv(report), taxSummaryFileName(range), "Couldn't save the tax summary.")
+    }
+
+    /**
+     * Saves the report on screen as CSV through [save] (TODO 2.5), like [exportTaxSummary]. Does
+     * nothing while it loads or when the report is empty.
+     */
+    fun exportReport(save: (content: String, filename: String) -> SaveOutcome) {
+        val state = _uiState.value
+        if (state.isLoading) return
+        val failed = "Couldn't save the report."
+        when (state.selectedType) {
+            ReportType.TAX_SUMMARY -> exportTaxSummary(save)
+            ReportType.SPENDING_BY_CATEGORY -> state.spendingReport.takeIf { it.categorySpending.isNotEmpty() }?.let {
+                saveExport(save, spendingReportCsv(it), reportFileName("spending", state.reportRange), failed)
+            }
+            ReportType.INCOME_VS_EXPENSES -> state.incomeExpenseReport.takeIf { it.monthlyTrends.isNotEmpty() }?.let {
+                saveExport(save, incomeExpenseCsv(it), reportFileName("income-vs-expenses", state.reportRange), failed)
+            }
+            ReportType.NET_WORTH -> state.netWorthReport.takeIf { it.history.isNotEmpty() }?.let {
+                saveExport(save, netWorthCsv(it), netWorthFileName(it), failed)
+            }
+        }
+    }
+
+    private fun saveExport(
+        save: (content: String, filename: String) -> SaveOutcome,
+        content: String,
+        filename: String,
+        failedMessage: String
+    ) {
         val outcome = try {
-            save(taxSummaryCsv(report), filename)
+            save(content, filename)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -269,7 +312,7 @@ class ReportsViewModel(
         _uiState.value = _uiState.value.copy(
             exportMessage = when (outcome) {
                 SaveOutcome.SAVED -> "Saved $filename"
-                SaveOutcome.FAILED -> "Couldn't save the tax summary."
+                SaveOutcome.FAILED -> failedMessage
                 SaveOutcome.CANCELLED -> null
             }
         )
@@ -392,8 +435,10 @@ data class ReportsUiState(
     val incomeExpenseReport: IncomeExpenseReport = IncomeExpenseReport(emptyList(), 0, 0),
     val netWorthReport: NetWorthReport = NetWorthReport(emptyList(), 0),
     val taxSummaryReport: TaxSummaryReport = TaxSummaryReport(),
-    /** The result of the last tax summary export, shown under its button; null = nothing to say. */
+    /** The result of the last export, shown beside its button; null = nothing to say. */
     val exportMessage: String? = null,
+    /** The dates the spending / income-vs-expenses report covers, for export file names; null = All Time. */
+    val reportRange: ReportDateRange? = null,
     val isLoading: Boolean = true,
     /** Drill-down selection: key into detailLinesByCategory (0L = Uncategorized); null = none. */
     val selectedSpendingCategoryId: Long? = null

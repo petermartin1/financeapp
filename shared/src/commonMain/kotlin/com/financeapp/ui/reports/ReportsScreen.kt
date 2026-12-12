@@ -38,10 +38,17 @@ import com.financeapp.SaveOutcome
 fun ReportsScreen(
     viewModel: ReportsViewModel,
     onBack: () -> Unit,
-    /** Asks where to save an exported report and writes it (the tax summary CSV). */
+    /** Asks where to save an exported report and writes it (a report's CSV). */
     onSaveFile: (content: String, filename: String) -> SaveOutcome = { _, _ -> SaveOutcome.CANCELLED }
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    // CSV export of the report on screen (TODO 2.5); the tax summary has its own button.
+    val canExport = !uiState.isLoading && when (uiState.selectedType) {
+        ReportType.SPENDING_BY_CATEGORY -> uiState.spendingReport.categorySpending.isNotEmpty()
+        ReportType.INCOME_VS_EXPENSES -> uiState.incomeExpenseReport.monthlyTrends.isNotEmpty()
+        ReportType.NET_WORTH -> uiState.netWorthReport.history.isNotEmpty()
+        ReportType.TAX_SUMMARY -> false
+    }
 
     val monthNames = listOf(
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -55,6 +62,12 @@ fun ReportsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (canExport) {
+                        uiState.exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { viewModel.exportReport(onSaveFile) }) { Text("Export CSV") }
                     }
                 }
             )

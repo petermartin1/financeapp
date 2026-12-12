@@ -355,6 +355,41 @@ class ReportsScreenUiTest {
     }
 
     @Test
+    fun `the spending and income vs expenses reports export as CSV`() {
+        val food = category("Food")
+        txn(-20_00, 1, food, payee = "CAFE")
+        val saved = mutableListOf<Pair<String, String>>()
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, today = { today }).also { viewModels += it }
+        compose.setContent {
+            MaterialTheme {
+                ReportsScreen(viewModel = vm, onBack = {}, onSaveFile = { content, name ->
+                    saved += content to name
+                    com.financeapp.SaveOutcome.SAVED
+                })
+            }
+        }
+
+        waitForText("Total:", substring = true)
+        compose.onNodeWithText("Export CSV").performClick()
+        waitForText("Saved spending-2026-05-10-to-2026-06-10.csv")
+        kotlin.test.assertTrue(saved.single().first.contains("Food,,") && saved.single().first.contains("CAFE"))
+
+        compose.onNodeWithText("Income vs Expenses").performClick()
+        waitForText("Export CSV")
+        compose.onNodeWithText("Saved spending-", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Export CSV").performClick()
+        waitForText("Saved income-vs-expenses-", substring = true)
+        assertEquals("income-vs-expenses-2026-05-01-to-2026-06-10.csv", saved.last().second)
+    }
+
+    @Test
+    fun `an empty report offers no export`() {
+        show()
+        waitForText("No spending data for this period")
+        compose.onNodeWithText("Export CSV").assertDoesNotExist()
+    }
+
+    @Test
     fun `the tax summary explains how to flag categories when none are`() {
         txn(-10_00, 1, category("Food"))
         show()

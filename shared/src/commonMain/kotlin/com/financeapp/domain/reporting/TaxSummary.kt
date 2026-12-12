@@ -76,9 +76,4 @@ fun taxSummaryCsv(report: TaxSummaryReport): String = buildString {
 }
 
 /** "tax-summary-2025.csv" for a whole calendar year, else "tax-summary-<start>-to-<end>.csv". */
-fun taxSummaryFileName(range: ReportDateRange): String {
-    val wholeYear = range.start.year == range.end.year &&
-        range.start.monthNumber == 1 && range.start.day == 1 &&
-        range.end.monthNumber == 12 && range.end.day == 31
-    return if (wholeYear) "tax-summary-${range.start.year}.csv" else "tax-summary-${range.start}-to-${range.end}.csv"
-}
+fun taxSummaryFileName(range: ReportDateRange): String = reportFileName("tax-summary", range)
