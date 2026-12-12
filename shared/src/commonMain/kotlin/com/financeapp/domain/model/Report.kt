@@ -1,6 +1,7 @@
 package com.financeapp.domain.model
 
 import com.financeapp.domain.reporting.SpendingDetailLine
+import kotlinx.datetime.LocalDate
 
 data class CategorySpending(
     val categoryId: Long,
@@ -49,10 +50,22 @@ enum class ReportType(val displayName: String) {
     NET_WORTH("Net Worth Trend")
 }
 
+/** A report window. [months] is the rolling length; the others (-1) are computed from dates. */
 enum class ReportPeriod(val displayName: String, val months: Int) {
     ONE_MONTH("1 Month", 1),
     THREE_MONTHS("3 Months", 3),
     SIX_MONTHS("6 Months", 6),
     ONE_YEAR("1 Year", 12),
-    ALL_TIME("All Time", -1)
+    /** The previous calendar year, Jan 1 to Dec 31 (e.g. for taxes). */
+    LAST_YEAR("Last Year", -1),
+    ALL_TIME("All Time", -1),
+    /** The user's own from/to dates ([ReportDateRange]). */
+    CUSTOM("Custom", -1)
+}
+
+/** An inclusive report date range; [start] is never after [end]. */
+data class ReportDateRange(val start: LocalDate, val end: LocalDate) {
+    init {
+        require(start <= end) { "start $start is after end $end" }
+    }
 }

@@ -67,7 +67,24 @@ class ReportsViewModel(
     }
 
     fun setPeriod(period: ReportPeriod) {
-        _uiState.value = _uiState.value.copy(selectedPeriod = period, selectedSpendingCategoryId = null)
+        val state = _uiState.value
+        // Custom starts as this year to date until the user picks dates.
+        val customRange = if (period == ReportPeriod.CUSTOM) {
+            state.customRange ?: today().let { ReportDateRange(LocalDate(it.year, 1, 1), it) }
+        } else {
+            state.customRange
+        }
+        _uiState.value = state.copy(selectedPeriod = period, customRange = customRange, selectedSpendingCategoryId = null)
+        loadReport()
+    }
+
+    /** Selects the Custom period with these inclusive dates (swapped if given in reverse). */
+    fun setCustomRange(start: LocalDate, end: LocalDate) {
+        _uiState.value = _uiState.value.copy(
+            selectedPeriod = ReportPeriod.CUSTOM,
+            customRange = ReportDateRange(minOf(start, end), maxOf(start, end)),
+            selectedSpendingCategoryId = null
+        )
         loadReport()
     }
 
@@ -82,7 +99,7 @@ class ReportsViewModel(
         loadJob?.cancel()
         loadJob = scope.launch {
             try {
-                val (startDate, endDate) = calculateDateRange(state.selectedPeriod)
+                val (startDate, endDate) = calculateDateRange(state)
 
                 when (state.selectedType) {
                     ReportType.SPENDING_BY_CATEGORY -> {
@@ -97,7 +114,9 @@ class ReportsViewModel(
                     ReportType.INCOME_VS_EXPENSES -> {
                         // Bars are calendar months, so the window starts on the 1st of its first
                         // month: a rolling start (e.g. Nov 6) would draw a part-month as "Nov" (0.21).
-                        val monthStart = LocalDate(startDate.year, startDate.month, 1)
+                        // A custom range keeps the exact days the user chose.
+                        val monthStart = if (state.selectedPeriod == ReportPeriod.CUSTOM) startDate
+                            else LocalDate(startDate.year, startDate.month, 1)
                         val report = loadIncomeExpenseReport(monthStart, endDate)
                         _uiState.value = _uiState.value.copy(
                             incomeExpenseReport = report,
@@ -105,7 +124,7 @@ class ReportsViewModel(
                         )
                     }
                     ReportType.NET_WORTH -> {
-                        val report = loadNetWorthReport(startDate)
+                        val report = loadNetWorthReport(startDate, endDate)
                         _uiState.value = _uiState.value.copy(
                             netWorthReport = report,
                             isLoading = false
@@ -121,13 +140,19 @@ class ReportsViewModel(
         }
     }
 
-    private fun calculateDateRange(period: ReportPeriod): Pair<LocalDate, LocalDate> {
+    private fun calculateDateRange(state: ReportsUiState): Pair<LocalDate, LocalDate> {
         val now = today()
-        return when (period) {
+        return when (state.selectedPeriod) {
             // "All time" must cover every transaction, including imports older than the old
             // hardcoded 2000-01-01 floor and any future-dated/scheduled entries (R25).
             ReportPeriod.ALL_TIME -> LocalDate(1970, 1, 1) to now.plus(100, DateTimeUnit.YEAR)
-            else -> now.minus(period.months, DateTimeUnit.MONTH) to now
+            ReportPeriod.LAST_YEAR -> LocalDate(now.year - 1, 1, 1) to LocalDate(now.year - 1, 12, 31)
+            ReportPeriod.CUSTOM -> {
+                val range = state.customRange ?: ReportDateRange(LocalDate(now.year, 1, 1), now)
+                range.start to range.end
+            }
+            ReportPeriod.ONE_MONTH, ReportPeriod.THREE_MONTHS, ReportPeriod.SIX_MONTHS, ReportPeriod.ONE_YEAR ->
+                now.minus(state.selectedPeriod.months, DateTimeUnit.MONTH) to now
         }
     }
 
@@ -253,14 +278,15 @@ class ReportsViewModel(
     }
 
     /**
-     * Net worth at each month-end from the period start (at least the last 12 months, and never
-     * before the first transaction) up to the current month, whose point is today's net worth (0.26).
+     * Net worth at each month-end from the period start (at least 12 months, and never before the
+     * first transaction) up to the current month, whose point is today's net worth (0.26). A period
+     * that ends before this month (Last Year, a past custom range) stops at its last month-end.
      *
      * A past month-end is the accounts' transaction balances as of that day, plus holdings valued at
      * the last portfolio snapshot on or before it. With no such snapshot the holdings are taken at
      * today's value, since no price history exists for that month.
      */
-    private suspend fun loadNetWorthReport(periodStart: LocalDate): NetWorthReport {
+    private suspend fun loadNetWorthReport(periodStart: LocalDate, periodEnd: LocalDate): NetWorthReport {
         val accounts = accountRepository.getAccountsWithBalances().first()
         val holdings = investmentRepository?.getPortfolio()?.first().orEmpty()
         // Includes investment holdings, not just transaction balances (H8).
@@ -275,12 +301,13 @@ class ReportsViewModel(
             .sortedBy { it.date }
 
         val currentMonth = LocalDate(now.year, now.month, 1)
+        val lastMonth = minOf(LocalDate(periodEnd.year, periodEnd.month, 1), currentMonth)
         // A trend needs history, so even the 1- and 3-month periods show at least a year.
-        val windowStart = minOf(LocalDate(periodStart.year, periodStart.month, 1), currentMonth.minus(11, DateTimeUnit.MONTH))
+        val windowStart = minOf(LocalDate(periodStart.year, periodStart.month, 1), lastMonth.minus(11, DateTimeUnit.MONTH))
         val firstMonth = transactions.firstOrNull()
             ?.let { LocalDate(it.date.year, it.date.month, 1) }
-            ?.let { maxOf(windowStart, minOf(it, currentMonth)) }
-            ?: currentMonth
+            ?.let { maxOf(windowStart, minOf(it, lastMonth)) }
+            ?: lastMonth
 
         val timeZone = TimeZone.currentSystemDefault()
         val snapshots = performanceRepository?.getPortfolioSnapshots(0L, Long.MAX_VALUE)?.first().orEmpty()
@@ -290,7 +317,7 @@ class ReportsViewModel(
         var cash = 0L
         var next = 0
         var month = firstMonth
-        while (month < currentMonth) {
+        while (month < currentMonth && month <= lastMonth) {
             val nextMonth = month.plus(1, DateTimeUnit.MONTH)
             while (next < transactions.size && transactions[next].date < nextMonth) cash += transactions[next++].amount
             val monthEndMs = nextMonth.atStartOfDayIn(timeZone).toEpochMilliseconds() - 1
@@ -298,7 +325,9 @@ class ReportsViewModel(
             history += NetWorthPoint(year = month.year, month = month.monthNumber, netWorth = cash + holdingsValue)
             month = nextMonth
         }
-        history += NetWorthPoint(year = now.year, month = now.monthNumber, netWorth = currentNetWorth)
+        if (lastMonth == currentMonth) {
+            history += NetWorthPoint(year = now.year, month = now.monthNumber, netWorth = currentNetWorth)
+        }
 
         return NetWorthReport(
             history = history,
@@ -310,6 +339,8 @@ class ReportsViewModel(
 data class ReportsUiState(
     val selectedType: ReportType = ReportType.SPENDING_BY_CATEGORY,
     val selectedPeriod: ReportPeriod = ReportPeriod.ONE_MONTH,
+    /** The dates of [ReportPeriod.CUSTOM]; set once Custom is first chosen, then kept. */
+    val customRange: ReportDateRange? = null,
     val spendingReport: SpendingReport = SpendingReport(emptyList(), 0),
     val incomeExpenseReport: IncomeExpenseReport = IncomeExpenseReport(emptyList(), 0, 0),
     val netWorthReport: NetWorthReport = NetWorthReport(emptyList(), 0),

@@ -4,6 +4,8 @@ import com.financeapp.ui.components.formatCurrency
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.*
 import com.financeapp.domain.reporting.SpendingDetailLine
 import com.financeapp.ui.components.charts.*
+import com.financeapp.ui.components.forms.DatePickerField
 import com.financeapp.ui.transactions.EditTransactionDialog
 import kotlinx.coroutines.launch
 
@@ -73,10 +76,11 @@ fun ReportsScreen(
                 }
             }
 
-            // Period selector
+            // Period selector (scrolls, so every chip stays reachable in a narrow window)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -85,6 +89,31 @@ fun ReportsScreen(
                         selected = uiState.selectedPeriod == period,
                         onClick = { viewModel.setPeriod(period) },
                         label = { Text(period.displayName) }
+                    )
+                }
+            }
+
+            val customRange = uiState.customRange
+            if (uiState.selectedPeriod == ReportPeriod.CUSTOM && customRange != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DatePickerField(
+                        selectedDate = customRange.start,
+                        onDateSelected = { viewModel.setCustomRange(it, customRange.end) },
+                        label = "From",
+                        modifier = Modifier.weight(1f),
+                        maxDate = customRange.end
+                    )
+                    DatePickerField(
+                        selectedDate = customRange.end,
+                        onDateSelected = { viewModel.setCustomRange(customRange.start, it) },
+                        label = "To",
+                        modifier = Modifier.weight(1f),
+                        minDate = customRange.start
                     )
                 }
             }

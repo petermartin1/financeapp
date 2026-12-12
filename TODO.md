@@ -89,8 +89,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 2. Reports and planning
 
-- [ ] **2.1 High — Custom report date ranges.** Today the only periods are 1M, 3M, 6M, 1Y and
-      All, so you can't run "last calendar year" for taxes. Cheap to add, and 2.4–2.6 build on it.
 - [ ] **2.2 High — Cash-flow forecasting.** Project account balances forward from scheduled
       transactions and confirmed subscriptions ("you go negative on the 14th"). The data is
       already captured.
