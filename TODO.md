@@ -41,11 +41,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.32 Med — Transaction edits and adds aren't atomic.** *(test ready)* Update, tags and splits are three DB
-      transactions (`TransactionsViewModel.kt:219-227,282-296`, `SearchViewModel.kt:113-125`,
-      `ReportsViewModel.kt:217-228`). A split failure leaves a half-applied edit. One repository method,
-      one transaction. Search also never calls `notifyTransactionsChanged()` after splits/tags, so other
-      screens show stale splits.
 - [ ] **0.33 Med — Transactions get silently un-reconciled.** *(test ready)* `updateTransaction` saves
       `isReconciled && isCleared` (`TransactionRepositoryImpl.kt:284`). The row toggle confirms (M13), but the
       Edit dialog's Cleared checkbox and bulk "Mark Uncleared" (`TransactionsScreen.kt:187-193`) don't.

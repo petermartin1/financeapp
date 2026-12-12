@@ -231,9 +231,7 @@ class ReportsViewModel(
                 date = date,
                 isCleared = isCleared
             )
-            transactionRepository.updateTransaction(updated)
-            tagRepository.setTransactionTags(txn.id, tagIds)
-            splits?.let { tagRepository.setSplitsForTransaction(txn.id, it.map { s -> s.copy(transactionId = txn.id) }) }
+            transactionRepository.saveTransactionEdit(updated, tagIds, splits)
             accountRepository.notifyBalancesChanged()
             loadReport()
         }

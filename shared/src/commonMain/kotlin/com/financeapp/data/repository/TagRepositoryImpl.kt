@@ -110,18 +110,7 @@ class TagRepositoryImpl(
     }
 
     override suspend fun setTransactionTags(transactionId: Long, tagIds: List<Long>): Unit = withContext(ioDispatcher) {
-        transaction(database) {
-            // Clear existing tags
-            TransactionTags.deleteWhere { TransactionTags.transactionId eq transactionId.toInt() }
-
-            // Insert new tags
-            tagIds.forEach { tagId ->
-                TransactionTags.insert {
-                    it[TransactionTags.transactionId] = transactionId.toInt()
-                    it[TransactionTags.tagId] = tagId.toInt()
-                }
-            }
-        }
+        transaction(database) { writeTransactionTags(transactionId, tagIds) }
         // Note: This doesn't change the tag list itself, so no notification needed
     }
 
@@ -146,36 +135,7 @@ class TagRepositoryImpl(
     }
 
     override suspend fun setSplitsForTransaction(transactionId: Long, splits: List<SplitItem>): Unit = withContext(ioDispatcher) {
-        transaction(database) {
-            // Splits must account for the whole transaction: their amounts have to sum to the
-            // parent amount, otherwise the books don't balance (R5). An empty list just clears
-            // the splits (the transaction reverts to a single, unsplit line).
-            if (splits.isNotEmpty()) {
-                val parentAmount = Transactions
-                    .selectAll().where { Transactions.id eq transactionId.toInt() }
-                    .singleOrNull()
-                    ?.get(Transactions.amount)
-                    ?: throw IllegalArgumentException("Cannot set splits: transaction $transactionId not found")
-
-                val splitSum = splits.sumOf { it.amount }
-                require(splitSum == parentAmount) {
-                    "Split amounts must sum to the transaction amount ($parentAmount cents) but summed to $splitSum cents"
-                }
-            }
-
-            // Clear existing splits
-            SplitItems.deleteWhere { SplitItems.transactionId eq transactionId.toInt() }
-
-            // Insert new splits
-            splits.forEach { split ->
-                SplitItems.insert {
-                    it[SplitItems.transactionId] = transactionId.toInt()
-                    it[SplitItems.categoryId] = split.categoryId?.toInt()
-                    it[SplitItems.amount] = split.amount
-                    it[SplitItems.memo] = split.memo
-                }
-            }
-        }
+        transaction(database) { writeTransactionSplits(transactionId, splits) }
     }
 
     override suspend fun clearSplitsForTransaction(transactionId: Long): Unit = withContext(ioDispatcher) {

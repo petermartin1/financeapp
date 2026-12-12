@@ -21,7 +21,6 @@ import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -226,7 +225,6 @@ class SearchViewModelBehaviorTest {
         assertEquals(listOf(-999L, -1L), tags.getSplitsForTransaction(id).map { it.amount })
     }
 
-    @Ignore("BUG 0.32: search's edit writes splits after the only refresh, so other screens keep showing the row as unsplit")
     @Test
     fun `after a search edit adds splits, transaction observers see the row as split`() = runTest {
         val id = insert(-1_000)

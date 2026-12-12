@@ -190,31 +190,46 @@ class TransactionRepositoryImpl(
     }
 
     override suspend fun insertTransaction(transaction: Transaction): Long = withContext(ioDispatcher) {
-        val now = Clock.System.now().toEpochMilliseconds()
-        val dateMillis = transaction.date.toStoredMillis()
+        val id = org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) { insertRow(transaction, Clock.System.now().toEpochMilliseconds()) }
+        notifyTransactionsChanged()
+        id
+    }
 
-        val id = transaction(database) {
-            Transactions.insert {
-                it[accountId] = transaction.accountId.toInt()
-                it[date] = dateMillis
-                it[amount] = transaction.amount
-                it[payeeId] = transaction.payeeId?.toInt()
-                it[categoryId] = transaction.categoryId?.toInt()
-                it[memo] = transaction.memo
-                it[checkNumber] = transaction.checkNumber
-                it[importedName] = transaction.importedName
-                it[isCleared] = transaction.isCleared
-                it[isReconciled] = transaction.isReconciled
-                it[transferId] = transaction.transferId?.toInt()
-                it[importId] = transaction.importId
-                it[transactionType] = transaction.transactionType
-                it[sic] = transaction.sic
-                it[createdAt] = now
-                it[updatedAt] = now
-            }[Transactions.id].value.toLong()
+    override suspend fun insertTransactionWithDetails(
+        transaction: Transaction,
+        tagIds: List<Long>,
+        splits: List<SplitItem>
+    ): Long = withContext(ioDispatcher) {
+        val id = org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+            val id = insertRow(transaction, Clock.System.now().toEpochMilliseconds())
+            if (tagIds.isNotEmpty()) writeTransactionTags(id, tagIds)
+            if (splits.isNotEmpty()) writeTransactionSplits(id, splits.map { it.copy(transactionId = id) })
+            id
         }
         notifyTransactionsChanged()
         id
+    }
+
+    private fun insertRow(transaction: Transaction, now: Long): Long {
+        val dateMillis = transaction.date.toStoredMillis()
+        return Transactions.insert {
+            it[accountId] = transaction.accountId.toInt()
+            it[date] = dateMillis
+            it[amount] = transaction.amount
+            it[payeeId] = transaction.payeeId?.toInt()
+            it[categoryId] = transaction.categoryId?.toInt()
+            it[memo] = transaction.memo
+            it[checkNumber] = transaction.checkNumber
+            it[importedName] = transaction.importedName
+            it[isCleared] = transaction.isCleared
+            it[isReconciled] = transaction.isReconciled
+            it[transferId] = transaction.transferId?.toInt()
+            it[importId] = transaction.importId
+            it[transactionType] = transaction.transactionType
+            it[sic] = transaction.sic
+            it[createdAt] = now
+            it[updatedAt] = now
+        }[Transactions.id].value.toLong()
     }
 
     override suspend fun batchInsertTransactions(transactions: List<Transaction>): List<Long> = withContext(ioDispatcher) {
@@ -256,46 +271,62 @@ class TransactionRepositoryImpl(
     }
 
     override suspend fun updateTransaction(transaction: Transaction): Unit = withContext(ioDispatcher) {
+        org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) { updateRow(transaction) }
+        notifyTransactionsChanged()
+    }
+
+    override suspend fun saveTransactionEdit(
+        transaction: Transaction,
+        tagIds: List<Long>,
+        splits: List<SplitItem>?
+    ): Unit = withContext(ioDispatcher) {
+        org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+            updateRow(transaction)
+            writeTransactionTags(transaction.id, tagIds)
+            splits?.let { lines -> writeTransactionSplits(transaction.id, lines.map { it.copy(transactionId = transaction.id) }) }
+        }
+        notifyTransactionsChanged()
+    }
+
+    /** Writes [transaction]'s row; must run inside an open DB transaction. */
+    private fun updateRow(transaction: Transaction) {
         val now = Clock.System.now().toEpochMilliseconds()
         val dateMillis = transaction.date.toStoredMillis()
 
-        org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
-            // R21: the edit dialog may hold a category that was deleted elsewhere while it was
-            // open. Drop a categoryId that no longer references a live category so the rest of
-            // the user's edit still saves instead of failing with an FK violation.
-            val safeCategoryId = transaction.categoryId?.takeIf { id ->
-                Categories.selectAll().where { Categories.id eq id.toInt() }.any()
-            }
+        // R21: the edit dialog may hold a category that was deleted elsewhere while it was
+        // open. Drop a categoryId that no longer references a live category so the rest of
+        // the user's edit still saves instead of failing with an FK violation.
+        val safeCategoryId = transaction.categoryId?.takeIf { id ->
+            Categories.selectAll().where { Categories.id eq id.toInt() }.any()
+        }
 
-            Transactions.update({ Transactions.id eq transaction.id.toInt() }) {
-                it[accountId] = transaction.accountId.toInt()
+        Transactions.update({ Transactions.id eq transaction.id.toInt() }) {
+            it[accountId] = transaction.accountId.toInt()
+            it[date] = dateMillis
+            it[amount] = transaction.amount
+            it[payeeId] = transaction.payeeId?.toInt()
+            it[categoryId] = safeCategoryId?.toInt()
+            it[memo] = transaction.memo
+            it[checkNumber] = transaction.checkNumber
+            it[importedName] = transaction.importedName
+            it[isCleared] = transaction.isCleared
+            // Reconciled implies cleared (N8): un-clearing a reconciled transaction is an
+            // explicit un-reconcile, never a reconciled-but-uncleared row (M13).
+            it[isReconciled] = transaction.isReconciled && transaction.isCleared
+            it[transferId] = transaction.transferId?.toInt()
+            it[importId] = transaction.importId
+            it[transactionType] = transaction.transactionType
+            it[sic] = transaction.sic
+            it[updatedAt] = now
+        }
+
+        // A transfer is one movement of money: keep the counterpart leg on the same date (M21).
+        transaction.transferId?.let { counterpartId ->
+            Transactions.update({ Transactions.id eq counterpartId.toInt() }) {
                 it[date] = dateMillis
-                it[amount] = transaction.amount
-                it[payeeId] = transaction.payeeId?.toInt()
-                it[categoryId] = safeCategoryId?.toInt()
-                it[memo] = transaction.memo
-                it[checkNumber] = transaction.checkNumber
-                it[importedName] = transaction.importedName
-                it[isCleared] = transaction.isCleared
-                // Reconciled implies cleared (N8): un-clearing a reconciled transaction is an
-                // explicit un-reconcile, never a reconciled-but-uncleared row (M13).
-                it[isReconciled] = transaction.isReconciled && transaction.isCleared
-                it[transferId] = transaction.transferId?.toInt()
-                it[importId] = transaction.importId
-                it[transactionType] = transaction.transactionType
-                it[sic] = transaction.sic
                 it[updatedAt] = now
             }
-
-            // A transfer is one movement of money: keep the counterpart leg on the same date (M21).
-            transaction.transferId?.let { counterpartId ->
-                Transactions.update({ Transactions.id eq counterpartId.toInt() }) {
-                    it[date] = dateMillis
-                    it[updatedAt] = now
-                }
-            }
         }
-        notifyTransactionsChanged()
     }
 
     override suspend fun deleteTransaction(id: Long): Unit = withContext(ioDispatcher) {

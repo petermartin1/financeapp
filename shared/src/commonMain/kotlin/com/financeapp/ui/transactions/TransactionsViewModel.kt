@@ -225,15 +225,8 @@ class TransactionsViewModel(
                 createdAt = now,
                 updatedAt = now
             )
-            val transactionId = transactionRepository.insertTransaction(transaction)
-
-            // Add tags to the transaction
-            if (tagIds.isNotEmpty()) {
-                tagRepository.setTransactionTags(transactionId, tagIds)
-            }
-            if (splits.isNotEmpty()) {
-                tagRepository.setSplitsForTransaction(transactionId, splits.map { it.copy(transactionId = transactionId) })
-            }
+            // Row, tags and splits in one DB transaction: a bad split saves nothing (0.32).
+            transactionRepository.insertTransactionWithDetails(transaction, tagIds, splits)
 
             // Notify transaction list and account list to refresh
             transactionRepository.notifyTransactionsChanged()
@@ -289,20 +282,18 @@ class TransactionsViewModel(
         splits: List<SplitItem>? = null
     ) {
         scope.launchReporting("save your changes") {
-            transactionRepository.updateTransaction(
+            // Row, tags and splits in one DB transaction: a bad split leaves no half-applied edit (0.32).
+            transactionRepository.saveTransactionEdit(
                 transaction.copy(
                     categoryId = categoryId,
                     memo = memo,
                     date = date,
                     isCleared = isCleared,
                     updatedAt = Clock.System.now()
-                )
+                ),
+                tagIds,
+                splits
             )
-            // Update tags
-            tagRepository.setTransactionTags(transaction.id, tagIds)
-            splits?.let { lines ->
-                tagRepository.setSplitsForTransaction(transaction.id, lines.map { it.copy(transactionId = transaction.id) })
-            }
 
             // Notify that transactions changed (triggers transaction list refresh)
             transactionRepository.notifyTransactionsChanged()

@@ -117,11 +117,8 @@ class SearchViewModel(
                 date = date,
                 isCleared = isCleared
             )
-            transactionRepository.updateTransaction(updated)
-
-            // Update tags
-            tagRepository.setTransactionTags(txn.id, tagIds)
-            splits?.let { tagRepository.setSplitsForTransaction(txn.id, it.map { s -> s.copy(transactionId = txn.id) }) }
+            // Row, tags and splits in one DB transaction; observers are notified once it commits (0.32).
+            transactionRepository.saveTransactionEdit(updated, tagIds, splits)
 
             // Refresh account balances
             accountRepository.notifyBalancesChanged()

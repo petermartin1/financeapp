@@ -94,6 +94,85 @@ class TransactionRepositoryTest {
         assertEquals(4000L, spending["Transport"])
     }
 
+    // TODO 0.32: an edit's row, tags and splits are one all-or-nothing write.
+    @Test
+    fun `saveTransactionEdit with bad splits leaves the row and tags untouched`() = runTest {
+        val tagRepository = TagRepositoryImpl(database, testDispatcher)
+        val tagA = tagRepository.insertTag(TestDataFactory.createTestTag(name = "A"))
+        val tagB = tagRepository.insertTag(TestDataFactory.createTestTag(name = "B"))
+        val id = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1_000, memo = "before")
+        )
+        tagRepository.setTransactionTags(id, listOf(tagA))
+        val original = repository.getTransactionById(id)!!
+
+        assertFailsWith<IllegalArgumentException> {
+            repository.saveTransactionEdit(
+                original.copy(memo = "after"),
+                listOf(tagB),
+                listOf(SplitItem(transactionId = id, categoryId = null, amount = -600),
+                    SplitItem(transactionId = id, categoryId = null, amount = -300))
+            )
+        }
+
+        assertEquals("before", repository.getTransactionById(id)!!.memo)
+        assertEquals(listOf(tagA), tagRepository.getTagsForTransaction(id).map { it.id })
+        assertTrue(tagRepository.getSplitsForTransaction(id).isEmpty())
+    }
+
+    @Test
+    fun `saveTransactionEdit writes row, tags and splits together`() = runTest {
+        val tagRepository = TagRepositoryImpl(database, testDispatcher)
+        val tagA = tagRepository.insertTag(TestDataFactory.createTestTag(name = "A"))
+        val id = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1_000, memo = "before")
+        )
+        val original = repository.getTransactionById(id)!!
+
+        repository.saveTransactionEdit(
+            original.copy(memo = "after"),
+            listOf(tagA),
+            listOf(SplitItem(transactionId = 0, categoryId = null, amount = -700),
+                SplitItem(transactionId = 0, categoryId = null, amount = -300))
+        )
+
+        assertEquals("after", repository.getTransactionById(id)!!.memo)
+        assertEquals(listOf(tagA), tagRepository.getTagsForTransaction(id).map { it.id })
+        assertEquals(listOf(-700L, -300L), tagRepository.getSplitsForTransaction(id).map { it.amount })
+    }
+
+    @Test
+    fun `insertTransactionWithDetails with bad splits saves nothing`() = runTest {
+        val tagRepository = TagRepositoryImpl(database, testDispatcher)
+        val tagA = tagRepository.insertTag(TestDataFactory.createTestTag(name = "A"))
+
+        assertFailsWith<IllegalArgumentException> {
+            repository.insertTransactionWithDetails(
+                TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1_000),
+                listOf(tagA),
+                listOf(SplitItem(transactionId = 0, categoryId = null, amount = -1))
+            )
+        }
+
+        assertTrue(repository.getTransactionsByAccount(testAccountId).first().isEmpty())
+    }
+
+    @Test
+    fun `insertTransactionWithDetails stores tags and splits against the new id`() = runTest {
+        val tagRepository = TagRepositoryImpl(database, testDispatcher)
+        val tagA = tagRepository.insertTag(TestDataFactory.createTestTag(name = "A"))
+
+        val id = repository.insertTransactionWithDetails(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1_000),
+            listOf(tagA),
+            listOf(SplitItem(transactionId = 0, categoryId = null, amount = -400),
+                SplitItem(transactionId = 0, categoryId = null, amount = -600))
+        )
+
+        assertEquals(listOf(tagA), tagRepository.getTagsForTransaction(id).map { it.id })
+        assertEquals(listOf(-400L, -600L), tagRepository.getSplitsForTransaction(id).map { it.amount })
+    }
+
     // ========================================
     // 1. Basic CRUD Tests
     // ========================================

@@ -17,6 +17,19 @@ interface TransactionRepository {
     suspend fun insertTransaction(transaction: Transaction): Long
     suspend fun batchInsertTransactions(transactions: List<Transaction>): List<Long>
     suspend fun updateTransaction(transaction: Transaction)
+
+    /**
+     * Inserts [transaction] with its tags and split lines in one DB transaction: if any part
+     * fails (e.g. splits that don't sum to the amount) nothing is saved. Returns the new id.
+     */
+    suspend fun insertTransactionWithDetails(transaction: Transaction, tagIds: List<Long>, splits: List<SplitItem>): Long
+
+    /**
+     * Saves an edit to [transaction], replaces its tags with [tagIds] and, unless [splits] is null,
+     * replaces its split lines (empty clears the split), all in one DB transaction, then notifies
+     * transaction observers once the whole edit is committed.
+     */
+    suspend fun saveTransactionEdit(transaction: Transaction, tagIds: List<Long>, splits: List<SplitItem>?)
     suspend fun deleteTransaction(id: Long)
     suspend fun getRecentTransactions(limit: Int): List<TransactionWithDetails>
     suspend fun getTransactionByImportId(importId: String): Transaction?
