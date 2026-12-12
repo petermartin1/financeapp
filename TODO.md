@@ -132,6 +132,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       earlier test); `AccountRepositoryTest` races `AccountRepositoryImpl`'s init refresh on
       `Dispatchers.IO`; `TransactionsViewModelTest` has an `@Ignore("Timing issue")` test; `PerformanceTabContentUiTest.whenTheSummaryCannotLoadCreateSnapshotRecoversTheTab`
       once threw an IndexOutOfBoundsException inside Compose during a full run.
+      Also seen 2026-12-12: a full run hung ~30 min in `TransactionsViewModelBehaviorTest` ("adding with an existing payee name reuses that payee…"), spinning in `DashboardViewModel` (line ~100); it passes alone and on rerun, so it is likely test interference.
 
 ## 1. Bugs and small fixes
 
