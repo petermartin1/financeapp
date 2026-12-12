@@ -73,8 +73,8 @@ class ExportRepositoryFormatTest {
 
         assertEquals(1, count)
         assertEquals(
-            "Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled\n" +
-                "2026-03-15,Checking,Acme Market,Groceries,-1234567.89,weekly,Y,N\n",
+            "Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled,Transfer\n" +
+                "2026-03-15,Checking,Acme Market,Groceries,-1234567.89,weekly,Y,N,\n",
             content
         )
     }
@@ -95,7 +95,7 @@ class ExportRepositoryFormatTest {
     @Test
     fun `a transaction without payee, category or memo leaves those fields empty`() {
         txn(account("Wallet"), -5_000, memo = null)
-        assertEquals(listOf("2026-03-15,Wallet,,,-50.00,,N,N"), csvRows())
+        assertEquals(listOf("2026-03-15,Wallet,,,-50.00,,N,N,"), csvRows())
     }
 
     @Test
@@ -105,8 +105,8 @@ class ExportRepositoryFormatTest {
         txn(checking, -200, memo = "line1\nline2")
 
         val content = csv().first
-        assertTrue(content.contains("2026-03-15,\"Joint, Main\",\"Smith, \"\"Jr\"\"\",,-1.00,\"say \"\"hi\"\"\",N,N\n"), content)
-        assertTrue(content.contains(",-2.00,\"line1\nline2\",N,N\n"), content)
+        assertTrue(content.contains("2026-03-15,\"Joint, Main\",\"Smith, \"\"Jr\"\"\",,-1.00,\"say \"\"hi\"\"\",N,N,\n"), content)
+        assertTrue(content.contains(",-2.00,\"line1\nline2\",N,N,\n"), content)
     }
 
     @Test
@@ -150,7 +150,7 @@ class ExportRepositoryFormatTest {
     fun `an empty database exports just the header`() {
         val (content, count) = csv()
         assertEquals(0, count)
-        assertEquals("Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled\n", content)
+        assertEquals("Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled,Transfer\n", content)
     }
 
     @Ignore("BUG 0.50: CSV export allows formula injection; text starting with = + - @ must be prefixed with '")
@@ -169,7 +169,6 @@ class ExportRepositoryFormatTest {
         assertTrue(csv().first.contains(",\"a\rb\","), csv().first)
     }
 
-    @Ignore("BUG 0.49: transaction export drops splits; a split transaction must export one row per split line")
     @Test
     fun `a split transaction exports each split line with its category`() {
         val checking = account()
@@ -184,6 +183,44 @@ class ExportRepositoryFormatTest {
         assertEquals(2, rows.size, rows.joinToString("\n"))
         assertTrue(rows.any { it.contains("Groceries") && it.contains("-60.00") })
         assertTrue(rows.any { it.contains("Household") && it.contains("-40.00") })
+        assertEquals(1, csv().second, "the count is of transactions, not split lines")
+    }
+
+    @Test
+    fun `a split line keeps its own memo and falls back to the transaction memo`() {
+        val id = txn(account(), -10_000, memo = "Costco")
+        val groceries = category("Groceries")
+        transaction(database) {
+            SplitItems.insert { it[transactionId] = id.toInt(); it[categoryId] = groceries.toInt(); it[amount] = -6_000; it[memo] = "food" }
+            SplitItems.insert { it[transactionId] = id.toInt(); it[categoryId] = null; it[amount] = -4_000 }
+        }
+        assertEquals(
+            listOf("2026-03-15,Checking,,Groceries,-60.00,food,N,N,", "2026-03-15,Checking,,,-40.00,Costco,N,N,"),
+            csvRows()
+        )
+    }
+
+    @Test
+    fun `a transfer names the other account in the Transfer column`() {
+        val checking = account("Checking")
+        val savings = account("Savings", AccountType.SAVINGS)
+        runBlocking { transactions.createTransfer(checking, savings, 2_500, march15, null, "Checking", "Savings") }
+
+        val rows = csvRows()
+        assertEquals(2, rows.size, rows.joinToString("\n"))
+        assertTrue(rows.any { it.startsWith("2026-03-15,Checking,") && it.contains(",-25.00,") && it.endsWith(",Savings") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.startsWith("2026-03-15,Savings,") && it.contains(",25.00,") && it.endsWith(",Checking") }, rows.joinToString("\n"))
+    }
+
+    @Test
+    fun `an OFX transfer is typed XFER`() {
+        val checking = account("Checking")
+        val savings = account("Savings", AccountType.SAVINGS)
+        runBlocking { transactions.createTransfer(checking, savings, 2_500, march15, null, "Checking", "Savings") }
+        txn(checking, -100)
+        val content = ofx().first
+        assertEquals(2, Regex("<TRNTYPE>XFER</TRNTYPE>").findAll(content).count(), content)
+        assertEquals(1, Regex("<TRNTYPE>DEBIT</TRNTYPE>").findAll(content).count(), content)
     }
 
     // --- accounts, categories, budgets ---

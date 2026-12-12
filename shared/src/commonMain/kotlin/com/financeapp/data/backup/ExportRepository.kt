@@ -5,6 +5,7 @@ import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.Payees
+import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.ExportFormat
@@ -40,9 +41,18 @@ class ExportRepository(
         val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
         val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
         val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
+        // A split transaction is written as one row per split line (TODO 0.49).
+        val splitsByTx = SplitItems.selectAll().orderBy(SplitItems.id to SortOrder.ASC)
+            .groupBy { it[SplitItems.transactionId].value.toLong() }
+        // The other side of a transfer, by its transaction id, so each row can name that account.
+        val transferIds = transactions.mapNotNull { it[Transactions.transferId]?.value }
+        val transferAccountOf: Map<Long, Long> = if (transferIds.isEmpty()) emptyMap() else Transactions
+            .selectAll()
+            .where { Transactions.id inList transferIds }
+            .associate { it[Transactions.id].value.toLong() to it[Transactions.accountId].value.toLong() }
 
         val sb = StringBuilder()
-        sb.appendLine("Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled")
+        sb.appendLine("Date,Account,Payee,Category,Amount,Memo,Cleared,Reconciled,Transfer")
 
         var count = 0
         transactions.forEach { tx ->
@@ -52,13 +62,29 @@ class ExportRepository(
             val date = formatDate(tx[Transactions.date])
             val account = escapeCsv(accounts[tx[Transactions.accountId].value.toLong()] ?: "")
             val payee = escapeCsv(tx[Transactions.payeeId]?.value?.toLong()?.let { payees[it] } ?: "")
-            val category = escapeCsv(tx[Transactions.categoryId]?.value?.toLong()?.let { categories[it] } ?: "")
-            val amount = formatAmount(tx[Transactions.amount])
-            val memo = escapeCsv(tx[Transactions.memo] ?: "")
+            val txMemo = tx[Transactions.memo]
             val cleared = if (tx[Transactions.isCleared]) "Y" else "N"
             val reconciled = if (tx[Transactions.isReconciled]) "Y" else "N"
+            val transfer = escapeCsv(
+                tx[Transactions.transferId]?.value?.toLong()
+                    ?.let { transferAccountOf[it] }?.let { accounts[it] } ?: ""
+            )
 
-            sb.appendLine("$date,$account,$payee,$category,$amount,$memo,$cleared,$reconciled")
+            fun row(categoryId: Long?, cents: Long, memo: String?) {
+                val category = escapeCsv(categoryId?.let { categories[it] } ?: "")
+                val amount = formatAmount(cents)
+                val memoText = escapeCsv(memo ?: "")
+                sb.appendLine("$date,$account,$payee,$category,$amount,$memoText,$cleared,$reconciled,$transfer")
+            }
+
+            val splits = splitsByTx[tx[Transactions.id].value.toLong()]
+            if (splits.isNullOrEmpty()) {
+                row(tx[Transactions.categoryId]?.value?.toLong(), tx[Transactions.amount], txMemo)
+            } else {
+                splits.forEach { split ->
+                    row(split[SplitItems.categoryId]?.value?.toLong(), split[SplitItems.amount], split[SplitItems.memo] ?: txMemo)
+                }
+            }
             count++
         }
 
@@ -112,7 +138,12 @@ class ExportRepository(
                 val fitId = tx[Transactions.importId] ?: "LOCAL-${tx[Transactions.id].value}"
 
                 stmt.appendLine("<STMTTRN>")
-                stmt.appendLine("<TRNTYPE>${if (amount >= 0) "CREDIT" else "DEBIT"}</TRNTYPE>")
+                val trnType = when {
+                    tx[Transactions.transferId] != null -> "XFER"
+                    amount >= 0 -> "CREDIT"
+                    else -> "DEBIT"
+                }
+                stmt.appendLine("<TRNTYPE>$trnType</TRNTYPE>")
                 stmt.appendLine("<DTPOSTED>${formatOfxDate(tx[Transactions.date])}</DTPOSTED>")
                 stmt.appendLine("<TRNAMT>${formatAmountFromCents(amount)}</TRNAMT>")
                 stmt.appendLine("<FITID>${escapeXml(fitId)}</FITID>")
