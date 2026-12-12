@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -73,7 +72,6 @@ class ValidatedTextFieldUiTest {
         assertTrue(noText("Price must be greater than zero"))
     }
 
-    @Ignore("BUG NEW: ValidatedTextField only 'blurs' on dispose, so with validateOnChange=false leaving the field never shows its error")
     @Test
     fun leavingAnInvalidFieldShowsItsError() {
         show(validateOnChange = false)
