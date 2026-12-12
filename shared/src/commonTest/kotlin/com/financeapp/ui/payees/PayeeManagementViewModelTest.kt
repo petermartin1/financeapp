@@ -1,5 +1,7 @@
 package com.financeapp.ui.payees
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.test.*
 import com.financeapp.data.repository.*
 import com.financeapp.domain.matching.PayeeMatcher
@@ -10,9 +12,7 @@ import kotlinx.coroutines.withTimeout
 import app.cash.turbine.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.*
@@ -56,7 +56,7 @@ class PayeeManagementViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
 
         database = createTestDatabase()
         payeeRepository = PayeeRepositoryImpl(database, testDispatcher)
@@ -84,7 +84,7 @@ class PayeeManagementViewModelTest {
         // Clear database
         database.clearAllTables()
         // Reset dispatcher
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     // ============================================

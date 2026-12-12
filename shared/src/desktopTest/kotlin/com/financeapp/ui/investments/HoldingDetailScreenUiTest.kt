@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -46,11 +47,11 @@ class HoldingDetailScreenUiTest {
     }
 
     private fun waitForText(text: String) =
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     /** Lazy items below the viewport aren't composed; scroll in small steps until [text] is shown, then let it settle. */
     private fun scrollUntilShown(text: String) {
-        compose.waitUntil(10_000) {
+        compose.waitUntil(UI_WAIT_MS) {
             if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) true
             else {
                 compose.onNode(androidx.compose.ui.test.hasScrollAction())
@@ -182,11 +183,11 @@ class HoldingDetailScreenUiTest {
         waitForText("Vanguard Total")
 
         compose.onNodeWithContentDescription("Refresh").performClick()
-        compose.waitUntil(10_000) { vms.single().error.value != null }
+        compose.waitUntil(UI_WAIT_MS) { vms.single().error.value != null }
         scrollUntilShown(vms.single().error.value!!)
         compose.onNodeWithContentDescription("Dismiss").performClick()
 
-        compose.waitUntil(10_000) { vms.single().error.value == null }
+        compose.waitUntil(UI_WAIT_MS) { vms.single().error.value == null }
     }
 
     @Test

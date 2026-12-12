@@ -1,5 +1,7 @@
 package com.financeapp.ui.dashboard
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.BudgetRepositoryImpl
 import com.financeapp.domain.repository.PreferencesRepository
@@ -15,9 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
@@ -57,7 +57,7 @@ class DashboardViewModelWidgetsTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         accounts = AccountRepositoryImpl(database, dispatcher)
         transactions = TransactionRepositoryImpl(database, dispatcher)
@@ -69,7 +69,7 @@ class DashboardViewModelWidgetsTest {
         // The VM re-checks the month on a timer; it must be stopped or runTest never goes idle.
         viewModels.forEach { it.cleanup() }
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     /** runTest that always stops every VM it created, so the month timer can't keep runTest busy forever. */

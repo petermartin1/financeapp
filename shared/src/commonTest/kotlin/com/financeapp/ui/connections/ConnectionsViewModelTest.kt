@@ -1,5 +1,7 @@
 package com.financeapp.ui.connections
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.ofx.BankConfigs
 import com.financeapp.data.ofx.FakeBankCredentialStore
 import com.financeapp.data.ofx.OfxAccountType
@@ -25,9 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.update
@@ -57,7 +57,7 @@ class ConnectionsViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         stack = ImportTestStack(createTestDatabase(), dispatcher)
         credentials = FakeBankCredentialStore()
         val client = OfxClient { _ ->
@@ -73,7 +73,7 @@ class ConnectionsViewModelTest {
     @AfterTest
     fun tearDown() {
         created.forEach { it.cleanup() }
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun viewModel() = ConnectionsViewModel(repo, today = { today }).also { created += it }

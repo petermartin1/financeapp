@@ -1,5 +1,8 @@
 package com.financeapp.ui.backup
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,8 +16,6 @@ import com.financeapp.test.createTestDatabase
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -29,8 +30,8 @@ class BackupScreenUiTest {
     val compose = createComposeRule()
 
     // Tests run headless, where there is no Swing Main dispatcher for the view model.
-    @Before fun setMain() = Dispatchers.setMain(Dispatchers.Unconfined)
-    @After fun resetMain() = Dispatchers.resetMain()
+    @Before fun setMain() = Dispatchers.setTestMain(Dispatchers.Unconfined)
+    @After fun resetMain() = Dispatchers.resetTestMain()
 
     private val database = createTestDatabase()
     private val saved = mutableListOf<Pair<String, String>>()
@@ -68,11 +69,11 @@ class BackupScreenUiTest {
         seed()
         show()
         button("Export Transactions").performClick()
-        compose.waitUntil(10_000) { saved.isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved.isNotEmpty() }
 
         assertEquals("transactions.csv", saved.single().second)
         assertTrue(saved.single().first.contains(",-43.21,"))
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Exported 1 transactions").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Exported 1 transactions").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
@@ -81,7 +82,7 @@ class BackupScreenUiTest {
         show()
         button("OFX").performClick()
         button("Export Transactions").performClick()
-        compose.waitUntil(10_000) { saved.isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved.isNotEmpty() }
         assertEquals("transactions.ofx", saved.single().second)
     }
 
@@ -89,13 +90,13 @@ class BackupScreenUiTest {
     fun `each export button saves its own file`() {
         show()
         button("Export Accounts").performClick()
-        compose.waitUntil(10_000) { saved.size == 1 }
+        compose.waitUntil(UI_WAIT_MS) { saved.size == 1 }
         compose.waitForIdle()
         button("Export Categories").performClick()
-        compose.waitUntil(10_000) { saved.size == 2 }
+        compose.waitUntil(UI_WAIT_MS) { saved.size == 2 }
         compose.waitForIdle()
         button("Export Budgets").performClick()
-        compose.waitUntil(10_000) { saved.size == 3 }
+        compose.waitUntil(UI_WAIT_MS) { saved.size == 3 }
         assertEquals(listOf("accounts.csv", "categories.csv", "budgets.csv"), saved.map { it.second })
     }
 
@@ -103,7 +104,7 @@ class BackupScreenUiTest {
     fun `the result notice can be dismissed`() {
         show()
         button("Export Accounts").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Exported 0 accounts").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Exported 0 accounts").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Dismiss").performClick()
         compose.onNodeWithText("Exported 0 accounts").assertDoesNotExist()
     }

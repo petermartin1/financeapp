@@ -1,5 +1,8 @@
 package com.financeapp.ui.templates
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,8 +15,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
@@ -43,11 +44,11 @@ class TemplatesScreenUiTest {
 
     /** Waits for asynchronously loaded content (repositories that hop to Dispatchers.IO). */
     private fun waitForText(text: String, substring: Boolean = false) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
 
     @Before
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         templates = TemplateRepositoryImpl(database, dispatcher)
         accounts = AccountRepositoryImpl(database, dispatcher)
@@ -59,7 +60,7 @@ class TemplatesScreenUiTest {
     fun teardown() {
         accounts.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun show() {
@@ -121,7 +122,7 @@ class TemplatesScreenUiTest {
         compose.onNodeWithText("Memo").performTextInput("latte")
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { saved().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
         val t = saved().single()
         assertEquals("Coffee", t.name)
         assertEquals(-475L, t.amount)
@@ -142,7 +143,7 @@ class TemplatesScreenUiTest {
         compose.onNodeWithText("Amount (optional)").performTextInput("2,000.00")
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { saved().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
         assertEquals(200_000L, saved().single().amount)
     }
 
@@ -155,7 +156,7 @@ class TemplatesScreenUiTest {
         compose.onNodeWithText("Template Name").performTextInput("Variable")
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { saved().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
         assertNull(saved().single().amount)
         assertNull(saved().single().memo)
     }

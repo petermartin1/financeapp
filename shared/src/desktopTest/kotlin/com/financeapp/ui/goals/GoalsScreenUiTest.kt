@@ -1,5 +1,8 @@
 package com.financeapp.ui.goals
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,8 +15,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
@@ -48,7 +49,7 @@ class GoalsScreenUiTest {
 
     /** Waits for asynchronously loaded content (repositories that hop to Dispatchers.IO). */
     private fun waitForText(text: String, substring: Boolean = false) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
 
     private fun ms(date: LocalDate) = date.atStartOfDayIn(tz).toEpochMilliseconds()
     /** Deadlines are calendar dates, stored as UTC midnight (TODO 0.10). */
@@ -56,7 +57,7 @@ class GoalsScreenUiTest {
 
     @Before
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         accounts = AccountRepositoryImpl(database, dispatcher)
         transactions = TransactionRepositoryImpl(database, dispatcher)
@@ -70,7 +71,7 @@ class GoalsScreenUiTest {
         vm.cleanup()
         accounts.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun show() = compose.setContent { MaterialTheme { GoalsScreen(viewModel = vm, onBack = {}) } }
@@ -241,7 +242,7 @@ class GoalsScreenUiTest {
         waitForText("Old plan")
 
         compose.onNodeWithText("Archive").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Old plan").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Old plan").fetchSemanticsNodes().isEmpty() }
 
         compose.onNodeWithText("Show archived").performClick()
         waitForText("Old plan")

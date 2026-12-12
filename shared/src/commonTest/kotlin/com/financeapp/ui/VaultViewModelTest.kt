@@ -1,5 +1,7 @@
 package com.financeapp.ui
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AppLockRepositoryImpl
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.security.EventType
@@ -12,9 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlin.test.*
 
@@ -37,13 +37,13 @@ class VaultViewModelTest {
     private val lock = AppLockRepositoryImpl(MapPrefs()) { t }
 
     @BeforeTest fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         CrashLog.sink = { crashLog += it }
         SecurityAuditLogger.clear()
     }
 
     @AfterTest fun tearDown() {
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
         CrashLog.sink = {}
         SecurityAuditLogger.clear()
     }

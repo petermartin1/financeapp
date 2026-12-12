@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -48,7 +49,7 @@ class PerformanceTabContentUiTest {
         ready: (PerformanceTabViewModel) -> Boolean = { true }
     ): PerformanceTabViewModel {
         val vm = env.performanceViewModel(repo).also { vms += it }
-        val deadline = System.currentTimeMillis() + 10_000
+        val deadline = System.currentTimeMillis() + UI_WAIT_MS
         while (!(vm.chartData.value != null || vm.error.value != null) || !ready(vm)) {
             check(System.currentTimeMillis() < deadline) { "view model did not finish loading" }
             Thread.sleep(10)
@@ -58,11 +59,11 @@ class PerformanceTabContentUiTest {
     }
 
     private fun waitForText(text: String) =
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     /** Lazy items below the viewport aren't composed; step through the list until [text] is shown. */
     private fun scrollUntilShown(text: String) {
-        compose.waitUntil(10_000) {
+        compose.waitUntil(UI_WAIT_MS) {
             if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) true
             else {
                 compose.onNode(androidx.compose.ui.test.hasScrollAction())
@@ -195,7 +196,7 @@ class PerformanceTabContentUiTest {
 
         compose.onNodeWithText("Refresh").performClick()
 
-        compose.waitUntil(10_000) {
+        compose.waitUntil(UI_WAIT_MS) {
             compose.onAllNodes(hasText("Last updated: ", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         val label = compose.onAllNodes(hasText("Last updated: ", substring = true)).fetchSemanticsNodes().single()
@@ -236,6 +237,6 @@ class PerformanceTabContentUiTest {
         compose.waitForIdle() // let the swipe's fling settle, or the click only stops the fling
         compose.onNodeWithContentDescription("Dismiss").performClick()
 
-        compose.waitUntil(10_000) { vms.single().error.value == null && count("metrics unavailable") == 0 }
+        compose.waitUntil(UI_WAIT_MS) { vms.single().error.value == null && count("metrics unavailable") == 0 }
     }
 }

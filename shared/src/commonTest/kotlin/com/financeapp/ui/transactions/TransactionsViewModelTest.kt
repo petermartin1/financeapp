@@ -1,5 +1,7 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.test.*
 import com.financeapp.data.repository.*
 import com.financeapp.domain.model.CategoryType
@@ -13,8 +15,6 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.*
@@ -69,7 +69,7 @@ class TransactionsViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
 
         database = createTestDatabase()
         transactionRepository = TransactionRepositoryImpl(database, testDispatcher)
@@ -103,7 +103,7 @@ class TransactionsViewModelTest {
         // Clear database
         database.clearAllTables()
         // Reset dispatcher
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     // ============================================
@@ -375,7 +375,6 @@ class TransactionsViewModelTest {
     // ============================================
 
     @Test
-    @Ignore("Timing issue - needs investigation")
     fun `filter by amount range works correctly`() = runTest(timeout = 5.seconds) {
         val txn1 = TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1000)
         val txn2 = TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -5000)
@@ -389,10 +388,12 @@ class TransactionsViewModelTest {
         viewModel.loadTransactions(testAccountId)
         waitForState(timeout = 5.seconds) { it.transactions.size == 3 }
 
-        // Filter for amounts between $20-$60
+        // Filter for amounts between $20-$60. The range is a magnitude, as typed in the filter
+        // sheet, so it matches the -$50.00 debit (this was @Ignore'd as a "timing issue", but the
+        // test was passing a negative range that can never match).
         val filter = TransactionFilter(
-            minAmount = -6000,
-            maxAmount = -2000
+            minAmount = 2000,
+            maxAmount = 6000
         )
         viewModel.updateFilter(filter)
         val state = waitForState(timeout = 5.seconds) { it.filteredTransactions.size == 1 }

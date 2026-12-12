@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -85,7 +86,7 @@ class EditTransactionDialogUiTest {
         waitForText("Split across categories")
     }
 
-    private fun waitForText(text: String) = compose.waitUntil(5_000) {
+    private fun waitForText(text: String) = compose.waitUntil(UI_WAIT_MS) {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
     // Split lines have their own "Memo" fields above it; the transaction's memo is the last one.
@@ -161,7 +162,7 @@ class EditTransactionDialogUiTest {
         waitForText("Groceries")
 
         env.db { env.categories.deleteCategory(groceries) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Groceries").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Groceries").fetchSemanticsNodes().isEmpty() }
         save().performClick()
 
         assertNull(saved.single().categoryId)
@@ -317,7 +318,7 @@ class EditTransactionDialogUiTest {
             ))
         }
         show(txn)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("2000.00").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("2000.00").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("-400.00").assertExists()
         memoField().performTextClearance()
         memoField().performTextInput("bonus")

@@ -1,5 +1,8 @@
 package com.financeapp.ui.scheduled
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,8 +15,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
@@ -51,11 +52,11 @@ class ScheduledScreenUiTest {
 
     /** Waits for asynchronously loaded content (repositories that hop to Dispatchers.IO). */
     private fun waitForText(text: String, substring: Boolean = false) =
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
 
     @Before
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         scheduled = ScheduledTransactionRepositoryImpl(database, dispatcher)
         transactions = TransactionRepositoryImpl(database, dispatcher)
@@ -75,7 +76,7 @@ class ScheduledScreenUiTest {
         vm.cleanup()
         accounts.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private lateinit var utilities: Category
@@ -175,7 +176,7 @@ class ScheduledScreenUiTest {
         compose.onNodeWithText("Memo (optional)").performTextInput("Streaming")
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { saved().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
         val s = saved().single().scheduled
         assertEquals(-8_999L, s.amount)
         assertEquals(checking.id, s.accountId)
@@ -195,7 +196,7 @@ class ScheduledScreenUiTest {
         compose.onNodeWithText("Income").assertExists()
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { saved().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
         assertEquals(200_000L, saved().single().scheduled.amount)
     }
 
@@ -211,7 +212,7 @@ class ScheduledScreenUiTest {
         compose.onNodeWithText("Amount").performTextInput("10")
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { saved().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
         val s = saved().single().scheduled
         assertEquals(savings.id, s.accountId)
         assertEquals(TransactionFrequency.BIWEEKLY, s.frequency)
@@ -265,7 +266,7 @@ class ScheduledScreenUiTest {
         compose.onNodeWithText("End date (YYYY-MM-DD)").performTextReplacement(end.toString())
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { saved().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
         val s = saved().single()
         assertEquals(utilities.id, s.scheduled.categoryId)
         assertEquals("Power Co", s.payeeName)

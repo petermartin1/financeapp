@@ -1,5 +1,7 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.PerformanceRepositoryImpl
@@ -22,8 +24,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import java.util.concurrent.Executors
 
 /**
@@ -36,7 +36,7 @@ class InvestmentUiTestEnv {
     /** The view models launch on Dispatchers.Main; the headless test JVM has none, so give it one thread. */
     private val mainExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "test-main").apply { isDaemon = true } }
     private val mainDispatcher = mainExecutor.asCoroutineDispatcher()
-    init { Dispatchers.setMain(mainDispatcher) }
+    init { Dispatchers.setTestMain(mainDispatcher) }
 
     val database = createTestDatabase()
     val investments = InvestmentRepositoryImpl(database)
@@ -72,7 +72,7 @@ class InvestmentUiTestEnv {
     fun close() {
         serviceScope.cancel()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
         mainDispatcher.close()
     }
 }

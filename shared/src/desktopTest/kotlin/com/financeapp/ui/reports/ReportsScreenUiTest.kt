@@ -1,5 +1,8 @@
 package com.financeapp.ui.reports
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
@@ -26,8 +29,6 @@ import com.financeapp.ui.tags.TagsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
@@ -61,7 +62,7 @@ class ReportsScreenUiTest {
 
     @Before
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         transactions = TransactionRepositoryImpl(database, dispatcher)
         categories = CategoryRepositoryImpl(database, dispatcher)
@@ -83,7 +84,7 @@ class ReportsScreenUiTest {
         viewModels.forEach { it.cleanup() }
         stopKoin()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun category(name: String, type: CategoryType = CategoryType.EXPENSE) =
@@ -105,7 +106,7 @@ class ReportsScreenUiTest {
     }
 
     private fun waitForText(text: String, substring: Boolean = false) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun clickableRow(text: String): SemanticsNodeInteraction =

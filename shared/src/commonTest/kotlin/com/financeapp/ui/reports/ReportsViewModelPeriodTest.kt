@@ -1,5 +1,7 @@
 package com.financeapp.ui.reports
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.quotes.HistoricalPrice
 import com.financeapp.data.quotes.StockQuote
 import com.financeapp.data.repository.AccountRepositoryImpl
@@ -30,9 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -65,7 +65,7 @@ class ReportsViewModelPeriodTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         CrashLog.sink = { crashEntries += it }
         database = createTestDatabase()
         transactions = TransactionRepositoryImpl(database, dispatcher)
@@ -80,7 +80,7 @@ class ReportsViewModelPeriodTest {
         dispatcher.scheduler.advanceUntilIdle()
         CrashLog.sink = originalSink
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun newViewModel(today: LocalDate, repo: TransactionRepository = transactions): ReportsViewModel =

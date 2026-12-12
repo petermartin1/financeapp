@@ -1,14 +1,14 @@
 package com.financeapp.ui
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AppLockRepositoryImpl
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.security.vault.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -16,12 +16,12 @@ class VaultViewModelLockoutTest {
 
     @BeforeTest
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
     }
 
     @AfterTest
     fun tearDown() {
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private class MapPrefs : PreferencesStore {

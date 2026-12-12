@@ -1,5 +1,7 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.PerformanceRepositoryImpl
 import com.financeapp.data.repository.QuoteRepositoryImpl
@@ -25,9 +27,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -52,7 +52,7 @@ class PerformanceTabViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         database = createTestDatabase()
         investments = InvestmentRepositoryImpl(database)
         val (client, _) = mockYahooClient { request ->
@@ -68,7 +68,7 @@ class PerformanceTabViewModelTest {
     fun tearDown() {
         vms.forEach { it.onDispose() }
         serviceScope.cancel()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
         database.clearAllTables()
     }
 

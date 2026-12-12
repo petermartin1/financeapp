@@ -1,5 +1,7 @@
 package com.financeapp.ui.budget
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,8 +14,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
@@ -46,7 +46,7 @@ class BudgetScreenUiTest {
 
     @Before
     fun setup() {
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setTestMain(dispatcher)
         database = createTestDatabase()
         transactions = TransactionRepositoryImpl(database, dispatcher)
         budgets = BudgetRepositoryImpl(database, dispatcher, transactions.transactionChanges)
@@ -65,7 +65,7 @@ class BudgetScreenUiTest {
         vm.cleanup()
         accounts.cleanup()
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun show(onBack: () -> Unit = {}) = compose.setContent { MaterialTheme { BudgetScreen(viewModel = vm, onBack = onBack) } }

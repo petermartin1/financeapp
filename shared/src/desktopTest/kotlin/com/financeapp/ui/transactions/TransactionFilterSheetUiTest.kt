@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -92,7 +93,7 @@ class TransactionFilterSheetUiTest {
     fun aChosenCategoryIsAppliedAndAllCategoriesClearsIt() {
         val rent = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Rent")) }
         show()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("All categories").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("All categories").fetchSemanticsNodes().isNotEmpty() }
 
         compose.onNodeWithText("All categories").performClick()
         compose.onNodeWithText("Rent").performClick()

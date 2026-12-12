@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -75,13 +76,13 @@ class TransactionsScreenUiTest {
                 )
             }
         }
-        compose.waitUntil(5_000) { !vm.uiState.value.isLoading }
+        compose.waitUntil(UI_WAIT_MS) { !vm.uiState.value.isLoading }
     }
 
-    private fun waitForText(text: String, substring: Boolean = false) = compose.waitUntil(5_000) {
+    private fun waitForText(text: String, substring: Boolean = false) = compose.waitUntil(UI_WAIT_MS) {
         compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
     }
-    private fun waitForNoText(text: String, substring: Boolean = false) = compose.waitUntil(5_000) {
+    private fun waitForNoText(text: String, substring: Boolean = false) = compose.waitUntil(UI_WAIT_MS) {
         compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isEmpty()
     }
     // Unmerged: a row card merges its texts into one node, so "$500.00" twice in one row is one merged node.
@@ -202,7 +203,7 @@ class TransactionsScreenUiTest {
         compose.onNodeWithText("Savings").performClick()
         compose.onNodeWithText("Add").performClick()
 
-        compose.waitUntil(5_000) { env.db { env.accounts.getAccountBalance(savings) } == 7_500L }
+        compose.waitUntil(UI_WAIT_MS) { env.db { env.accounts.getAccountBalance(savings) } == 7_500L }
         assertEquals(-7_500L, env.db { env.accounts.getAccountBalance(checking) })
     }
 
@@ -256,7 +257,7 @@ class TransactionsScreenUiTest {
 
         compose.onNodeWithText("Clear").performClick()
 
-        compose.waitUntil(5_000) { row(lunch)!!.isCleared }
+        compose.waitUntil(UI_WAIT_MS) { row(lunch)!!.isCleared }
         assertFalse(row(coffee)!!.isCleared)
         waitForNoText("1 selected")
     }
@@ -278,7 +279,7 @@ class TransactionsScreenUiTest {
         compose.onNodeWithText("Dining").performClick()
         compose.onNodeWithText("Apply").performClick()
 
-        compose.waitUntil(5_000) { row(lunch)!!.categoryId == dining && row(coffee)!!.categoryId == dining }
+        compose.waitUntil(UI_WAIT_MS) { row(lunch)!!.categoryId == dining && row(coffee)!!.categoryId == dining }
         assertEquals(listOf(tag), env.db { env.tags.getTagsForTransaction(lunch) }.map { it.id })
     }
 
@@ -297,7 +298,7 @@ class TransactionsScreenUiTest {
         compose.onNodeWithText("Tax").performClick()
         compose.onNodeWithText("Add Tags").performClick()
 
-        compose.waitUntil(5_000) { env.db { env.tags.getTagsForTransaction(lunch) }.size == 2 }
+        compose.waitUntil(UI_WAIT_MS) { env.db { env.tags.getTagsForTransaction(lunch) }.size == 2 }
         assertEquals(setOf(work, tax), env.db { env.tags.getTagsForTransaction(lunch) }.map { it.id }.toSet())
     }
 
@@ -322,7 +323,7 @@ class TransactionsScreenUiTest {
 
         compose.onNodeWithContentDescription("Cleared").performClick()
 
-        compose.waitUntil(5_000) { !row(id)!!.isCleared }
+        compose.waitUntil(UI_WAIT_MS) { !row(id)!!.isCleared }
     }
 
     @Test
@@ -347,7 +348,7 @@ class TransactionsScreenUiTest {
         compose.onNodeWithContentDescription("Reconciled").performClick()
         compose.onNodeWithText("Un-reconcile").performClick()
 
-        compose.waitUntil(5_000) { row(id)!!.let { !it.isReconciled && !it.isCleared } }
+        compose.waitUntil(UI_WAIT_MS) { row(id)!!.let { !it.isReconciled && !it.isCleared } }
     }
 
     @Test
@@ -361,7 +362,7 @@ class TransactionsScreenUiTest {
         compose.onNode(hasSetTextAction() and hasText("Memo")).performTextInput("fuel")
         compose.onNodeWithText("Save").performClick()
 
-        compose.waitUntil(5_000) { row(id)!!.memo == "fuel" }
+        compose.waitUntil(UI_WAIT_MS) { row(id)!!.memo == "fuel" }
         assertEquals(-2_000L, row(id)!!.amount)
     }
 
@@ -376,7 +377,7 @@ class TransactionsScreenUiTest {
         compose.onNodeWithText("Delete Transaction").assertExists()
         compose.onAllNodesWithText("Delete").let { it[it.fetchSemanticsNodes().size - 1].performClick() }
 
-        compose.waitUntil(5_000) { row(id) == null }
+        compose.waitUntil(UI_WAIT_MS) { row(id) == null }
     }
 
     @Test

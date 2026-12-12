@@ -48,7 +48,9 @@ class AccountRepositoryImpl(
     // TransactionRepository.notifyTransactionsChanged in Koin.
     private val onTransactionsChanged: () -> Unit = {}
 ) : AccountRepository {
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    // On ioDispatcher like every other DB read here, so a test that injects a test dispatcher
+    // controls the init refresh too instead of racing it on a real IO thread (TODO 0.69).
+    private val scope = CoroutineScope(ioDispatcher + SupervisorJob())
 
     companion object {
         const val OPENING_BALANCE_MEMO = "Opening Balance"

@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -68,7 +69,7 @@ class AddTransactionDialogUiTest {
 
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
     private fun add() = compose.onNodeWithText("Add")
-    private fun waitForText(text: String) = compose.waitUntil(5_000) {
+    private fun waitForText(text: String) = compose.waitUntil(UI_WAIT_MS) {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
     private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date

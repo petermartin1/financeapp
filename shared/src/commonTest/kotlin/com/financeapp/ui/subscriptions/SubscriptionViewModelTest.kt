@@ -1,5 +1,7 @@
 package com.financeapp.ui.subscriptions
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeWithStats
@@ -13,9 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
@@ -24,8 +24,8 @@ import kotlin.time.Duration.Companion.seconds
 class SubscriptionViewModelTest {
     private val testDispatcher = UnconfinedTestDispatcher()
 
-    @BeforeTest fun setup() { kotlinx.coroutines.Dispatchers.setMain(testDispatcher) }
-    @AfterTest fun teardown() { kotlinx.coroutines.Dispatchers.resetMain() }
+    @BeforeTest fun setup() { kotlinx.coroutines.Dispatchers.setTestMain(testDispatcher) }
+    @AfterTest fun teardown() { kotlinx.coroutines.Dispatchers.resetTestMain() }
 
     private fun sub(id: Long, cadence: TransactionFrequency, median: Long, status: SubscriptionStatus) =
         DetectedSubscription(

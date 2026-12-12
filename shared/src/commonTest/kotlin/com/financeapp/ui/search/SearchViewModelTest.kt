@@ -1,5 +1,7 @@
 package com.financeapp.ui.search
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.TagRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
@@ -10,8 +12,6 @@ import com.financeapp.ui.error.CrashLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -26,7 +26,7 @@ class SearchViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
         database = createTestDatabase()
     }
 
@@ -34,7 +34,7 @@ class SearchViewModelTest {
     fun teardown() {
         CrashLog.sink = originalSink
         database.clearAllTables()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private class FailingDeleteRepository(real: TransactionRepository) : TransactionRepository by real {

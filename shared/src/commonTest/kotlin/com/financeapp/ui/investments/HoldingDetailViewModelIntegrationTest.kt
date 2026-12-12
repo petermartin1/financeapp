@@ -1,5 +1,7 @@
 package com.financeapp.ui.investments
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.PerformanceRepositoryImpl
 import com.financeapp.data.repository.QuoteRepositoryImpl
@@ -28,9 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -57,7 +57,7 @@ class HoldingDetailViewModelIntegrationTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setTestMain(UnconfinedTestDispatcher())
         database = createTestDatabase()
         investments = InvestmentRepositoryImpl(database)
         val (client, _) = mockYahooClient { request ->
@@ -73,7 +73,7 @@ class HoldingDetailViewModelIntegrationTest {
     fun tearDown() {
         vms.forEach { it.onDispose() }
         serviceScope.cancel()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
         database.clearAllTables()
     }
 

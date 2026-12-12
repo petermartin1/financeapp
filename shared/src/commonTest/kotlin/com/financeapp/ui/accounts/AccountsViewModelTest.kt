@@ -1,5 +1,7 @@
 package com.financeapp.ui.accounts
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.test.*
 import com.financeapp.data.repository.*
 import com.financeapp.domain.model.AccountType
@@ -10,9 +12,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.*
@@ -52,7 +52,7 @@ class AccountsViewModelTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
+        Dispatchers.setTestMain(testDispatcher)
 
         database = createTestDatabase()
         accountRepository = AccountRepositoryImpl(database, testDispatcher)
@@ -70,7 +70,7 @@ class AccountsViewModelTest {
         // Clear database
         database.clearAllTables()
         // Reset dispatcher
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     // ============================================

@@ -1,5 +1,6 @@
 package com.financeapp.ui.components.forms
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -58,7 +59,7 @@ class ValidatedTextFieldUiTest {
         compose.onNodeWithText("Price is required").assertExists()
 
         price().performTextInput("9.99")
-        compose.waitUntil(3_000) { noText("Price is required") && noText("Price must be greater than zero") }
+        compose.waitUntil(UI_WAIT_MS) { noText("Price is required") && noText("Price must be greater than zero") }
         assertEquals("9.99", text)
     }
 

@@ -1,5 +1,8 @@
 package com.financeapp.ui.connections
 
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -37,8 +40,6 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
@@ -69,7 +70,7 @@ class ConnectionsScreenUiTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setMain(mainThread)
+        Dispatchers.setTestMain(mainThread)
         stack = ImportTestStack(createTestDatabase(), Dispatchers.IO)
         credentials = FakeBankCredentialStore()
         val client = OfxClient { _ ->
@@ -81,7 +82,7 @@ class ConnectionsScreenUiTest {
     @AfterTest
     fun tearDown() {
         if (::vm.isInitialized) vm.cleanup()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
         mainThread.close()
     }
 
@@ -92,7 +93,7 @@ class ConnectionsScreenUiTest {
     }
 
     private fun waitForText(text: String) =
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun field(label: String) = compose.onNode(hasText(label) and hasSetTextAction())
 
@@ -133,7 +134,7 @@ class ConnectionsScreenUiTest {
         field("Password").performTextInput("correct-horse")
 
         compose.onNodeWithText("Connect").performClick()
-        compose.waitUntil(10_000) { !vm.uiState.value.showAddDialog }
+        compose.waitUntil(UI_WAIT_MS) { !vm.uiState.value.showAddDialog }
 
         val saved = runBlocking { repo.getAllConnections().first() }.single()
         assertEquals("Fidelity Investments", saved.bankName)
@@ -213,7 +214,7 @@ class ConnectionsScreenUiTest {
         compose.waitForIdle()
         assertNotNull(runBlocking { repo.getConnectionById(id) }, "nothing is deleted before confirming")
         compose.onNodeWithText("Delete").performClick()
-        compose.waitUntil(10_000) { runBlocking { repo.getConnectionById(id) } == null }
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { repo.getConnectionById(id) } == null }
 
         assertNull(credentials.values["bank_connection_$id"])
     }

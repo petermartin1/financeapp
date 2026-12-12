@@ -14,11 +14,11 @@ import kotlinx.datetime.toLocalDateTime
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 fun runTestWithDispatcher(block: suspend TestScope.() -> Unit) = runTest {
-    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    Dispatchers.setTestMain(StandardTestDispatcher(testScheduler))
     try {
         block()
     } finally {
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 }
 

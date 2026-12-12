@@ -1,5 +1,7 @@
 package com.financeapp.di
 
+import com.financeapp.test.setTestMain
+import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.CategoryRepository
@@ -17,8 +19,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.koin.core.Koin
 import org.koin.core.context.startKoin
@@ -39,13 +39,13 @@ class KoinGraphTest {
 
     @BeforeTest fun setUp() {
         // View models launch their loading on Main; a dispatcher that never runs keeps this a pure wiring test.
-        Dispatchers.setMain(StandardTestDispatcher())
+        Dispatchers.setTestMain(StandardTestDispatcher())
     }
 
     @AfterTest fun tearDown() {
         runCatching { org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<HttpClient>()?.close() }
         stopKoin()
-        Dispatchers.resetMain()
+        Dispatchers.resetTestMain()
     }
 
     private fun overrides(withDatabase: Boolean) = module {

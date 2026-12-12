@@ -1,5 +1,6 @@
 package com.financeapp.ui.search
 
+import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -47,7 +48,7 @@ class GlobalSearchDialogUiTest {
         compose.setContent { MaterialTheme { GlobalSearchDialog(vm, onDismiss = { dismissed++ }) } }
     }
 
-    private fun waitForText(text: String) = compose.waitUntil(5_000) {
+    private fun waitForText(text: String) = compose.waitUntil(UI_WAIT_MS) {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
     private fun search(text: String) = compose.onNode(hasSetTextAction()).performTextInput(text)
@@ -122,8 +123,8 @@ class GlobalSearchDialogUiTest {
         compose.onNode(hasSetTextAction() and hasText("Memo")).performTextInput("milk")
         compose.onNodeWithText("Save").performClick()
 
-        compose.waitUntil(5_000) { env.db { env.transactions.getTransactionById(id) }?.memo == "milk" }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Edit Transaction").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { env.db { env.transactions.getTransactionById(id) }?.memo == "milk" }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Edit Transaction").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -137,7 +138,7 @@ class GlobalSearchDialogUiTest {
         compose.onAllNodesWithText("Delete Transaction")[0].performClick()
         compose.onNodeWithText("Delete").performClick()
 
-        compose.waitUntil(5_000) { env.db { env.transactions.getTransactionById(id) } == null }
+        compose.waitUntil(UI_WAIT_MS) { env.db { env.transactions.getTransactionById(id) } == null }
         waitForText("0 total transactions")
         assertNull(env.db { env.transactions.getTransactionById(id) })
     }
