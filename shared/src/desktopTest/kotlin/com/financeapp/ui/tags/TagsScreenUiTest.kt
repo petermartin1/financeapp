@@ -131,6 +131,10 @@ class TagsScreenUiTest {
         compose.onAllNodesWithContentDescription("More")[0].performClick()
         compose.onNodeWithText("Delete").performClick()
         compose.waitForIdle()
+        assertEquals(listOf("Drop", "Keep"), saved().map { it.name }.sorted(), "nothing is deleted before confirming")
+        compose.onNodeWithText("Delete \"Drop\"?").assertExists()
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitForIdle()
 
         assertEquals(listOf("Keep"), saved().map { it.name })
         compose.onNodeWithText("Drop").assertDoesNotExist()

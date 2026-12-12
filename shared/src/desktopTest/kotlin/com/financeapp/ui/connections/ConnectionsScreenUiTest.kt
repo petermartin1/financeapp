@@ -48,6 +48,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /** The bank-connections screen over a real view model and H2, with the bank faked by a MockEngine. */
@@ -209,6 +210,9 @@ class ConnectionsScreenUiTest {
         waitForText("User: alice")
 
         compose.onNodeWithContentDescription("Delete").performClick()
+        compose.waitForIdle()
+        assertNotNull(runBlocking { repo.getConnectionById(id) }, "nothing is deleted before confirming")
+        compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(10_000) { runBlocking { repo.getConnectionById(id) } == null }
 
         assertNull(credentials.values["bank_connection_$id"])

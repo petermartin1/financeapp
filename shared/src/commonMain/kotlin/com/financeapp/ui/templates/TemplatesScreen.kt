@@ -34,6 +34,7 @@ fun TemplatesScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingTemplate by remember { mutableStateOf<TransactionTemplateWithDetails?>(null) }
+    var deletingTemplate by remember { mutableStateOf<TransactionTemplateWithDetails?>(null) }
 
     Scaffold(
         topBar = {
@@ -91,11 +92,20 @@ fun TemplatesScreen(
                         template = template,
                         onUse = { onUseTemplate(template.template) },
                         onEdit = { editingTemplate = template },
-                        onDelete = { viewModel.deleteTemplate(template.template.id) }
+                        onDelete = { deletingTemplate = template }
                     )
                 }
             }
         }
+    }
+
+    deletingTemplate?.let { t ->
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete \"${t.template.name}\"?",
+            message = "Transactions already entered from this template are kept.",
+            onConfirm = { viewModel.deleteTemplate(t.template.id); deletingTemplate = null },
+            onDismiss = { deletingTemplate = null }
+        )
     }
 
     if (showAddDialog) {

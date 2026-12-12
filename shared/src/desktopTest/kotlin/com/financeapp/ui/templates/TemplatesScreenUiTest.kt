@@ -244,6 +244,10 @@ class TemplatesScreenUiTest {
         waitForText("Rent")
 
         openMenuItem("Delete")
+        compose.waitForIdle()
+        assertTrue(saved().isNotEmpty(), "nothing is deleted before confirming")
+        compose.onNodeWithText("Delete \"Rent\"?").assertExists()
+        compose.onNodeWithText("Delete").performClick()
 
         waitForText("No templates yet")
         assertTrue(saved().isEmpty())

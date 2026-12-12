@@ -23,6 +23,7 @@ fun ConnectionsScreen(
     onBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var deleting by remember { mutableStateOf<com.financeapp.data.ofx.BankConnectionInfo?>(null) }
 
     Scaffold(
         topBar = {
@@ -112,12 +113,21 @@ fun ConnectionsScreen(
                             connection = connection,
                             isSyncing = uiState.syncingConnectionId == connection.id,
                             onSync = { viewModel.syncConnection(connection.id) },
-                            onDelete = { viewModel.deleteConnection(connection.id) }
+                            onDelete = { deleting = connection }
                         )
                     }
                 }
             }
         }
+    }
+
+    deleting?.let { c ->
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete \"${c.bankName}\" connection?",
+            message = "Its saved login is removed and its accounts stop syncing. Accounts and transactions already imported are kept.",
+            onConfirm = { viewModel.deleteConnection(c.id); deleting = null },
+            onDismiss = { deleting = null }
+        )
     }
 
     if (uiState.showAddDialog) {

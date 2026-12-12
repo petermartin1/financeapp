@@ -26,6 +26,7 @@ fun TagsScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingTag by remember { mutableStateOf<Tag?>(null) }
+    var deletingTag by remember { mutableStateOf<Tag?>(null) }
 
     Scaffold(
         topBar = {
@@ -76,11 +77,20 @@ fun TagsScreen(
                     TagItem(
                         tag = tag,
                         onEdit = { editingTag = tag },
-                        onDelete = { viewModel.deleteTag(tag.id) }
+                        onDelete = { deletingTag = tag }
                     )
                 }
             }
         }
+    }
+
+    deletingTag?.let { tag ->
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete \"${tag.name}\"?",
+            message = "The tag is removed from every transaction. The transactions themselves are kept.",
+            onConfirm = { viewModel.deleteTag(tag.id); deletingTag = null },
+            onDismiss = { deletingTag = null }
+        )
     }
 
     if (showAddDialog) {
