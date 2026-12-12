@@ -109,7 +109,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 4. Budgets, goals and subscriptions
 
-- [ ] **NEW (unnumbered) Low — Copy budgets into the next month.** Budgets are entered per month, so
+- [ ] **4.6 Low — Copy budgets into the next month.** Budgets are entered per month, so
       rollover (done in 4.1) only shows once next month's budget for the category exists. A
       "Copy last month's budgets" action (amounts and rollover flags) would make envelopes practical.
       Annual budgets are still open too.
