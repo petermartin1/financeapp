@@ -173,10 +173,34 @@ class ExportRepositoryFormatTest {
         assertEquals(3, rows.size, content)
         assertTrue(rows.all { it.startsWith("2026-03-15,'+Main,") }, content)
         assertTrue(rows.any { it.contains(",-1.00,'-2+3,") }, rows.joinToString("\n"))
-        assertTrue(rows.any { it.contains(",-2.00,'\tcmd,") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains(",-2.00,\"'\tcmd\",") }, rows.joinToString("\n"))
         assertTrue(rows.any { it.contains(",-3.00,\"'\rcmd\",") }, rows.joinToString("\n"))
         assertTrue(export.exportAccounts().first.contains("\n'+Main,CHECKING"))
         assertTrue(export.exportCategories().first.contains("\n'=Evil,EXPENSE"))
+    }
+
+    @Test
+    fun `a formula hidden behind leading whitespace is neutralised too`() {
+        val checking = account()
+        txn(checking, -100, memo = " =1+1")
+        txn(checking, -200, memo = "\t=cmd")
+        txn(checking, -300, memo = "  @SUM(A1)")
+        txn(checking, -400, memo = "  plain")
+        val rows = csvRows()
+        assertTrue(rows.any { it.contains(",-1.00,' =1+1,") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains(",-2.00,\"'\t=cmd\",") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains(",-3.00,'  @SUM(A1),") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains(",-4.00,  plain,") }, rows.joinToString("\n"))
+    }
+
+    @Test
+    fun `semicolons and tabs are quoted, since some locales use them as the separator`() {
+        val checking = account()
+        txn(checking, -100, memo = "a;b")
+        txn(checking, -200, memo = "a\tb")
+        val rows = csvRows()
+        assertTrue(rows.any { it.contains(",-1.00,\"a;b\",") }, rows.joinToString("\n"))
+        assertTrue(rows.any { it.contains(",-2.00,\"a\tb\",") }, rows.joinToString("\n"))
     }
 
     @Test

@@ -293,8 +293,11 @@ class ExportRepository(
      * prefixing it with `'` (TODO 0.50). Only text goes through here; amounts are written as-is.
      */
     private fun escapeCsv(raw: String): String {
-        val value = if (raw.isNotEmpty() && raw[0] in FORMULA_TRIGGERS) "'$raw" else raw
-        return if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+        // A trigger after leading whitespace still runs in some spreadsheets (" =1+1").
+        val first = raw.firstOrNull { !it.isWhitespace() || it in FORMULA_TRIGGERS }
+        val value = if (first != null && first in FORMULA_TRIGGERS) "'$raw" else raw
+        // ';' and tab are the field separator in some locales, so they are quoted like ','.
+        return if (value.any { it in QUOTE_TRIGGERS }) {
             "\"${value.replace("\"", "\"\"")}\""
         } else {
             value
@@ -303,6 +306,7 @@ class ExportRepository(
 
     private companion object {
         val FORMULA_TRIGGERS = setOf('=', '+', '-', '@', '\t', '\r')
+        val QUOTE_TRIGGERS = setOf(',', ';', '"', '\n', '\r', '\t')
     }
 
     private fun escapeXml(value: String): String {
