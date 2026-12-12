@@ -39,9 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.15 Med — Multi-account OFX/QIF files are merged into one account.** OFX takes the first
-      `ACCTID` but every `STMTTRN` (`OfxParser.kt:21,101-107`); QIF walks every `!Account` block. Parse per
-      statement and make the user pick, or refuse; warn when ACCTID doesn't match the target account.
 - [ ] **0.16 Med — Bank sync always fetches only the last 30 days.** `ConnectionsViewModel.kt:70-73`
       ignores `lastSynced`; sync after a 45-day gap and 15 days are silently missing. Start at
       `min(lastSynced − overlap, now − 30)`; fitId dedup handles the overlap.

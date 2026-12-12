@@ -20,7 +20,30 @@ class QifParser {
      * or a missing amount). Records in non-transaction sections (category/class lists, account
      * headers) are not transactions, so they are never counted as skipped.
      */
-    fun parseDetailed(content: String): Result<ParsedImport> {
+    fun parseDetailed(content: String): Result<ParsedImport> =
+        parseSections(content).mapCatching { sections ->
+            when (sections.size) {
+                0 -> ParsedImport(emptyList(), 0)
+                1 -> ParsedImport(sections.single().transactions, sections.single().skippedRows)
+                else -> throw ImportError.ParseError(
+                    "This file has transactions for ${sections.size} accounts " +
+                        "(${sections.joinToString { it.accountName ?: "unnamed" }}). Import one account at a time."
+                )
+            }
+        }
+
+    /** One `!Account` block's transactions in a QIF file; [accountName] is its N line, if any. */
+    data class AccountSection(
+        val accountName: String?,
+        val transactions: List<ImportedTransaction>,
+        val skippedRows: Int
+    )
+
+    /**
+     * Splits the file by `!Account` header, so a multi-account Quicken export is read one account
+     * at a time instead of merged. Account-list blocks with no transactions yield no section.
+     */
+    fun parseSections(content: String): Result<List<AccountSection>> {
         return try {
             val lines = content.lines()
                 .map { it.trim() }
@@ -30,29 +53,56 @@ class QifParser {
                 return Result.failure(ImportError.ParseError("Empty QIF file"))
             }
 
-            val rawTransactions = mutableListOf<RawImported>()
-            var skipped = 0
+            // Sections in file order; records before any !Account header go to an unnamed one.
+            val sections = mutableListOf<SectionBuilder>()
+            var currentAccountName: String? = null
             var inTransactionSection = true
+            var inAccountHeader = false
+            var headerAccountName: String? = null
             var currentTransaction = QifTransaction()
+
+            fun currentSection(): SectionBuilder =
+                sections.lastOrNull()?.takeIf { it.accountName == currentAccountName }
+                    ?: sections.firstOrNull { it.accountName == currentAccountName && currentAccountName != null }
+                    ?: SectionBuilder(currentAccountName).also { sections.add(it) }
 
             fun finishRecord() {
                 val raw = currentTransaction.toRawImported()
                 when {
                     !inTransactionSection -> Unit
-                    raw != null -> rawTransactions.add(raw)
-                    currentTransaction.hasTransactionFields -> skipped++
+                    raw != null -> currentSection().raw.add(raw)
+                    currentTransaction.hasTransactionFields -> currentSection().skipped++
                 }
                 currentTransaction = QifTransaction()
             }
 
             for (line in lines) {
+                if (inAccountHeader && !line.startsWith("!")) {
+                    // Account header records: N is the account name, ^ ends one account entry.
+                    when {
+                        line == "^" -> { currentAccountName = headerAccountName; headerAccountName = null }
+                        line.startsWith("N") -> headerAccountName = line.substring(1).trim().ifEmpty { null }
+                    }
+                    continue
+                }
                 when {
                     line.startsWith("!Type:") -> {
                         // Section header: only some sections hold transactions.
+                        if (inAccountHeader && headerAccountName != null) {
+                            // An account header whose entry wasn't closed with ^ still names the account.
+                            currentAccountName = headerAccountName
+                            headerAccountName = null
+                        }
+                        inAccountHeader = false
                         inTransactionSection = line.substringAfter("!Type:").trim().lowercase() !in NON_TRANSACTION_TYPES
                     }
+                    line.equals("!Account", ignoreCase = true) -> {
+                        inAccountHeader = true
+                        inTransactionSection = false
+                    }
                     line.startsWith("!") -> {
-                        // !Account, !Option:AutoSwitch, ... — account lists and options, not transactions.
+                        // !Option:AutoSwitch, !Clear:AutoSwitch, ... — options, not transactions.
+                        inAccountHeader = false
                         inTransactionSection = false
                     }
                     line == "^" -> finishRecord()
@@ -111,7 +161,11 @@ class QifParser {
             // Handle last record if the file doesn't end with ^
             if (currentTransaction.hasTransactionFields) finishRecord()
 
-            Result.success(ParsedImport(rawTransactions.withStableFitIds("QIF"), skipped))
+            Result.success(
+                sections
+                    .filter { it.raw.isNotEmpty() || it.skipped > 0 }
+                    .map { AccountSection(it.accountName, it.raw.withStableFitIds("QIF"), it.skipped) }
+            )
         } catch (e: Exception) {
             Result.failure(ImportError.ParseError("Failed to parse QIF: ${e.message}"))
         }
@@ -146,6 +200,11 @@ class QifParser {
 
     private fun parseQifAmount(amountStr: String): Long? {
         return AmountParser.parseToCents(amountStr)
+    }
+
+    private class SectionBuilder(val accountName: String?) {
+        val raw = mutableListOf<RawImported>()
+        var skipped = 0
     }
 
     private class PendingSplit(var category: String? = null, var memo: String? = null)

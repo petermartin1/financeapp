@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.financeapp.data.fileimport.CsvImportConfig
@@ -39,7 +41,7 @@ fun ImportScreen(
                 title = { Text("Import Transactions") },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (uiState.previewTransactions.isNotEmpty()) {
+                        if (uiState.previewTransactions.isNotEmpty() || uiState.previewSections.isNotEmpty()) {
                             viewModel.cancelPreview()
                         } else {
                             onBack()
@@ -147,6 +149,32 @@ fun ImportScreen(
                 )
             }
 
+            // A file with several accounts: the user picks one, so accounts are never merged.
+            if (uiState.previewSections.isNotEmpty()) {
+                Text(
+                    "This file has ${uiState.previewSections.size} accounts. Choose the one to import into " +
+                        "${selectedAccount?.name ?: "the selected account"}:",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                uiState.previewSections.forEachIndexed { index, section ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().selectable(
+                            selected = uiState.selectedSectionIndex == index,
+                            onClick = { viewModel.selectSection(index) },
+                            role = Role.RadioButton
+                        )
+                    ) {
+                        RadioButton(selected = uiState.selectedSectionIndex == index, onClick = null)
+                        Text("${section.label} (${section.transactions.size} transactions)")
+                    }
+                }
+            }
+
+            uiState.accountMismatchWarning?.let { warning ->
+                Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+
             // Show preview or import button
             if (uiState.previewTransactions.isNotEmpty()) {
                 // Preview mode
@@ -195,6 +223,10 @@ fun ImportScreen(
                     ) {
                         Text("Refresh Preview with New Settings")
                     }
+                }
+            } else if (uiState.previewSections.isNotEmpty()) {
+                OutlinedButton(onClick = { viewModel.cancelPreview() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Cancel")
                 }
             } else {
                 // Import Button

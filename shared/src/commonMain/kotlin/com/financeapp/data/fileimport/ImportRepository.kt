@@ -65,7 +65,24 @@ class ImportRepository(
     // Preview results carry the count of records that couldn't be read, so the user is told
     // before importing instead of rows vanishing silently.
     suspend fun previewOfxFile(content: String): Result<ParsedImport> = withContext(ioDispatcher) {
-        ofxParser.parse(content).map { ParsedImport(it.transactions, it.skippedTransactions) }
+        ofxParser.parseStatements(content).map { statements ->
+            val sections = statements.map { s ->
+                ImportSection(ofxSectionLabel(s.account), s.account.accountId, s.transactions, s.skippedTransactions)
+            }
+            sections.singleOrNull()?.toParsedImport()
+                ?: ParsedImport(emptyList(), 0, sections = sections)
+        }
+    }
+
+    private fun ofxSectionLabel(account: ImportedAccount): String {
+        val type = when (account.accountType) {
+            ImportedAccountType.CHECKING -> "Checking"
+            ImportedAccountType.SAVINGS -> "Savings"
+            ImportedAccountType.CREDIT_CARD -> "Credit card"
+            ImportedAccountType.INVESTMENT -> "Investment"
+            ImportedAccountType.OTHER -> "Account"
+        }
+        return "$type ending ${account.accountId.takeLast(4)}"
     }
 
     suspend fun previewCsvFile(content: String, config: CsvImportConfig): Result<ParsedImport> = withContext(ioDispatcher) {
@@ -73,7 +90,16 @@ class ImportRepository(
     }
 
     suspend fun previewQifFile(content: String): Result<ParsedImport> = withContext(ioDispatcher) {
-        qifParser.parseDetailed(content)
+        qifParser.parseSections(content).map { qifSections ->
+            val sections = qifSections.mapIndexed { i, s ->
+                ImportSection(s.accountName ?: "Account ${i + 1}", null, s.transactions, s.skippedRows)
+            }
+            when (sections.size) {
+                0 -> ParsedImport(emptyList(), 0)
+                1 -> sections.single().toParsedImport()
+                else -> ParsedImport(emptyList(), 0, sections = sections)
+            }
+        }
     }
 
     // Import with preview data

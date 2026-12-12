@@ -344,4 +344,22 @@ class ImportScreenUiTest {
         val field = compose.onNode(hasText(label) and hasSetTextAction())
         field.performTextReplacement(value)
     }
+
+    @Test
+    fun `a file with two accounts asks which one to import and previews only that one`() {
+        open()
+        chooseAccount()
+        chooseFormat("QIF (Quicken)")
+
+        pickFile(
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD01/15/2024\nT-4.50\nPCoffee\n^\n" +
+                "!Account\nNSavings\nTBank\n^\n!Type:Bank\nD01/16/2024\nT100.00\nPInterest\n^\nD01/17/2024\nT1.00\nPBonus\n^\n"
+        )
+        waitForText("This file has 2 accounts. Choose the one to import into Everyday Checking:")
+
+        compose.onNodeWithText("Savings (2 transactions)").performClick()
+        waitForText("Preview (2 transactions)")
+        compose.onNodeWithText("Interest").assertIsDisplayed()
+        assertEquals(emptyList(), compose.onAllNodes(hasText("Coffee")).fetchSemanticsNodes())
+    }
 }

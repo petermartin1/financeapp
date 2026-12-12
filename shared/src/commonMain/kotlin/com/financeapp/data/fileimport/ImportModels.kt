@@ -120,8 +120,26 @@ data class ImportResult(
 /** Parsed file contents plus how many records were present but couldn't be read (never silently lost). */
 data class ParsedImport(
     val transactions: List<ImportedTransaction>,
-    val skippedRows: Int
+    val skippedRows: Int,
+    /** The file's own account number (OFX ACCTID), when it names one; used to warn on a mismatch. */
+    val accountNumber: String? = null,
+    /**
+     * Set only when the file holds more than one account (a multi-statement OFX or a multi-account
+     * QIF). Then [transactions] is empty and the user must pick one section to import, so one
+     * account's rows are never merged into another.
+     */
+    val sections: List<ImportSection> = emptyList()
 )
+
+/** One account's part of a file that holds several accounts. */
+data class ImportSection(
+    val label: String,
+    val accountNumber: String?,
+    val transactions: List<ImportedTransaction>,
+    val skippedRows: Int
+) {
+    fun toParsedImport() = ParsedImport(transactions, skippedRows, accountNumber)
+}
 
 sealed class ImportError : Exception() {
     data class ParseError(override val message: String) : ImportError()

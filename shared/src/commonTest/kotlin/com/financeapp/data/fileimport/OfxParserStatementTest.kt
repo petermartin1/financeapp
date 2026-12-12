@@ -200,7 +200,6 @@ class OfxParserStatementTest {
         assertEquals("AT&T WIRELESS", result.transactions.single().name)
     }
 
-    @Ignore // BUG TODO 0.15: a multi-statement OFX merges every account's transactions under the first ACCTID
     @Test
     fun `a file with two account statements does not merge both into the first account`() {
         val content = """
@@ -221,5 +220,46 @@ class OfxParserStatementTest {
             assertEquals("CHK-111", parsed.account.accountId)
             assertEquals(listOf("C1"), parsed.transactions.map { it.fitId })
         }
+    }
+
+    private val twoAccountFile = """
+        <OFX><BANKMSGSRSV1>
+        <STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>1<ACCTID>CHK-111<ACCTTYPE>CHECKING</BANKACCTFROM>
+        <BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240110<TRNAMT>-10.00<FITID>C1<NAME>A</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS>
+        <STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>1<ACCTID>SAV-222<ACCTTYPE>SAVINGS</BANKACCTFROM>
+        <BANKTRANLIST><STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240110<TRNAMT>500.00<FITID>S1<NAME>B</STMTTRN>
+        <STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240111<TRNAMT>??<FITID>S2<NAME>BAD</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS>
+        </BANKMSGSRSV1>
+        <CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>4111000011112222</CCACCTFROM>
+        <BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240112<TRNAMT>-19.99<FITID>CC1<NAME>NETFLIX</STMTTRN></BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1>
+        </OFX>
+    """.trimIndent()
+
+    @Test
+    fun `each statement in a multi-account file is read with its own account and rows`() {
+        val statements = parser.parseStatements(twoAccountFile).getOrThrow()
+
+        assertEquals(listOf("CHK-111", "SAV-222", "4111000011112222"), statements.map { it.account.accountId })
+        assertEquals(
+            listOf(ImportedAccountType.CHECKING, ImportedAccountType.SAVINGS, ImportedAccountType.CREDIT_CARD),
+            statements.map { it.account.accountType }
+        )
+        assertEquals(listOf(listOf("C1"), listOf("S1"), listOf("CC1")), statements.map { s -> s.transactions.map { it.fitId } })
+        assertEquals(listOf(0, 1, 0), statements.map { it.skippedTransactions })
+    }
+
+    @Test
+    fun `parse refuses a multi-account file and names the accounts`() {
+        val error = parser.parse(twoAccountFile).exceptionOrNull()
+        assertIs<ImportError.ParseError>(error)
+        assertTrue(error.message.contains("3 accounts"), error.message)
+        assertTrue(error.message.contains("CHK-111") && error.message.contains("SAV-222"), error.message)
+    }
+
+    @Test
+    fun `a single-statement file is one statement`() {
+        val statements = parser.parseStatements(bankStatement(trn("DEBIT", "20240110", "-1.00", "F1"))).getOrThrow()
+        assertEquals(1, statements.size)
+        assertEquals(listOf("F1"), statements.single().transactions.map { it.fitId })
     }
 }

@@ -126,4 +126,34 @@ class QifParserRecordTest {
         assertEquals(emptyList(), parsed.transactions)
         assertEquals(0, parsed.skippedRows)
     }
+
+    private val twoAccountQif =
+        "!Option:AutoSwitch\n!Account\nNChecking\nTBank\n^\nNSavings\nTBank\n^\n!Clear:AutoSwitch\n" +
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD03/01/2024\nT-9.99\nPStore\n^\n" +
+            "!Account\nNSavings\nTBank\n^\n!Type:Bank\nD03/02/2024\nT250.00\nPInterest\n^\nD03/03/2024\nPNo amount\n^\n"
+
+    @Test
+    fun `each account block in a multi-account file is its own section`() {
+        val sections = parser.parseSections(twoAccountQif).getOrThrow()
+
+        assertEquals(listOf("Checking", "Savings"), sections.map { it.accountName })
+        assertEquals(listOf(listOf(-999L), listOf(25_000L)), sections.map { s -> s.transactions.map { it.amount } })
+        assertEquals(listOf(0, 1), sections.map { it.skippedRows })
+    }
+
+    @Test
+    fun `parseDetailed refuses a multi-account file instead of merging the accounts`() {
+        val error = parser.parseDetailed(twoAccountQif).exceptionOrNull()
+        assertIs<ImportError.ParseError>(error)
+        assertTrue(error.message.contains("Checking") && error.message.contains("Savings"), error.message)
+    }
+
+    @Test
+    fun `a single-account file keeps the same transaction ids as before sections existed`() {
+        val content = "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD03/01/2024\nT-9.99\nPStore\n^\n"
+        assertEquals(
+            parse("!Type:Bank\nD03/01/2024\nT-9.99\nPStore\n^\n").transactions.map { it.fitId },
+            parse(content).transactions.map { it.fitId }
+        )
+    }
 }

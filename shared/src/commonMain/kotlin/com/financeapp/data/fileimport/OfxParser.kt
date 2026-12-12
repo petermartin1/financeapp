@@ -4,33 +4,58 @@ import kotlinx.datetime.LocalDate
 
 class OfxParser {
 
-    fun parse(content: String): Result<ImportResult> {
+    /**
+     * Parses a file holding exactly one account statement. A file with statements for several
+     * accounts is refused rather than merged into one account; use [parseStatements] to read
+     * each account separately.
+     */
+    fun parse(content: String): Result<ImportResult> =
+        parseStatements(content).mapCatching { statements ->
+            statements.singleOrNull() ?: throw ImportError.ParseError(
+                "This file has statements for ${statements.size} accounts " +
+                    "(${statements.joinToString { it.account.accountId }}). Import one account at a time."
+            )
+        }
+
+    /** Parses every account statement (STMTRS / CCSTMTRS) in the file, each with its own rows. */
+    fun parseStatements(content: String): Result<List<ImportResult>> {
         return try {
             // Normalize SGML to be more parseable
             val normalized = normalizeOfx(content)
 
-            // Determine if this is a credit card or bank statement
-            val isCreditCard = normalized.contains("<CCSTMTRS>") || normalized.contains("<CCACCTFROM>")
+            val statementRegex = Regex(
+                "<(CCSTMTRS|STMTRS)>(.*?)</\\1>",
+                setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+            )
+            val blocks = statementRegex.findAll(normalized)
+                .map { it.groupValues[1].equals("CCSTMTRS", ignoreCase = true) to it.groupValues[2] }
+                .toList()
+                // A file without statement aggregates is read as a single statement.
+                .ifEmpty { listOf(normalized.contains("<CCACCTFROM>", ignoreCase = true) to normalized) }
 
-            val account = if (isCreditCard) {
-                parseCreditCardAccount(normalized)
-            } else {
-                parseBankAccount(normalized)
-            }
-
-            val (transactions, skipped) = parseTransactions(normalized)
-            val (startDate, endDate) = parseDateRange(normalized)
-
-            Result.success(ImportResult(
-                account = account,
-                transactions = transactions,
-                startDate = startDate,
-                endDate = endDate,
-                skippedTransactions = skipped
-            ))
+            Result.success(blocks.map { (isCreditCard, block) -> parseStatement(block, isCreditCard) })
         } catch (e: Exception) {
             Result.failure(ImportError.ParseError("Failed to parse OFX: ${e.message}"))
         }
+    }
+
+    private fun parseStatement(block: String, isCreditCard: Boolean): ImportResult {
+        val account = if (isCreditCard || block.contains("<CCACCTFROM>", ignoreCase = true)) {
+            parseCreditCardAccount(block)
+        } else {
+            parseBankAccount(block)
+        }
+
+        val (transactions, skipped) = parseTransactions(block)
+        val (startDate, endDate) = parseDateRange(block)
+
+        return ImportResult(
+            account = account,
+            transactions = transactions,
+            startDate = startDate,
+            endDate = endDate,
+            skippedTransactions = skipped
+        )
     }
 
     private fun normalizeOfx(content: String): String {

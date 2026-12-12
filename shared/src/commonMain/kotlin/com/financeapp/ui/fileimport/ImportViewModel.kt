@@ -6,6 +6,7 @@ import com.financeapp.data.fileimport.CsvImportConfig
 import com.financeapp.data.fileimport.CsvPresets
 import com.financeapp.data.fileimport.DateFormat
 import com.financeapp.data.fileimport.ImportedTransaction
+import com.financeapp.data.fileimport.ImportSection
 import com.financeapp.data.fileimport.ImportRepository
 import com.financeapp.data.fileimport.ImportSummary
 import com.financeapp.domain.model.Account
@@ -115,10 +116,14 @@ class ImportViewModel(
 
             if (result.isSuccess) {
                 val parsed = result.getOrThrow()
+                // A multi-account file previews nothing until the user picks one account's section.
                 _uiState.value = _uiState.value.copy(
                     isImporting = false,
                     previewTransactions = parsed.transactions,
-                    previewSkippedRows = parsed.skippedRows
+                    previewSkippedRows = parsed.skippedRows,
+                    previewAccountNumber = parsed.accountNumber,
+                    previewSections = parsed.sections,
+                    selectedSectionIndex = null
                 )
             } else {
                 _uiState.value = _uiState.value.copy(
@@ -127,6 +132,18 @@ class ImportViewModel(
                 )
             }
         }
+    }
+
+    /** Picks which account's section of a multi-account file to preview and import. */
+    fun selectSection(index: Int) {
+        val state = _uiState.value
+        val section = state.previewSections.getOrNull(index) ?: return
+        _uiState.value = state.copy(
+            selectedSectionIndex = index,
+            previewTransactions = section.transactions,
+            previewSkippedRows = section.skippedRows,
+            previewAccountNumber = section.accountNumber
+        )
     }
 
     // Re-preview with updated CSV config
@@ -446,6 +463,9 @@ class ImportViewModel(
                     },
                     previewTransactions = emptyList(),
                     previewSkippedRows = 0,
+                    previewAccountNumber = null,
+                    previewSections = emptyList(),
+                    selectedSectionIndex = null,
                     fileContent = null,
                     unresolvedPayees = emptyList(),
                     currentPayeeIndex = 0,
@@ -513,6 +533,9 @@ class ImportViewModel(
         _uiState.value = _uiState.value.copy(
             previewTransactions = emptyList(),
             previewSkippedRows = 0,
+            previewAccountNumber = null,
+            previewSections = emptyList(),
+            selectedSectionIndex = null,
             fileContent = null
         )
     }
@@ -536,6 +559,11 @@ data class ImportUiState(
     // Records in the previewed file that couldn't be read; shown before import and counted as
     // errors in the resulting summary so nothing is dropped silently.
     val previewSkippedRows: Int = 0,
+    // The previewed file's own account number (OFX ACCTID), checked against the target account.
+    val previewAccountNumber: String? = null,
+    // Set when the file holds several accounts: the user picks one with selectSection().
+    val previewSections: List<ImportSection> = emptyList(),
+    val selectedSectionIndex: Int? = null,
     val fileContent: String? = null,
     val csvConfig: CsvImportConfig = CsvImportConfig(
         headerRows = 1,
@@ -559,7 +587,23 @@ data class ImportUiState(
     val allTags: List<Tag> = emptyList(),
     val recentlyCreatedPayees: List<Payee> = emptyList(), // Track payees created during this import session
     val similarRecentlyCreated: List<Payee> = emptyList() // Similar recently created payees for current UnresolvedPayee
-)
+) {
+    /**
+     * A warning when the file's account number doesn't end like the target account's stored
+     * number (compared on the last four letters/digits, since stored numbers are often masked).
+     * Null when either number is unknown.
+     */
+    val accountMismatchWarning: String?
+        get() {
+            val fileNumber = previewAccountNumber?.filter { it.isLetterOrDigit() }?.ifEmpty { null } ?: return null
+            val target = accounts.find { it.id == selectedAccountId } ?: return null
+            val stored = target.accountNumber?.filter { it.isLetterOrDigit() }?.ifEmpty { null } ?: return null
+            val n = minOf(4, fileNumber.length, stored.length)
+            if (fileNumber.takeLast(n).equals(stored.takeLast(n), ignoreCase = true)) return null
+            return "This file is for account ending ${fileNumber.takeLast(4)}, but ${target.name} is account " +
+                "ending ${stored.takeLast(4)}. Make sure you picked the right account before importing."
+        }
+}
 
 /**
  * A predicted category for an imported payee, surfaced in the review dialog. [autoApply] marks a

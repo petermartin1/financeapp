@@ -531,4 +531,88 @@ class ImportViewModelTest {
         assertNull(state.lastImportSummary)
         assertNull(state.error)
     }
+
+    // --- multi-account files (TODO 0.15) ---
+
+    private fun ofxStatement(acctId: String, type: String, vararg rows: Pair<String, String>) =
+        "<STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>1<ACCTID>$acctId<ACCTTYPE>$type</BANKACCTFROM><BANKTRANLIST>" +
+            rows.joinToString("") { (fitId, amount) ->
+                "<STMTTRN><TRNTYPE>OTHER<DTPOSTED>20240115<TRNAMT>$amount<FITID>$fitId<NAME>ROW $fitId</STMTTRN>"
+            } +
+            "</BANKTRANLIST></STMTRS></STMTTRNRS>"
+
+    private val twoAccountOfx = "<OFX><BANKMSGSRSV1>" +
+        ofxStatement("CHK-1234", "CHECKING", "C1" to "-10.00") +
+        ofxStatement("SAV-9876", "SAVINGS", "S1" to "500.00", "S2" to "??") +
+        "</BANKMSGSRSV1></OFX>"
+
+    @Test
+    fun `a multi-account OFX file asks which account to import and previews nothing until one is picked`() = runTest(dispatcher) {
+        open()
+        preview(twoAccountOfx, ImportFormat.OFX_QFX)
+
+        assertEquals(2, state.previewSections.size)
+        assertTrue(state.previewSections[0].label.contains("1234"), state.previewSections[0].label)
+        assertTrue(state.previewSections[1].label.contains("9876"), state.previewSections[1].label)
+        assertEquals(emptyList(), state.previewTransactions)
+        assertNull(state.error)
+
+        vm.selectSection(1)
+        assertEquals(listOf("S1"), state.previewTransactions.map { it.fitId })
+        assertEquals(1, state.previewSkippedRows)
+
+        vm.selectSection(0)
+        assertEquals(listOf("C1"), state.previewTransactions.map { it.fitId })
+        assertEquals(0, state.previewSkippedRows)
+    }
+
+    @Test
+    fun `importing a picked account section imports only that account's rows`() = runTest(dispatcher) {
+        open()
+        preview(twoAccountOfx, ImportFormat.OFX_QFX)
+        vm.selectSection(1)
+        vm.confirmImport()
+        advanceUntilIdle()
+        vm.skipAllPayees()
+        advanceUntilIdle()
+
+        assertEquals(listOf(50_000L), stack.database.storedTransactions().map { it.amount })
+        assertEquals(1, state.lastImportSummary?.errors)
+    }
+
+    @Test
+    fun `a multi-account QIF file asks which account to import`() = runTest(dispatcher) {
+        open()
+        preview(
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD01/15/2024\nT-4.50\nPCoffee\n^\n" +
+                "!Account\nNSavings\nTBank\n^\n!Type:Bank\nD01/16/2024\nT100.00\nPInterest\n^\n"
+        )
+
+        assertEquals(listOf("Checking", "Savings"), state.previewSections.map { it.label })
+        vm.selectSection(1)
+        assertEquals(listOf("Interest"), state.previewTransactions.map { it.name })
+    }
+
+    @Test
+    fun `a statement for a different account number than the target account warns`() = runTest(dispatcher) {
+        open() // the test account's number is ****1234
+        preview("<OFX>" + ofxStatement("000099998888", "CHECKING", "X1" to "-1.00") + "</OFX>", ImportFormat.OFX_QFX)
+
+        val warning = state.accountMismatchWarning
+        assertTrue(warning != null && warning.contains("8888") && warning.contains("1234"), warning)
+    }
+
+    @Test
+    fun `a statement whose number ends like the target account's does not warn`() = runTest(dispatcher) {
+        open() // ****1234
+        preview("<OFX>" + ofxStatement("5555001234", "CHECKING", "X1" to "-1.00") + "</OFX>", ImportFormat.OFX_QFX)
+        assertNull(state.accountMismatchWarning)
+
+        // Picking a section of a multi-account file re-checks against that section's number.
+        preview(twoAccountOfx, ImportFormat.OFX_QFX)
+        vm.selectSection(0)
+        assertNull(state.accountMismatchWarning)
+        vm.selectSection(1)
+        assertTrue(state.accountMismatchWarning?.contains("9876") == true)
+    }
 }
