@@ -13,7 +13,6 @@ import com.financeapp.test.TestDataFactory
 import com.financeapp.ui.UiTestEnv
 import org.junit.Rule
 import kotlin.test.AfterTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -114,7 +113,6 @@ class TransactionFilterSheetUiTest {
         assertTrue(applied.isEmpty())
     }
 
-    @Ignore("BUG 0.44: a $10M+ filter amount is prefilled as \"1.0E7\", which then fails to parse and the limit is silently dropped")
     @Test
     fun aTenMillionDollarLimitSurvivesAnUnchangedApply() {
         show(TransactionFilter(minAmount = 1_000_000_000))

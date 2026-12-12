@@ -69,8 +69,8 @@ fun AccountsScreen(
     if (showAddDialog) {
         AddAccountDialog(
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, type, institution, accountNumber ->
-                viewModel.addAccount(name, type, institution, accountNumber)
+            onConfirm = { name, type, institution, accountNumber, openingBalanceCents ->
+                viewModel.addAccount(name, type, institution, accountNumber, openingBalanceCents)
                 showAddDialog = false
             }
         )

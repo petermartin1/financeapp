@@ -18,7 +18,6 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -214,12 +213,38 @@ class AccountsScreenUiTest {
         assertEquals(0L, runBlocking { accounts.getAccountBalance(id) })
     }
 
-    @Ignore("BUG TODO 0.44: the Add Account dialog has no opening-balance field")
     @Test
     fun `the add dialog offers an opening balance`() {
         show()
         compose.onNodeWithContentDescription("Add Account").performClick()
 
         compose.onNodeWithText("opening balance", substring = true, ignoreCase = true).assertExists()
+    }
+
+    @Test
+    fun `an opening balance entered when adding an account becomes its starting balance`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Account Name")).performTextInput("Savings")
+        compose.onNode(hasSetTextAction() and hasText("opening balance", substring = true, ignoreCase = true))
+            .performTextInput("1,250.75")
+        compose.onNode(hasClickAction() and hasText("Add")).performClick()
+
+        compose.waitUntil(5_000) { savedAccounts().any { it.name == "Savings" } }
+        val id = savedAccounts().single { it.name == "Savings" }.id
+        compose.waitUntil(5_000) { runBlocking { accounts.getAccountBalance(id) } == 125_075L }
+        val opening = runBlocking { transactions.getTransactionsByAccount(id).first() }.single()
+        assertEquals("Opening Balance", opening.memo)
+        assertTrue(opening.isCleared, "the opening balance counts toward the cleared balance")
+    }
+
+    @Test
+    fun `an unparseable opening balance blocks Add instead of creating a zero balance`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Account Name")).performTextInput("Savings")
+        compose.onNode(hasSetTextAction() and hasText("opening balance", substring = true, ignoreCase = true))
+            .performTextInput("12,50")
+        compose.onNode(hasClickAction() and hasText("Add")).assertIsNotEnabled()
     }
 }

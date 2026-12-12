@@ -18,7 +18,6 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -223,7 +222,6 @@ class GoalsScreenUiTest {
         assertEquals(1_234_567L, g.targetAmountCents)
     }
 
-    @Ignore("BUG TODO 0.44: the editor shows a $10,000,000 target as '1.0E7', which then fails to parse")
     @Test
     fun `editing a ten-million-dollar goal shows a parseable amount`() {
         goal("Endowment", 1_000_000_000)

@@ -12,6 +12,7 @@ import com.financeapp.domain.model.Category
 import com.financeapp.ui.categories.CategoriesViewModel
 import org.koin.compose.koinInject
 import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.formatCentsToDecimal
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -29,10 +30,10 @@ fun TransactionFilterSheet(
     var showUncleared by remember { mutableStateOf(currentFilter.showUncleared) }
     var selectedCategoryId by remember { mutableStateOf(currentFilter.categoryId) }
     var minAmountText by remember {
-        mutableStateOf(currentFilter.minAmount?.let { (it / 100.0).toString() } ?: "")
+        mutableStateOf(currentFilter.minAmount?.let { formatCentsToDecimal(it) } ?: "")
     }
     var maxAmountText by remember {
-        mutableStateOf(currentFilter.maxAmount?.let { (it / 100.0).toString() } ?: "")
+        mutableStateOf(currentFilter.maxAmount?.let { formatCentsToDecimal(it) } ?: "")
     }
     var categoryExpanded by remember { mutableStateOf(false) }
 

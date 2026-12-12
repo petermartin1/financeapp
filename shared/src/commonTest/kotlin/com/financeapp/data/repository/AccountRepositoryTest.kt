@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.HoldingSnapshots
@@ -809,6 +810,35 @@ class AccountRepositoryTest {
             assertTrue(txn.isReconciled)
             assertTrue(txn.isCleared)
         }
+    }
+
+    @Test
+    fun `an opening balance is stored as one cleared transaction in the new account`() = runTest {
+        var notified = 0
+        val repo = AccountRepositoryImpl(database, testDispatcher, onTransactionsChanged = { notified++ })
+        val id = repo.insertAccountWithOpeningBalance(
+            TestDataFactory.createTestAccount(name = "Card", type = AccountType.CREDIT_CARD),
+            openingBalanceCents = -42_017,
+            openingDate = LocalDate(2026, 12, 1)
+        )
+
+        val rows = transactionRepository.getTransactionsByAccount(id).first()
+        val opening = rows.single()
+        assertEquals(-42_017L, opening.amount)
+        assertEquals(LocalDate(2026, 12, 1), opening.date)
+        assertEquals("Opening Balance", opening.memo)
+        assertTrue(opening.isCleared)
+        assertEquals(-42_017L, repo.getAccountBalance(id))
+        assertEquals(-42_017L, repo.getClearedBalance(id))
+        assertEquals(1, notified)
+    }
+
+    @Test
+    fun `a zero opening balance adds no transaction`() = runTest {
+        val id = accountRepository.insertAccountWithOpeningBalance(
+            TestDataFactory.createTestAccount(), openingBalanceCents = 0, openingDate = LocalDate(2026, 12, 1)
+        )
+        assertTrue(transactionRepository.getTransactionsByAccount(id).first().isEmpty())
     }
 
     @Test

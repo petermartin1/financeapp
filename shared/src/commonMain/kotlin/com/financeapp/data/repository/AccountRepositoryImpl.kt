@@ -49,6 +49,10 @@ class AccountRepositoryImpl(
     private val onTransactionsChanged: () -> Unit = {}
 ) : AccountRepository {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    companion object {
+        const val OPENING_BALANCE_MEMO = "Opening Balance"
+    }
     private val accountsFlow = MutableStateFlow<List<Account>>(emptyList())
     private val balanceRefreshTrigger = MutableStateFlow(0L)
     // Serializes read+publish so an older refresh (e.g. the one launched from init) can't read the
@@ -122,9 +126,40 @@ class AccountRepositoryImpl(
         }
     }
 
-    override suspend fun insertAccount(account: Account): Long = withContext(ioDispatcher) {
+    override suspend fun insertAccount(account: Account): Long =
+        insertAccountWithOpeningBalance(account, openingBalanceCents = 0, openingDate = null)
+
+    override suspend fun insertAccountWithOpeningBalance(
+        account: Account,
+        openingBalanceCents: Long,
+        openingDate: LocalDate?
+    ): Long = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
         val id = transaction(database) {
+            val accountId = insertAccountRow(account, now)
+            if (openingBalanceCents != 0L) {
+                // One cleared, uncategorized row, so the balance (and the cleared balance the
+                // first reconcile starts from) begins at what the bank says (TODO 0.44).
+                val date = openingDate ?: Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+                Transactions.insert {
+                    it[Transactions.accountId] = accountId.toInt()
+                    it[Transactions.date] = date.toStoredMillis()
+                    it[Transactions.amount] = openingBalanceCents
+                    it[Transactions.memo] = OPENING_BALANCE_MEMO
+                    it[Transactions.isCleared] = true
+                    it[Transactions.createdAt] = now
+                    it[Transactions.updatedAt] = now
+                }
+            }
+            accountId
+        }
+        refreshAccounts()
+        notifyBalancesChanged()
+        if (openingBalanceCents != 0L) onTransactionsChanged()
+        id
+    }
+
+    private fun insertAccountRow(account: Account, now: Long): Long =
             Accounts.insert {
                 it[name] = account.name
                 it[type] = account.type.name
@@ -135,11 +170,6 @@ class AccountRepositoryImpl(
                 it[createdAt] = now
                 it[updatedAt] = now
             }[Accounts.id].value.toLong()
-        }
-        refreshAccounts()
-        notifyBalancesChanged()
-        id
-    }
 
     override suspend fun updateAccount(account: Account): Unit = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()

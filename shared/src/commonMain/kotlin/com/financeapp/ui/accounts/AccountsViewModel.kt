@@ -54,7 +54,8 @@ class AccountsViewModel(
         name: String,
         type: AccountType,
         institution: String?,
-        accountNumber: String?
+        accountNumber: String?,
+        openingBalanceCents: Long = 0
     ) {
         scope.launch {
             val now = Clock.System.now()
@@ -66,7 +67,7 @@ class AccountsViewModel(
                 createdAt = now,
                 updatedAt = now
             )
-            accountRepository.insertAccount(account)
+            accountRepository.insertAccountWithOpeningBalance(account, openingBalanceCents, openingDate = null)
         }
     }
 

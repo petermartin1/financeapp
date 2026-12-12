@@ -1,6 +1,7 @@
 package com.financeapp.ui.investments
 
 import com.financeapp.ui.components.formatCurrency
+import com.financeapp.ui.components.formatCentsToDecimal
 import java.util.Locale
 
 import androidx.compose.foundation.Canvas
@@ -682,7 +683,7 @@ private fun UpdatePriceDialog(
     onConfirm: (Long) -> Unit
 ) {
     var price by remember {
-        mutableStateOf(currentPrice?.let { (it / 100.0).toString() } ?: "")
+        mutableStateOf(currentPrice?.let { formatCentsToDecimal(it) } ?: "")
     }
 
     AlertDialog(

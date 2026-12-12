@@ -10,6 +10,12 @@ interface AccountRepository {
     fun getAccountsWithBalances(): Flow<List<AccountWithBalance>>
     suspend fun getAccountById(id: Long): Account?
     suspend fun insertAccount(account: Account): Long
+
+    /**
+     * Creates [account] and, when [openingBalanceCents] is non-zero, a cleared "Opening Balance"
+     * transaction dated [openingDate] (today when null), atomically. Returns the account id.
+     */
+    suspend fun insertAccountWithOpeningBalance(account: Account, openingBalanceCents: Long, openingDate: LocalDate?): Long
     suspend fun updateAccount(account: Account)
     suspend fun deleteAccount(id: Long)
     suspend fun getAccountBalance(id: Long): Long

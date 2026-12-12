@@ -256,7 +256,7 @@ class InvestmentScreenUiTest {
 
         openMenuItem("Update Price")
         compose.onNodeWithText("Update Price: VTI").assertExists()
-        compose.onNodeWithText("120.0").performTextReplacement("130.50")
+        compose.onNodeWithText("120.00").performTextReplacement("130.50")
         compose.onNodeWithText("Update").performClick()
 
         waitFor { env.investments.getLatestPrice("VTI")?.price == 130_50L }
@@ -271,7 +271,7 @@ class InvestmentScreenUiTest {
         waitForText("VTI")
 
         openMenuItem("Update Price")
-        compose.onNodeWithText("1.0").performTextReplacement("-5")
+        compose.onNodeWithText("1.00").performTextReplacement("-5")
 
         compose.onNodeWithText("Update").assertIsNotEnabled()
     }

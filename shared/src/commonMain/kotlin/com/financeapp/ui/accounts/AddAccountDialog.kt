@@ -6,13 +6,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.AccountType
+import com.financeapp.ui.components.parseDecimalToCents
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddAccountDialog(
     onDismiss: () -> Unit,
-    onConfirm: (name: String, type: AccountType, institution: String?, accountNumber: String?) -> Unit
+    onConfirm: (name: String, type: AccountType, institution: String?, accountNumber: String?, openingBalanceCents: Long) -> Unit
 ) {
+    var openingBalanceText by remember { mutableStateOf("") }
+    // Blank means no opening balance; anything else must parse (never silently become $0).
+    val openingBalanceCents: Long? = if (openingBalanceText.isBlank()) 0L else parseDecimalToCents(openingBalanceText)
     var name by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(AccountType.CHECKING) }
     var institution by remember { mutableStateOf("") }
@@ -80,6 +84,24 @@ fun AddAccountDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                OutlinedTextField(
+                    value = openingBalanceText,
+                    onValueChange = { openingBalanceText = it },
+                    label = { Text("Opening Balance (optional)") },
+                    prefix = { Text("$") },
+                    isError = openingBalanceCents == null,
+                    supportingText = {
+                        Text(
+                            if (selectedType == AccountType.CREDIT_CARD)
+                                "Enter money owed as a negative amount"
+                            else
+                                "Today's balance; enter an overdraft as a negative amount"
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
@@ -89,10 +111,11 @@ fun AddAccountDialog(
                         name,
                         selectedType,
                         institution.ifBlank { null },
-                        accountNumber.ifBlank { null }
+                        accountNumber.ifBlank { null },
+                        openingBalanceCents ?: return@TextButton
                     )
                 },
-                enabled = name.isNotBlank()
+                enabled = name.isNotBlank() && openingBalanceCents != null
             ) {
                 Text("Add")
             }

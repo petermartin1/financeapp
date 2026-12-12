@@ -45,11 +45,12 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 - [ ] **0.38 Med — "Use" on a template does nothing but switch screens** (`App.kt:390-396`). Open
       `AddTransactionDialog` pre-filled, or hide the action.
-- [ ] **0.44 Low — Misc.** *(test ready)* Goal editor and filter sheet format ≥ $10M as "1.0E7" and then fail to parse
-      (`GoalsScreen.kt:233`, `TransactionFilterSheet.kt:32,35`); manual prices are overwritten by the next
-      auto-refresh (`InvestmentRepositoryImpl.kt:262-289`); legacy holdings converted to lots get today as
-      the acquired date (`:354`); no opening-balance field when adding an account; a transaction's
-      amount can't be edited (delete and re-add loses reconcile state).
+- [ ] **0.44 Low — Misc (remaining; each needs a product decision).** Manual prices are overwritten by the
+      next auto-refresh (`InvestmentRepositoryImpl.updatePrice`; needs a "manual" flag on the price row, i.e. a
+      schema change, and a rule for when a quote may replace it); legacy holdings converted to lots get today as the
+      acquired date (`ensureLotsExist`; there is no stored purchase date to use, so pick a fallback or ask the user);
+      a transaction's amount can't be edited (delete and re-add loses reconcile state; needs rules for splits,
+      transfers' other side and reconciled rows). The $10M "1.0E7" input bug and the opening-balance field are fixed.
 
 - [ ] **0.70 Low — Moving an imported transaction into an account that already holds its import id fails to save.**
       Since 0.18 added the unique (account, import id) constraint, editing a transaction's account to one that already

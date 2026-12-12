@@ -22,6 +22,7 @@ import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.GoalWithProgress
 import com.financeapp.ui.components.CurrencyText
 import com.financeapp.ui.components.formatCurrency
+import com.financeapp.ui.components.formatCentsToDecimal
 import com.financeapp.ui.components.forms.DatePickerField
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -233,7 +234,7 @@ private fun GoalEditorDialog(
     val tz = remember { TimeZone.currentSystemDefault() }
     var name by remember { mutableStateOf(initial?.goal?.name ?: "") }
     var amountText by remember {
-        mutableStateOf(initial?.goal?.targetAmountCents?.let { (it / 100.0).toString() } ?: "")
+        mutableStateOf(initial?.goal?.targetAmountCents?.let { formatCentsToDecimal(it) } ?: "")
     }
     var accountId by remember { mutableStateOf(initial?.goal?.accountId) }
     var hasDeadline by remember { mutableStateOf(initial?.goal?.deadlineMs != null) }
