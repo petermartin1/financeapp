@@ -158,4 +158,83 @@ class GoalProgressCalculatorTest {
         assertTrue(p.isComplete)
         assertEquals(0, p.remainingCents)
     }
+
+    // --- Projected completion from the trailing 3-month contribution rate (TODO 4.3) ---
+
+    private fun projected(target: Long, balance: Long?, trailing: Long?, deadline: Long? = null) =
+        GoalProgressCalculator.calculate(
+            targetCents = target, balanceCents = balance,
+            createdAtMs = ms(2026, 1, 1), deadlineMs = deadline, nowMs = ms(2026, 7, 1), timeZone = tz,
+            trailingNetCents = trailing
+        )
+
+    @Test
+    fun `the contribution window is the three calendar months before today`() {
+        assertEquals(LocalDate(2026, 4, 1), GoalProgressCalculator.contributionWindowStart(LocalDate(2026, 7, 1)))
+        assertEquals(LocalDate(2026, 2, 28), GoalProgressCalculator.contributionWindowStart(LocalDate(2026, 5, 31)))
+    }
+
+    @Test
+    fun `the remainder at the trailing pace projects a completion date`() {
+        // Window Apr 1 -> Jul 1 is 91 days. $300 saved in it; $300 to go takes another 91 days.
+        val p = projected(target = 100_000, balance = 70_000, trailing = 30_000)
+        assertEquals(10_000, p.monthlyContributionCents)
+        assertEquals(LocalDate(2026, 9, 30), p.projectedCompletionDate)
+    }
+
+    @Test
+    fun `a partial day rounds the projection up, never early`() {
+        // $910 to go at $300 / 91 days = 276.03 days -> 277 days -> Apr 4, 2027.
+        assertEquals(LocalDate(2027, 4, 4), projected(target = 101_000, balance = 10_000, trailing = 30_000).projectedCompletionDate)
+    }
+
+    @Test
+    fun `projection is independent of the deadline and still given past it`() {
+        val p = projected(target = 100_000, balance = 70_000, trailing = 30_000, deadline = ms(2026, 3, 1))
+        assertTrue(p.isPastDeadline)
+        assertEquals(LocalDate(2026, 9, 30), p.projectedCompletionDate)
+    }
+
+    @Test
+    fun `no projection when not saving`() {
+        val flat = projected(target = 100_000, balance = 70_000, trailing = 0)
+        assertEquals(0, flat.monthlyContributionCents)
+        assertNull(flat.projectedCompletionDate)
+        val shrinking = projected(target = 100_000, balance = 70_000, trailing = -30_000)
+        assertEquals(-10_000, shrinking.monthlyContributionCents)
+        assertNull(shrinking.projectedCompletionDate)
+    }
+
+    @Test
+    fun `no projection for a complete goal, but the rate is still reported`() {
+        val p = projected(target = 100_000, balance = 120_000, trailing = 30_000)
+        assertTrue(p.isComplete)
+        assertEquals(10_000, p.monthlyContributionCents)
+        assertNull(p.projectedCompletionDate)
+    }
+
+    @Test
+    fun `no rate or projection for an unlinked goal or when not measured`() {
+        val unlinked = projected(target = 100_000, balance = null, trailing = 30_000)
+        assertNull(unlinked.monthlyContributionCents)
+        assertNull(unlinked.projectedCompletionDate)
+        val unmeasured = projected(target = 100_000, balance = 70_000, trailing = null)
+        assertNull(unmeasured.monthlyContributionCents)
+        assertNull(unmeasured.projectedCompletionDate)
+    }
+
+    @Test
+    fun `a projection over a century away is not given as a date`() {
+        // $1M to go at 3 cents a quarter.
+        val p = projected(target = 100_000_000, balance = 0, trailing = 3)
+        assertEquals(1, p.monthlyContributionCents)
+        assertNull(p.projectedCompletionDate)
+    }
+
+    @Test
+    fun `a huge remainder does not overflow the projection`() {
+        val p = projected(target = Long.MAX_VALUE, balance = 0, trailing = Long.MAX_VALUE / 2)
+        // Twice the trailing amount still to go: two more 91-day windows.
+        assertEquals(LocalDate(2026, 12, 30), p.projectedCompletionDate)
+    }
 }

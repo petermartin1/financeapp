@@ -3,6 +3,7 @@ package com.financeapp.ui.goals
 import com.financeapp.domain.model.GoalProgress
 import com.financeapp.domain.model.GoalWithProgress
 import com.financeapp.domain.model.SavingsGoal
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -56,5 +57,38 @@ class GoalLabelsTest {
         assertEquals("Old Savings (closed)", goalEditorAccountFallback(item(5, "Old Savings", closed = true)))
         assertEquals("", goalEditorAccountFallback(item(null, null)))
         assertEquals("", goalEditorAccountFallback(null))
+    }
+
+    private fun pace(monthly: Long?, projected: LocalDate?, complete: Boolean = false) =
+        progress(null).copy(isComplete = complete, monthlyContributionCents = monthly, projectedCompletionDate = projected)
+
+    @Test
+    fun `projection shows the trailing rate and the date it reaches the target`() {
+        assertEquals(
+            "saving $100.00/mo · reached around Sep 30, 2026",
+            goalProjectionLabel(pace(10_000, LocalDate(2026, 9, 30)))
+        )
+    }
+
+    @Test
+    fun `no recent savings says so instead of projecting`() {
+        assertEquals("no net savings in the last 3 months", goalProjectionLabel(pace(0, null)))
+        assertEquals("no net savings in the last 3 months", goalProjectionLabel(pace(-5_000, null)))
+    }
+
+    @Test
+    fun `a rate too slow to project says it is over a century away`() {
+        assertEquals("saving $0.01/mo · over 100 years to go", goalProjectionLabel(pace(1, null)))
+    }
+
+    @Test
+    fun `no projection label when complete or not measured`() {
+        assertNull(goalProjectionLabel(pace(10_000, null, complete = true)))
+        assertNull(goalProjectionLabel(pace(null, null)))
+    }
+
+    @Test
+    fun `goal dates read as short month, day and year`() {
+        assertEquals("Jul 1, 2025", formatGoalDate(LocalDate(2025, 7, 1)))
     }
 }

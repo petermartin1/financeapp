@@ -4,6 +4,8 @@ import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.GoalRepositoryImpl
+import com.financeapp.data.repository.TransactionRepositoryImpl
+import kotlinx.datetime.atStartOfDayIn
 import com.financeapp.domain.model.AccountType
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.clearAllTables
@@ -74,6 +76,32 @@ class GoalsViewModelTest {
             var state = awaitItem()
             while (state.accounts.size < 2) state = awaitItem()
             assertEquals(listOf("Z-Savings", "A-Checking"), state.accounts.map { it.name })
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.cleanup()
+    }
+
+    @Test
+    fun `goal cards carry the projected completion date from recent savings (TODO 4_3)`() = runTest(testDispatcher, timeout = 5.seconds) {
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        val now = kotlinx.datetime.LocalDate(2026, 7, 1).atStartOfDayIn(tz).toEpochMilliseconds()
+        val projecting = GoalRepositoryImpl(database, accounts, testDispatcher, nowMs = { now })
+        val transactions = TransactionRepositoryImpl(database, testDispatcher)
+        runBlocking {
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = savingsId, date = kotlinx.datetime.LocalDate(2026, 6, 1), amount = 30_000)
+            )
+            accounts.notifyBalancesChanged()
+            projecting.createGoal("Trip", 60_000, savingsId, null)
+        }
+
+        val vm = GoalsViewModel(projecting, accounts)
+        vm.uiState.test(timeout = 5.seconds) {
+            var state = awaitItem()
+            while (state.goals.isEmpty()) state = awaitItem()
+            val progress = state.goals.single().progress
+            assertEquals(10_000, progress.monthlyContributionCents)
+            assertEquals(kotlinx.datetime.LocalDate(2026, 9, 30), progress.projectedCompletionDate)
             cancelAndIgnoreRemainingEvents()
         }
         vm.cleanup()
