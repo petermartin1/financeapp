@@ -4,6 +4,7 @@ import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.SubscriptionStatus
 import com.financeapp.domain.model.isCurrent
+import com.financeapp.domain.model.isUnconfirmedPossible
 import com.financeapp.domain.model.monthlyEquivalentCents
 import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.SubscriptionRepository
@@ -16,6 +17,8 @@ import kotlinx.coroutines.launch
 
 data class SubscriptionUiState(
     val subscriptions: List<DetectedSubscription> = emptyList(),
+    /** Unconfirmed near-misses (TODO 4.4), listed apart and left out of the monthly total. */
+    val possible: List<DetectedSubscription> = emptyList(),
     val showDismissed: Boolean = false,
     val estimatedMonthlyCents: Long = 0,
     val pendingBridge: DetectedSubscription? = null,   // confirm->"track as scheduled?" offer
@@ -94,11 +97,13 @@ class SubscriptionViewModel(
     private fun recompute() {
         val showDismissed = _uiState.value.showDismissed
         val visible = all.filter { showDismissed || it.status != SubscriptionStatus.DISMISSED }
-        val monthly = visible
+        val (possible, listed) = visible.partition { it.isUnconfirmedPossible }
+        val monthly = listed
             .filter { it.isCurrent }
             .sumOf { it.monthlyEquivalentCents() }
         _uiState.value = _uiState.value.copy(
-            subscriptions = visible,
+            subscriptions = listed,
+            possible = possible,
             estimatedMonthlyCents = monthly
         )
     }

@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 
 private data class Src(
     override val payeeId: Long?,
@@ -47,9 +48,45 @@ class SubscriptionDetectorTest {
     }
 
     @Test
-    fun `ignores groups with fewer than three occurrences`() {
-        val src = monthly(3, -1000, listOf(1, 2))
+    fun `two steady charges a month apart are only a possible subscription`() {
+        val s = detector.detect(monthly(3, -1000, listOf(1, 2))).single()
+        assertTrue(s.isPossible)
+        assertEquals(TransactionFrequency.MONTHLY, s.cadence)
+        assertEquals(2, s.occurrenceCount)
+        assertTrue(s.confidence < 50, "a possible subscription must rank below real ones: ${s.confidence}")
+    }
+
+    @Test
+    fun `a single charge is not even a possible subscription`() {
+        assertTrue(detector.detect(monthly(3, -1000, listOf(1))).isEmpty())
+    }
+
+    @Test
+    fun `two charges of very different amounts are not a possible subscription`() {
+        val src = listOf(
+            Src(3, "Hardware", -1000, LocalDate(2026, 1, 15)),
+            Src(3, "Hardware", -9000, LocalDate(2026, 2, 15)),
+        )
         assertTrue(detector.detect(src).isEmpty())
+    }
+
+    // TODO 4.4: a cadence just outside the ±25% band (here ~40-day gaps against a 30-day month).
+    @Test
+    fun `a cadence just outside the tolerance is a possible subscription`() {
+        val src = listOf(0, 40, 80, 120).map { Src(9, "Club", -2500, LocalDate(2026, 1, 1).plusDays(it)) }
+        val s = detector.detect(src).single()
+        assertTrue(s.isPossible)
+        assertEquals(TransactionFrequency.MONTHLY, s.cadence)
+    }
+
+    @Test
+    fun `a regular subscription is not marked possible`() {
+        assertFalse(detector.detect(monthly(1, -1599, listOf(1, 2, 3, 4))).single().isPossible)
+    }
+
+    @Test
+    fun `a possible subscription whose charges stopped is dropped rather than listed`() {
+        assertTrue(detector.detect(monthly(3, -1000, listOf(1, 2)), today = LocalDate(2027, 6, 1)).isEmpty())
     }
 
     @Test

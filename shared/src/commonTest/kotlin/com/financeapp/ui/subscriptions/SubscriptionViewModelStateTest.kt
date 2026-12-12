@@ -69,7 +69,8 @@ class SubscriptionViewModelStateTest {
         cadence: TransactionFrequency,
         medianCents: Long,
         status: SubscriptionStatus = SubscriptionStatus.CONFIRMED,
-        isActive: Boolean = true
+        isActive: Boolean = true,
+        isPossible: Boolean = false
     ): Long = transaction(database) {
         seq++
         DetectedSubscriptions.insert {
@@ -78,8 +79,49 @@ class SubscriptionViewModelStateTest {
             it[isVariable] = false; it[occurrenceCount] = 4
             it[firstSeen] = 0L; it[lastSeen] = 0L; it[nextExpectedDate] = 0L
             it[confidence] = 80; it[DetectedSubscriptions.isActive] = isActive
+            it[DetectedSubscriptions.isPossible] = isPossible
             it[createdAt] = 0L; it[updatedAt] = 0L
         }[DetectedSubscriptions.id].value.toLong()
+    }
+
+    // TODO 4.4: "possible" near-misses are listed apart and left out of the total until confirmed.
+    @Test
+    fun `possible subscriptions are listed separately and not counted in the total`() = runBlocking<Unit> {
+        seed(TransactionFrequency.MONTHLY, 1_000)
+        val maybe = seed(TransactionFrequency.MONTHLY, 3_000, status = SubscriptionStatus.CANDIDATE, isPossible = true)
+        vm = SubscriptionViewModel(repo, payees)
+
+        val state = vm.uiState.await { it.possible.isNotEmpty() }
+
+        assertEquals(listOf(maybe), state.possible.map { it.id })
+        assertEquals(1, state.subscriptions.size)
+        assertEquals(1_000L, state.estimatedMonthlyCents)
+    }
+
+    @Test
+    fun `confirming a possible subscription moves it into the list and the total`() = runBlocking<Unit> {
+        seed(TransactionFrequency.MONTHLY, 1_000)
+        val maybe = seed(TransactionFrequency.MONTHLY, 3_000, status = SubscriptionStatus.CANDIDATE, isPossible = true)
+        vm = SubscriptionViewModel(repo, payees)
+        vm.uiState.await { it.possible.isNotEmpty() }
+
+        vm.confirm(maybe)
+
+        val state = vm.uiState.await { it.possible.isEmpty() }
+        assertEquals(2, state.subscriptions.size)
+        assertEquals(4_000L, state.estimatedMonthlyCents)
+    }
+
+    @Test
+    fun `dismissing a possible subscription hides it`() = runBlocking<Unit> {
+        val maybe = seed(TransactionFrequency.MONTHLY, 3_000, status = SubscriptionStatus.CANDIDATE, isPossible = true)
+        vm = SubscriptionViewModel(repo, payees)
+        vm.uiState.await { it.possible.isNotEmpty() }
+
+        vm.dismiss(maybe)
+
+        val state = vm.uiState.await { it.possible.isEmpty() }
+        assertTrue(state.subscriptions.isEmpty())
     }
 
     private suspend fun monthlyTotalFor(cadence: TransactionFrequency, medianCents: Long): Long {

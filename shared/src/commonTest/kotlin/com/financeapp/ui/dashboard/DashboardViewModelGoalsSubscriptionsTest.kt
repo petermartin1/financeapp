@@ -128,6 +128,22 @@ class DashboardViewModelGoalsSubscriptionsTest {
         assertEquals(64_32L, state.subscriptionsMonthlyCents)
     }
 
+    // TODO 4.4: an unconfirmed "possible" subscription is not counted on the dashboard.
+    @Test
+    fun `the subscriptions card leaves out unconfirmed possible subscriptions`() = dashTest {
+        subscriptions.flow.value = listOf(
+            sub("Music", 10_99),
+            sub("Maybe", 30_00, status = SubscriptionStatus.CANDIDATE).copy(isPossible = true),
+            sub("Kept", 5_00, status = SubscriptionStatus.CONFIRMED).copy(isPossible = true)
+        )
+
+        val vm = newViewModel()
+        testScheduler.runCurrent()
+
+        assertEquals(listOf("Music", "Kept"), vm.uiState.value.subscriptions.map { it.displayName }.sortedDescending())
+        assertEquals(15_99L, vm.uiState.value.subscriptionsMonthlyCents)
+    }
+
     @Test
     fun `a layout saved before 2_8 shows the new tiles`() = dashTest {
         prefs.dashboard = Json.encodeToString(

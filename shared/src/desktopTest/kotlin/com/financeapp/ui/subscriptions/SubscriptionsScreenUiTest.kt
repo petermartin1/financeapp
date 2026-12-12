@@ -82,7 +82,8 @@ class SubscriptionsScreenUiTest {
         name: String = "Sub${++seq}",
         min: Long = median,
         max: Long = median,
-        variable: Boolean = false
+        variable: Boolean = false,
+        possible: Boolean = false
     ): Long = transaction(database) {
         DetectedSubscriptions.insert {
             it[matchKey] = payeeId?.let { p -> "payee:$p" } ?: "name:$name"
@@ -93,6 +94,7 @@ class SubscriptionsScreenUiTest {
             it[firstSeen] = 0L; it[lastSeen] = 0L
             it[nextExpectedDate] = LocalDate(2026, 1, 15).atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
             it[confidence] = 80; it[DetectedSubscriptions.isActive] = isActive
+            it[DetectedSubscriptions.isPossible] = possible
             it[createdAt] = 0L; it[updatedAt] = 0L
         }[DetectedSubscriptions.id].value.toLong()
     }
@@ -134,6 +136,36 @@ class SubscriptionsScreenUiTest {
 
         compose.onNodeWithText("$42.50").assertExists()
         compose.onNodeWithText("$98.75").assertExists()
+    }
+
+    // TODO 4.4: near-misses get their own "Possible" section and join the list once confirmed.
+    @Test
+    fun `a possible subscription is shown in its own section and confirming moves it into the list`() {
+        seed(1_599, name = "Netflix", status = SubscriptionStatus.CONFIRMED)
+        val maybe = seed(3_000, name = "Gym", possible = true)
+        show()
+
+        compose.onNodeWithText("Possible subscriptions").assertExists()
+        compose.onNodeWithText("1 subscriptions").assertExists()
+        compose.onNodeWithText("Gym").assertExists()
+
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitForIdle()
+
+        assertEquals(SubscriptionStatus.CONFIRMED, subs().single { it.id == maybe }.status)
+        compose.onNodeWithText("Possible subscriptions").assertDoesNotExist()
+        compose.onNodeWithText("2 subscriptions").assertExists()
+        compose.onNodeWithText("$45.99").assertExists()
+    }
+
+    @Test
+    fun `only possible subscriptions still shows the list, not the empty state`() {
+        seed(3_000, name = "Gym", possible = true)
+        show()
+
+        compose.onNodeWithText("No subscriptions detected yet").assertDoesNotExist()
+        compose.onNodeWithText("Possible subscriptions").assertExists()
+        compose.onNodeWithText("0 subscriptions").assertExists()
     }
 
     @Test
