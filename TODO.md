@@ -113,7 +113,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       (`INVBANKTRAN`) rows; transfers in kind, stock splits, return of capital, options and journal rows are
       counted as skipped; QIF `!Type:Invst` sections are still skipped (0.14); per-lot sale selection from the
       file (`<SELLTYPE>`/specific-lot instructions) is ignored in favour of FIFO.
-- [ ] **NEW (unnumbered) Low — Rebalancing follow-ups (after 3.4).** Investments &gt; Allocation now
+- [ ] **3.8 Low — Rebalancing follow-ups (after 3.4).** Investments &gt; Allocation now
       stores a target % per symbol and lists each symbol's drift and the buy/sell (in dollars) that
       brings it to target once the targets total 100%. Not done: targets by asset class (stocks/bonds/
       cash) instead of symbol, counting the accounts' uninvested cash, and a minimum-trade threshold.
