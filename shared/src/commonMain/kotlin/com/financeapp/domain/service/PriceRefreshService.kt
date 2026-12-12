@@ -127,6 +127,9 @@ class PriceRefreshService(
     /**
      * Clean up resources
      */
+    /** True once [shutdown] has stopped this service for good. */
+    val isShutDown: Boolean get() = !scope.isActive
+
     fun shutdown() {
         stopAutoRefresh()
         scope.cancel()

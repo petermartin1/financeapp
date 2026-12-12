@@ -76,6 +76,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.first
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 
 expect fun platformModule(): Module
 
@@ -154,8 +155,10 @@ val sharedModule = module {
     single { SecureCredentialStore() }
     single { OfxRepository(get(), get(), get(), get()) }
     single { ExportRepository(get()) }
-    single { PriceRefreshService(get(), get()) }
-    single { SnapshotScheduler(get()) }
+    // Stopped on quit only if they were ever created: resolving them before unlock would open
+    // the database (TODO 0.48). See shutdownAppServices.
+    single { PriceRefreshService(get(), get()) } onClose { it?.shutdown() }
+    single { SnapshotScheduler(get()) } onClose { it?.shutdown() }
     single { DatabaseSeeder(get()) }
 
     single { AppViewModel(get(), get(), get(), get(), get()) }

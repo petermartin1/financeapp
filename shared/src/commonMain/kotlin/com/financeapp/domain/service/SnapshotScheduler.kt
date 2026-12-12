@@ -271,6 +271,9 @@ class SnapshotScheduler(
     /**
      * Clean up resources
      */
+    /** True once [shutdown] has stopped this scheduler for good. */
+    val isShutDown: Boolean get() = !scope.isActive
+
     fun shutdown() {
         stopDailySnapshots()
         stopWeeklySnapshots()

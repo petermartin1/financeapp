@@ -79,8 +79,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Security, backup and export
 
-- [ ] **0.48 Med — Closing the window before unlock throws.** `Main.kt:32-37` resolves
-      `PriceRefreshService` (→ DB) on quit. Use `getOrNull` + `runCatching`; always `exitApplication()`.
 - [ ] **0.49 Med — Transaction export drops splits and transfer info** *(test ready)* (`data/backup/ExportRepository.kt:32-65,103-122`).
       Write one row per split and a transfer-account column.
 - [ ] **0.50 Med — CSV export allows formula injection** *(test ready)* and doesn't quote `\r` (`ExportRepository.kt:261-267`).
