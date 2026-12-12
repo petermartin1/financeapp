@@ -300,6 +300,17 @@ class TransactionRepositoryImpl(
             Categories.selectAll().where { Categories.id eq id.toInt() }.any()
         }
 
+        // An imported row moved into an account that already holds the same bank row would trip
+        // the unique (account, import id) index with a raw DB error (TODO 0.70); say why instead.
+        transaction.importId?.let { importId ->
+            val clash = Transactions.selectAll().where {
+                (Transactions.accountId eq transaction.accountId.toInt()) and
+                    (Transactions.importId eq importId) and
+                    (Transactions.id neq transaction.id.toInt())
+            }.any()
+            if (clash) throw DuplicateImportIdException()
+        }
+
         Transactions.update({ Transactions.id eq transaction.id.toInt() }) {
             it[accountId] = transaction.accountId.toInt()
             it[date] = dateMillis
@@ -601,3 +612,9 @@ class TransactionRepositoryImpl(
             .map { it[SplitItems.transactionId].value.toLong() }
             .toSet()
 }
+
+/** Thrown when an edit would put an imported row into an account that already has that bank row (TODO 0.70). */
+class DuplicateImportIdException : IllegalStateException(
+    "That account already has this imported transaction, so moving it there would duplicate it. " +
+        "Delete one of the two copies instead."
+)

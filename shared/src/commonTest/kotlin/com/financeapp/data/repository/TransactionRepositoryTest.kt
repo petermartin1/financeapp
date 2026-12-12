@@ -873,4 +873,43 @@ class TransactionRepositoryTest {
         val date = TestDataFactory.createTestTransaction(accountId = testAccountId).date
         assertEquals(expected, flags(repository.getTransactionsWithDetailsByDateRange(date, date).first()))
     }
+
+    // TODO 0.70: moving an imported row into an account that already holds the same bank row.
+    @Test
+    fun `moving an imported transaction onto an account that already has its import id fails with a clear message`() = runTest {
+        val other = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Other"))
+        repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = other, amount = -700, importId = "FIT-1"))
+        val movedId = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -700, importId = "FIT-1", memo = "wrong account")
+        )
+        val moved = repository.getTransactionById(movedId)!!
+
+        val error = assertFailsWith<DuplicateImportIdException> {
+            repository.updateTransaction(moved.copy(accountId = other))
+        }
+        assertTrue("already has this imported transaction" in error.message.orEmpty(), error.message)
+        assertEquals(testAccountId, repository.getTransactionById(movedId)!!.accountId, "nothing was written")
+    }
+
+    @Test
+    fun `moving an imported transaction to an account without that import id keeps the id`() = runTest {
+        val other = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Other"))
+        val movedId = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -700, importId = "FIT-2")
+        )
+        repository.updateTransaction(repository.getTransactionById(movedId)!!.copy(accountId = other))
+
+        val after = repository.getTransactionById(movedId)!!
+        assertEquals(other, after.accountId)
+        assertEquals("FIT-2", after.importId)
+    }
+
+    @Test
+    fun `re-saving an imported transaction in its own account is not a conflict`() = runTest {
+        val id = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -700, importId = "FIT-3")
+        )
+        repository.updateTransaction(repository.getTransactionById(id)!!.copy(memo = "edited"))
+        assertEquals("edited", repository.getTransactionById(id)!!.memo)
+    }
 }

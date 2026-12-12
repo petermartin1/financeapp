@@ -52,10 +52,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       a transaction's amount can't be edited (delete and re-add loses reconcile state; needs rules for splits,
       transfers' other side and reconciled rows). The $10M "1.0E7" input bug and the opening-balance field are fixed.
 
-- [ ] **0.70 Low — Moving an imported transaction into an account that already holds its import id fails to save.**
-      Since 0.18 added the unique (account, import id) constraint, editing a transaction's account to one that already
-      has a row with the same `importId` throws a DB error instead of saving. Rare (imported into the wrong
-      account, then moved). Detect it in `updateTransaction` and show a clear message, or clear the moved row's import id.
 
 ### Security, backup and export
 
