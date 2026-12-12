@@ -1,0 +1,151 @@
+package com.financeapp.ui.alerts
+
+import com.financeapp.domain.model.AccountType
+import com.financeapp.domain.model.AccountWithBalance
+import com.financeapp.domain.model.BudgetWithSpending
+import com.financeapp.domain.model.DetectedSubscription
+import com.financeapp.domain.model.ScheduledTransactionWithDetails
+import com.financeapp.domain.model.SubscriptionStatus
+import com.financeapp.domain.model.Transaction
+import com.financeapp.domain.recurrence.nextRecurrenceDate
+import com.financeapp.ui.scheduled.DueOccurrence
+import com.financeapp.ui.scheduled.SCHEDULED_IMPORT_ID_PREFIX
+import com.financeapp.ui.scheduled.occurrencesNotYetRecorded
+import com.financeapp.ui.scheduled.scheduledOccurrenceImportId
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+
+/** Something on the dashboard that needs the user's attention (TODO 4.2). Amounts are cents. */
+sealed interface Alert {
+    /** A scheduled outflow due within [BILL_DUE_WINDOW_DAYS], or due earlier and not yet entered ([isOverdue]). */
+    data class BillDue(
+        val scheduledId: Long,
+        val description: String,
+        val accountName: String,
+        val amount: Long,
+        val dueDate: LocalDate,
+        val isOverdue: Boolean
+    ) : Alert
+
+    /** A budget for the current month whose spending is past what is available (budget plus carryover). */
+    data class BudgetOverspent(val categoryName: String, val spent: Long, val available: Long) : Alert
+
+    /** An active checking, savings or cash account below [LOW_BALANCE_THRESHOLD_CENTS]. */
+    data class LowBalance(val accountId: Long, val accountName: String, val balance: Long) : Alert
+
+    /** A confirmed subscription whose latest charge, within the last cadence period, is higher than the one before. */
+    data class SubscriptionPriceIncrease(
+        val name: String,
+        val previousAmount: Long,
+        val newAmount: Long,
+        val chargedOn: LocalDate
+    ) : Alert
+}
+
+/** Bills due this many days ahead (inclusive) are shown. */
+const val BILL_DUE_WINDOW_DAYS = 7
+
+/** Checking, savings and cash accounts below this balance are flagged. */
+const val LOW_BALANCE_THRESHOLD_CENTS = 100_00L
+
+private val CASH_ACCOUNT_TYPES = setOf(AccountType.CHECKING, AccountType.SAVINGS, AccountType.CASH)
+
+/**
+ * Builds the dashboard alert list, most urgent first: overdue bills, low balances, bills due
+ * soon (by date), overspent budgets, then subscription price increases.
+ *
+ * [budgets] should be the current month's. Overdue detection uses the same "already entered or
+ * imported" matching as the Scheduled screen's "Enter due", so a bill the bank import already
+ * recorded is not reported.
+ */
+fun computeAlerts(
+    today: LocalDate,
+    accounts: List<AccountWithBalance>,
+    scheduled: List<ScheduledTransactionWithDetails>,
+    budgets: List<BudgetWithSpending>,
+    subscriptions: List<DetectedSubscription>,
+    transactions: List<Transaction>
+): List<Alert> {
+    val bills = billAlerts(today, scheduled, transactions)
+    val (overdue, upcoming) = bills.partition { it.isOverdue }
+
+    val lowBalances = accounts
+        .filter { it.account.isActive && it.account.type in CASH_ACCOUNT_TYPES && it.balance < LOW_BALANCE_THRESHOLD_CENTS }
+        .sortedBy { it.balance }
+        .map { Alert.LowBalance(it.account.id, it.account.name, it.balance) }
+
+    val overspent = budgets
+        .filter { it.spent > it.available }
+        .map { Alert.BudgetOverspent(it.categoryName, it.spent, it.available) }
+
+    return overdue.sortedBy { it.dueDate } +
+        lowBalances +
+        upcoming.sortedBy { it.dueDate } +
+        overspent +
+        priceIncreaseAlerts(today, subscriptions, transactions)
+}
+
+private fun billAlerts(
+    today: LocalDate,
+    scheduled: List<ScheduledTransactionWithDetails>,
+    transactions: List<Transaction>
+): List<Alert.BillDue> {
+    val windowEnd = today.plus(BILL_DUE_WINDOW_DAYS, DateTimeUnit.DAY)
+    val byAccount = transactions.groupBy { it.accountId }
+    return scheduled.mapNotNull { item ->
+        val s = item.scheduled
+        if (!s.isActive || s.amount >= 0) return@mapNotNull null
+        val description = item.payeeName ?: s.memo ?: "Scheduled transaction"
+        fun alert(date: LocalDate, overdue: Boolean) =
+            Alert.BillDue(s.id, description, item.accountName, s.amount, date, overdue)
+
+        val anchorDay = s.dayOfMonth ?: s.nextDate.dayOfMonth
+        val past = mutableListOf<DueOccurrence>()
+        var upcoming: LocalDate? = null
+        var date = s.nextDate
+        while (date <= windowEnd && (s.endDate == null || date <= s.endDate)) {
+            if (date < today) {
+                val millis = date.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+                past += DueOccurrence(date, scheduledOccurrenceImportId(s.id, millis))
+            } else {
+                upcoming = date
+                break
+            }
+            date = nextRecurrenceDate(date, s.frequency, anchorDay)
+        }
+        if (past.isNotEmpty()) {
+            val existing = byAccount[s.accountId].orEmpty()
+            val postedIds = existing.mapNotNull { it.importId }.filter { it.startsWith(SCHEDULED_IMPORT_ID_PREFIX) }.toSet()
+            val unrecorded = occurrencesNotYetRecorded(s, past.filter { it.importId !in postedIds }, existing)
+            unrecorded.minOfOrNull { it.date }?.let { return@mapNotNull alert(it, overdue = true) }
+        }
+        upcoming?.let { alert(it, overdue = false) }
+    }
+}
+
+private fun priceIncreaseAlerts(
+    today: LocalDate,
+    subscriptions: List<DetectedSubscription>,
+    transactions: List<Transaction>
+): List<Alert.SubscriptionPriceIncrease> {
+    val chargesByPayee = transactions
+        .filter { it.payeeId != null && it.amount < 0 && it.transferId == null }
+        .groupBy { it.payeeId!! }
+    return subscriptions.mapNotNull { sub ->
+        if (sub.status != SubscriptionStatus.CONFIRMED || !sub.isActive) return@mapNotNull null
+        val charges = sub.payeeId?.let { chargesByPayee[it] }
+            ?.sortedWith(compareBy<Transaction>({ it.date }, { it.id }))
+            ?: return@mapNotNull null
+        if (charges.size < 2) return@mapNotNull null
+        val latest = charges[charges.size - 1]
+        val previous = charges[charges.size - 2]
+        val recent = latest.date >= today.minus(sub.cadence.days, DateTimeUnit.DAY)
+        if (recent && -latest.amount > -previous.amount) {
+            Alert.SubscriptionPriceIncrease(sub.displayName, -previous.amount, -latest.amount, latest.date)
+        } else null
+    }
+}
