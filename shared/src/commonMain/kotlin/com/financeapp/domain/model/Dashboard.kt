@@ -1,5 +1,8 @@
 package com.financeapp.domain.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class DashboardWidgetType {
     NET_WORTH,
     ACCOUNTS_SUMMARY,
@@ -8,6 +11,7 @@ enum class DashboardWidgetType {
     SPENDING_BY_CATEGORY
 }
 
+@Serializable
 data class DashboardWidget(
     val id: String,
     val type: DashboardWidgetType,
@@ -15,6 +19,7 @@ data class DashboardWidget(
     val order: Int
 )
 
+@Serializable
 data class DashboardConfig(
     val widgets: List<DashboardWidget> = defaultWidgets()
 )

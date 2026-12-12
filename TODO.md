@@ -43,14 +43,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.38 Med — "Use" on a template does nothing but switch screens** (`App.kt:390-396`). Open
-      `AddTransactionDialog` pre-filled, or hide the action.
-- [ ] **0.44 Low — Misc (remaining; each needs a product decision).** Manual prices are overwritten by the
-      next auto-refresh (`InvestmentRepositoryImpl.updatePrice`; needs a "manual" flag on the price row, i.e. a
-      schema change, and a rule for when a quote may replace it); legacy holdings converted to lots get today as the
-      acquired date (`ensureLotsExist`; there is no stored purchase date to use, so pick a fallback or ask the user);
-      a transaction's amount can't be edited (delete and re-add loses reconcile state; needs rules for splits,
-      transfers' other side and reconciled rows). The $10M "1.0E7" input bug and the opening-balance field are fixed.
 
 
 ### Security, backup and export
@@ -60,15 +52,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
 
-- [ ] **0.59 Med — The dashboard layout can't be customized or saved.** `DashboardScreen` never
-      calls `onCustomize`, so the dialog can't open (`AppUiTest`), and `DashboardConfig`/`DashboardWidget`
-      aren't `@Serializable`, so every toggle or reorder throws and shows an error
-      (`DashboardViewModelWidgetsTest`).
-- [ ] **0.60 Low — Bulk "Mark Uncleared" is unreachable.** `BulkActionToolbarExtended` takes
-      `onMarkUncleared` but renders no control (`BulkActionToolbarUiTest`). The screen-side reconciled
-      confirm (0.33) is already wired, so only the toolbar button is missing.
-- [ ] **0.64 Med — The navigation rail doesn't scroll.** In a 768px-tall window Investments, Import,
-      Connections, Backup and Settings are clipped off and can't be clicked (`AppNavigationRailUiTest`).
 
 ## 1. Bugs and small fixes
 

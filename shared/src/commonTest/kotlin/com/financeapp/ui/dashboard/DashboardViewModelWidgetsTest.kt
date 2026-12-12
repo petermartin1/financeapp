@@ -22,7 +22,6 @@ import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -93,7 +92,6 @@ class DashboardViewModelWidgetsTest {
         assertEquals(listOf("net_worth", "accounts", "recent", "budget", "spending"), vm.enabledIds())
     }
 
-    @Ignore("BUG NEW: DashboardConfig/DashboardWidget aren't @Serializable, so encodeToString throws; layout changes are never saved and each toggle reports an error")
     @Test
     fun `a hidden widget stays hidden for the next session`() = dashTest {
         val first = newViewModel()
@@ -117,7 +115,6 @@ class DashboardViewModelWidgetsTest {
         assertEquals(before, vm.uiState.value.dashboardConfig)
     }
 
-    @Ignore("BUG NEW: DashboardConfig/DashboardWidget aren't @Serializable, so a new widget order is never saved")
     @Test
     fun `a new widget order is saved`() = dashTest {
         val vm = newViewModel()
@@ -148,7 +145,6 @@ class DashboardViewModelWidgetsTest {
         assertEquals(listOf("net_worth", "accounts", "recent", "budget", "spending"), vm.enabledIds())
     }
 
-    @Ignore("BUG NEW: DashboardConfig isn't @Serializable; saving the layout throws and the error is shown to the user")
     @Test
     fun `toggling a widget saves the layout without reporting an error`() = dashTest {
         val reported = mutableListOf<String>()

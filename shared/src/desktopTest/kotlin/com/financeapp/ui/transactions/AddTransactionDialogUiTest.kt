@@ -51,7 +51,7 @@ class AddTransactionDialogUiTest {
     private val checking = TestDataFactory.createTestAccount(id = 1, name = "Checking")
     private val savings = TestDataFactory.createTestAccount(id = 2, name = "Savings")
 
-    private fun show(accounts: List<Account> = emptyList(), currentAccountId: Long = 1) {
+    private fun show(accounts: List<Account> = emptyList(), currentAccountId: Long = 1, prefill: TransactionPrefill? = null) {
         compose.setContent {
             MaterialTheme {
                 AddTransactionDialog(
@@ -61,7 +61,8 @@ class AddTransactionDialogUiTest {
                     },
                     currentAccountId = currentAccountId,
                     accounts = accounts,
-                    onTransfer = { amount, to, memo, date -> transfers += Transfer(amount, to, memo, date) }
+                    onTransfer = { amount, to, memo, date -> transfers += Transfer(amount, to, memo, date) },
+                    prefill = prefill
                 )
             }
         }
@@ -73,6 +74,16 @@ class AddTransactionDialogUiTest {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
     private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+
+    @Test
+    fun aPrefillWithAPositiveAmountStartsAsIncomeWithItsMemo() {
+        show(prefill = TransactionPrefill(amount = 2_500, memo = "Refund"))
+        add().performClick()
+
+        val c = confirmed.single()
+        assertEquals(2_500L, c.amount)
+        assertEquals("Refund", c.memo)
+    }
 
     @Test
     fun addIsDisabledUntilAPositiveAmountIsTyped() {

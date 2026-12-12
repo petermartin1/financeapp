@@ -52,6 +52,19 @@ fun DashboardScreen(
                 .filter { it.enabled }
                 .sortedBy { it.order }
 
+            item(key = "customize") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onCustomize) {
+                        Icon(Icons.Default.Tune, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Customize")
+                    }
+                }
+            }
+
             items(enabledWidgets) { widget ->
                 when (widget.type) {
                     DashboardWidgetType.NET_WORTH -> {

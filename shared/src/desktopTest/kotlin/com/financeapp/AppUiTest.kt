@@ -9,6 +9,10 @@ import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.di.sharedModule
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.CategoryRepository
+import com.financeapp.domain.repository.PayeeRepository
+import com.financeapp.domain.repository.TemplateRepository
+import com.financeapp.domain.model.Payee
+import com.financeapp.domain.model.TransactionTemplate
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.test.TestDataFactory
 import com.financeapp.domain.service.PriceRefreshService
@@ -34,7 +38,6 @@ import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -271,7 +274,46 @@ class AppUiTest {
         compose.waitUntil(UI_WAIT_MS) { shown("Search Transactions") }
     }
 
-    @Ignore("BUG NEW: DashboardScreen never calls onCustomize, so the Customize Dashboard dialog can't be opened")
+    @Test
+    fun `using a template opens Add Transaction pre-filled, and adding saves it to the template's account`() {
+        // Regression (TODO 0.38): "Use" only switched to the register; nothing was pre-filled.
+        existingVault()
+        startApp()
+        val checking = seedChecking()
+        runBlocking {
+            val payeeId = koin.get<PayeeRepository>().insertPayee(Payee(name = "Landlord"))
+            val categoryId = koin.get<CategoryRepository>().insertCategory(TestDataFactory.createTestCategory(name = "Flat Rent"))
+            koin.get<TemplateRepository>().insertTemplate(
+                TransactionTemplate(
+                    name = "Rent", accountId = checking, payeeId = payeeId, categoryId = categoryId,
+                    amount = -95_050, memo = "Monthly rent"
+                )
+            )
+        }
+        compose.waitUntil(10_000) { shown("Enter your master password") }
+        unlock()
+
+        railItem("Templates").performClick()
+        compose.waitUntil(10_000) { shown("Rent") }
+        compose.onAllNodes(hasClickAction() and hasText("Rent"))[0].performClick()
+        compose.waitUntil(10_000) { shown("Add Transaction") }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasSetTextAction() and hasText("Payee") and hasText("Landlord")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Category") and hasText("Flat Rent")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasSetTextAction() and hasText("Amount") and hasText("950.50")).assertExists()
+        compose.onNode(hasSetTextAction() and hasText("Memo (optional)") and hasText("Monthly rent")).assertExists()
+
+        button("Add").performClick()
+        compose.waitUntil(10_000) { !shown("Add Transaction") }
+        val txns = koin.get<TransactionRepository>()
+        compose.waitUntil(10_000) { runBlocking { txns.getTransactionsByAccount(checking).first().size == 2 } }
+        val added = runBlocking { txns.getTransactionsByAccount(checking).first() }.single { it.memo == "Monthly rent" }
+        assertEquals(-95_050L, added.amount)
+    }
+
     @Test
     fun `the dashboard can be customised`() {
         existingVault()

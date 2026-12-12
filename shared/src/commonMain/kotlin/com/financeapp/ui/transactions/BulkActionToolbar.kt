@@ -1,7 +1,9 @@
 package com.financeapp.ui.transactions
 
 import androidx.compose.animation.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -169,10 +171,11 @@ fun BulkActionToolbarExtended(
                     }
                 }
 
-                // Action chips
+                // Action chips (scroll rather than clip on narrow windows)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -200,6 +203,15 @@ fun BulkActionToolbarExtended(
                         label = { Text("Clear") },
                         leadingIcon = {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    )
+
+                    // Mark Uncleared (the screen confirms first if any are reconciled)
+                    AssistChip(
+                        onClick = onMarkUncleared,
+                        label = { Text("Mark Uncleared") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     )
 
