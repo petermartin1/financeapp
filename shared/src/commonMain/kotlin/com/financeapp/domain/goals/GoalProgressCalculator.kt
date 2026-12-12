@@ -46,16 +46,17 @@ object GoalProgressCalculator {
 
         if (deadlineMs == null) return GoalProgress(current, percent, remaining, isComplete, null, null)
         if (isComplete) return GoalProgress(current, percent, remaining, true, 0, true)
-        // The deadline is a calendar date stored as UTC midnight (TODO 0.10); it arrives at the
-        // start of that day in the user's zone, not at UTC midnight.
+        // The deadline is a calendar date stored as UTC midnight (TODO 0.10). The whole deadline
+        // day still counts as on time: the goal is past due only once the user's local date is
+        // after it (TODO 0.28), not from local midnight at the start of the day.
         val deadlineDate = deadlineMs.toCalendarDate()
         val deadlineStartMs = deadlineDate.atStartOfDayIn(timeZone).toEpochMilliseconds()
-        if (nowMs >= deadlineStartMs) {
+        val nowDate = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
+        if (nowDate > deadlineDate) {
             // Past deadline with money still to save: the whole remainder is due now.
             return GoalProgress(current, percent, remaining, false, remaining, false, isPastDeadline = true)
         }
 
-        val nowDate = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
         val monthsLeft = nowDate.monthsUntil(deadlineDate).coerceAtLeast(1).toLong()
         val neededPerMonth = (remaining + monthsLeft - 1) / monthsLeft   // ceil: never undershoot
 

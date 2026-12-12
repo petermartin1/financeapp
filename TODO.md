@@ -39,8 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.28 Low — Goal is "past deadline" all of its deadline day** (`GoalProgressCalculator.kt:47`,
-      `nowMs >= deadlineMs` at local midnight). Compare local dates.
 
 ### Data integrity and broken flows
 

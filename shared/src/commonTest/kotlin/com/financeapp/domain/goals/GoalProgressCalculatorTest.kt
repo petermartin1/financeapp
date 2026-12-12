@@ -3,6 +3,7 @@ package com.financeapp.domain.goals
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toInstant
 import kotlin.test.*
 
 class GoalProgressCalculatorTest {
@@ -100,6 +101,32 @@ class GoalProgressCalculatorTest {
             createdAtMs = ms(2026, 1, 1), deadlineMs = ms(2027, 1, 1), nowMs = ms(2026, 7, 1), timeZone = tz
         )
         assertFalse(p.isPastDeadline)
+    }
+
+    // TODO 0.28: the whole deadline day is on time, in the user's zone.
+    @Test
+    fun `a goal is not past deadline during its deadline day`() {
+        val la = TimeZone.of("America/Los_Angeles")
+        val deadline = LocalDate(2026, 6, 1).atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+        val created = LocalDate(2026, 1, 1).atStartOfDayIn(la).toEpochMilliseconds()
+        fun at(day: Int, hour: Int) =
+            kotlinx.datetime.LocalDateTime(2026, 6, day, hour, 0).toInstant(la).toEpochMilliseconds()
+
+        for (hour in listOf(0, 12, 23)) {
+            val p = GoalProgressCalculator.calculate(
+                targetCents = 100_000, balanceCents = 40_000,
+                createdAtMs = created, deadlineMs = deadline, nowMs = at(1, hour), timeZone = la
+            )
+            assertFalse(p.isPastDeadline, "deadline day at ${hour}:00 must not be past deadline")
+            assertEquals(60_000, p.neededPerMonthCents, "the remainder is due by today")
+            assertEquals(false, p.onTrack)
+        }
+
+        val nextDay = GoalProgressCalculator.calculate(
+            targetCents = 100_000, balanceCents = 40_000,
+            createdAtMs = created, deadlineMs = deadline, nowMs = at(2, 0), timeZone = la
+        )
+        assertTrue(nextDay.isPastDeadline, "the day after the deadline is past deadline")
     }
 
     @Test
