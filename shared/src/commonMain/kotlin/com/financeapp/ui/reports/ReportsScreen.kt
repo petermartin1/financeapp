@@ -108,7 +108,8 @@ fun ReportsScreen(
                         monthNames = monthNames
                     )
                     ReportType.NET_WORTH -> NetWorthReportView(
-                        report = uiState.netWorthReport
+                        report = uiState.netWorthReport,
+                        monthNames = monthNames
                     )
                 }
             }
@@ -596,14 +597,15 @@ private fun MonthlyTrendItem(
 
 @Composable
 private fun NetWorthReportView(
-    report: NetWorthReport
+    report: NetWorthReport,
+    monthNames: List<String>
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
     ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -630,6 +632,19 @@ private fun NetWorthReportView(
                         MaterialTheme.colorScheme.primary
                     else
                         MaterialTheme.colorScheme.error
+                )
+            }
+        }
+        // Month-end history (0.26); a single point is no trend, so the chart needs two.
+        if (report.history.size > 1) {
+            ChartCard(title = "Month-end net worth") {
+                SimpleLineChart(
+                    labels = report.history.map { point ->
+                        val name = monthNames[point.month - 1]
+                        if (point.month == 1) "$name '${(point.year % 100).toString().padStart(2, '0')}" else name
+                    },
+                    values = report.history.map { it.netWorth / 100f },
+                    modifier = Modifier.fillMaxWidth().height(240.dp)
                 )
             }
         }

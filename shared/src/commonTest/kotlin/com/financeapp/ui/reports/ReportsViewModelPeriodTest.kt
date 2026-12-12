@@ -1,16 +1,24 @@
 package com.financeapp.ui.reports
 
+import com.financeapp.data.quotes.HistoricalPrice
+import com.financeapp.data.quotes.StockQuote
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.CategoryRepositoryImpl
+import com.financeapp.data.repository.InvestmentRepositoryImpl
+import com.financeapp.data.repository.PerformanceRepositoryImpl
 import com.financeapp.data.repository.TagRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.Holding
+import com.financeapp.domain.model.PortfolioSnapshot
 import com.financeapp.domain.model.ReportPeriod
 import com.financeapp.domain.model.ReportType
 import com.financeapp.domain.model.SplitItem
 import com.financeapp.domain.model.Tag
 import com.financeapp.domain.model.TransactionWithDetails
+import com.financeapp.domain.repository.PerformanceRepository
+import com.financeapp.domain.repository.QuoteRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.clearAllTables
@@ -20,15 +28,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -257,7 +267,6 @@ class ReportsViewModelPeriodTest {
         assertEquals(3_765_44L, report.history.last().netWorth)
     }
 
-    @Ignore("BUG 0.26: Net Worth Trend only ever has the current month's point, so it shows no trend")
     @Test
     fun `net worth trend includes earlier month-end balances`() = runTest(dispatcher, timeout = 10.seconds) {
         checking = accounts.insertAccount(TestDataFactory.createTestAccount())
@@ -270,6 +279,61 @@ class ReportsViewModelPeriodTest {
 
         val january = vm.uiState.value.netWorthReport.history.firstOrNull { it.year == 2026 && it.month == 1 }
         assertEquals(1_000_00L, january?.netWorth)
+    }
+
+    @Test
+    fun `past month-ends value holdings at that month's portfolio snapshot`() = runTest(dispatcher, timeout = 10.seconds) {
+        checking = accounts.insertAccount(TestDataFactory.createTestAccount())
+        val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage", type = AccountType.INVESTMENT))
+        spend(+1_000_00, LocalDate(2026, 1, 10), null)
+        val investments = InvestmentRepositoryImpl(database, dispatcher)
+        investments.insertHolding(Holding(accountId = brokerage, symbol = "VTI", name = null, shares = 10.0, costBasis = 2_000_00))
+        investments.updatePrice("VTI", 250_00, date = 1L)
+        val janSnapshot = PortfolioSnapshot(
+            date = LocalDate(2026, 1, 20).atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
+            totalValue = 1_800_00, totalCostBasis = 2_000_00, totalGainLoss = -200_00
+        )
+        val performance = object : PerformanceRepository by PerformanceRepositoryImpl(database, investments, NoQuotes()) {
+            override fun getPortfolioSnapshots(startDate: Long, endDate: Long): Flow<List<PortfolioSnapshot>> =
+                flowOf(listOf(janSnapshot).filter { it.date in startDate..endDate })
+        }
+
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, performance, today = { LocalDate(2026, 3, 15) })
+            .also { viewModel = it }
+        vm.setReportType(ReportType.NET_WORTH)
+        settle()
+
+        val history = vm.uiState.value.netWorthReport.history
+        assertEquals(listOf(1, 2, 3), history.map { it.month }, "no empty months before the first transaction")
+        assertEquals(listOf(2_800_00L, 2_800_00L, 3_500_00L), history.map { it.netWorth })
+    }
+
+    @Test
+    fun `without snapshots past month-ends hold the holdings at today's value`() = runTest(dispatcher, timeout = 10.seconds) {
+        checking = accounts.insertAccount(TestDataFactory.createTestAccount())
+        val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage", type = AccountType.INVESTMENT))
+        spend(+1_000_00, LocalDate(2025, 11, 10), null)
+        spend(-200_00, LocalDate(2026, 2, 1), null)
+        val investments = InvestmentRepositoryImpl(database, dispatcher)
+        investments.insertHolding(Holding(accountId = brokerage, symbol = "VTI", name = null, shares = 10.0, costBasis = 2_000_00))
+        investments.updatePrice("VTI", 250_00, date = 1L)
+
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { LocalDate(2026, 3, 15) })
+            .also { viewModel = it }
+        vm.setReportType(ReportType.NET_WORTH)
+        settle()
+
+        val history = vm.uiState.value.netWorthReport.history
+        assertEquals(listOf(11 to 3_500_00L, 12 to 3_500_00L, 1 to 3_500_00L, 2 to 3_300_00L, 3 to 3_300_00L), history.map { it.month to it.netWorth })
+    }
+
+    private class NoQuotes : QuoteRepository {
+        override suspend fun refreshAllPrices(): Map<String, Result<StockQuote>> = emptyMap()
+        override suspend fun refreshPrice(symbol: String): Result<StockQuote> = Result.failure(UnsupportedOperationException())
+        override suspend fun fetchPriceHistory(symbol: String, days: Int): Result<List<HistoricalPrice>> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun getLastRefreshTime(): Long? = null
+        override suspend fun setLastRefreshTime(timestamp: Long) {}
     }
 
     @Test

@@ -168,7 +168,7 @@ val sharedModule = module {
     factory { ReconcileViewModel(get<TransactionRepository>(), get<AccountRepository>()) }
     single { ScheduledViewModel(get<ScheduledTransactionRepository>(), get<TransactionRepository>(), get<AccountRepository>()) }
     factory { BudgetViewModel(get()) }
-    single { ReportsViewModel(get<TransactionRepository>(), get<AccountRepository>(), get<CategoryRepository>(), get<TagRepository>(), get<InvestmentRepository>()) }
+    single { ReportsViewModel(get<TransactionRepository>(), get<AccountRepository>(), get<CategoryRepository>(), get<TagRepository>(), get<InvestmentRepository>(), get<PerformanceRepository>()) }
     single { BackupViewModel(get(), getOrNull()) }
     factory { PayeeManagementViewModel(get(), get(), get(), get(), get()) }
     single { InvestmentViewModel(get(), get(), get()) }
