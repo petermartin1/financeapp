@@ -2,6 +2,7 @@ package com.financeapp.domain.model
 
 import com.financeapp.domain.reporting.SpendingDetailLine
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 
 data class CategorySpending(
     val categoryId: Long,
@@ -36,8 +37,27 @@ data class SpendingReport(
 data class IncomeExpenseReport(
     val monthlyTrends: List<MonthlyTrend>,
     val totalIncome: Long,
-    val totalExpenses: Long
+    val totalExpenses: Long,
+    /** Drill-down lines behind each month's bars (TODO 2.7). */
+    val detailByMonth: Map<YearMonth, IncomeExpenseMonthDetail> = emptyMap(),
+    /** Names of every category, so drill-down lines can say where they were filed. */
+    val categoryNames: Map<Long, String> = emptyMap()
 )
+
+/**
+ * One month's lines behind its income and expense bars (TODO 2.7), newest first, signs kept: a
+ * clawback is a negative income line and a refund a positive expense line.
+ */
+data class IncomeExpenseMonthDetail(
+    val income: List<SpendingDetailLine> = emptyList(),
+    val expenses: List<SpendingDetailLine> = emptyList()
+) {
+    /** Equals the month's income bar. */
+    val incomeTotal: Long get() = income.sumOf { it.lineAmountCents }
+
+    /** Equals the month's expense bar (money spent, net of refunds). */
+    val expenseTotal: Long get() = -expenses.sumOf { it.lineAmountCents }
+}
 
 data class NetWorthReport(
     val history: List<NetWorthPoint>,
