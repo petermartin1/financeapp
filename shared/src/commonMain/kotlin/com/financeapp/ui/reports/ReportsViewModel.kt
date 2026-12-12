@@ -5,6 +5,10 @@ import com.financeapp.ui.supervisedViewModelScope
 import com.financeapp.domain.model.*
 import com.financeapp.domain.reporting.expandSpendingDetailLines
 import com.financeapp.domain.reporting.rootCategoryId
+import com.financeapp.domain.reporting.buildTaxSummary
+import com.financeapp.domain.reporting.taxSummaryCsv
+import com.financeapp.domain.reporting.taxSummaryFileName
+import com.financeapp.SaveOutcome
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.AccountRepository
@@ -58,6 +62,10 @@ class ReportsViewModel(
         // elsewhere (M18); drop(1) skips the current value, which the load above already covers.
         scope.launch {
             transactionRepository.transactionChanges.drop(1).collect { loadReport() }
+        }
+        // Likewise for category edits, e.g. a category newly marked tax-related (TODO 2.4).
+        scope.launch {
+            categoryRepository.getAllCategories().drop(1).collect { loadReport() }
         }
     }
 
@@ -120,6 +128,13 @@ class ReportsViewModel(
                         val report = loadIncomeExpenseReport(monthStart, endDate)
                         _uiState.value = _uiState.value.copy(
                             incomeExpenseReport = report,
+                            isLoading = false
+                        )
+                    }
+                    ReportType.TAX_SUMMARY -> {
+                        val report = loadTaxSummary(ReportDateRange(startDate, endDate))
+                        _uiState.value = _uiState.value.copy(
+                            taxSummaryReport = report,
                             isLoading = false
                         )
                     }
@@ -225,6 +240,38 @@ class ReportsViewModel(
             monthlyTrends = monthlyTrends,
             totalIncome = totalIncome,
             totalExpenses = totalExpenses
+        )
+    }
+
+    private suspend fun loadTaxSummary(range: ReportDateRange): TaxSummaryReport {
+        val transactions = transactionRepository.getTransactionsWithDetailsByDateRange(range.start, range.end).first()
+        val splitsByTransactionId =
+            transactionRepository.getSplitsByTransactionIds(transactions.map { it.transaction.id })
+        val categories = categoryRepository.getAllCategories().first()
+        return buildTaxSummary(range, expandSpendingDetailLines(transactions, splitsByTransactionId), categories)
+    }
+
+    /**
+     * Saves the shown tax summary as CSV through [save] (which asks where), and sets
+     * [ReportsUiState.exportMessage] to what happened; a cancelled save clears it (TODO 2.4).
+     */
+    fun exportTaxSummary(save: (content: String, filename: String) -> SaveOutcome) {
+        val report = _uiState.value.taxSummaryReport
+        val range = report.range ?: return
+        val filename = taxSummaryFileName(range)
+        val outcome = try {
+            save(taxSummaryCsv(report), filename)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SaveOutcome.FAILED
+        }
+        _uiState.value = _uiState.value.copy(
+            exportMessage = when (outcome) {
+                SaveOutcome.SAVED -> "Saved $filename"
+                SaveOutcome.FAILED -> "Couldn't save the tax summary."
+                SaveOutcome.CANCELLED -> null
+            }
         )
     }
 
@@ -344,6 +391,9 @@ data class ReportsUiState(
     val spendingReport: SpendingReport = SpendingReport(emptyList(), 0),
     val incomeExpenseReport: IncomeExpenseReport = IncomeExpenseReport(emptyList(), 0, 0),
     val netWorthReport: NetWorthReport = NetWorthReport(emptyList(), 0),
+    val taxSummaryReport: TaxSummaryReport = TaxSummaryReport(),
+    /** The result of the last tax summary export, shown under its button; null = nothing to say. */
+    val exportMessage: String? = null,
     val isLoading: Boolean = true,
     /** Drill-down selection: key into detailLinesByCategory (0L = Uncategorized); null = none. */
     val selectedSpendingCategoryId: Long? = null

@@ -407,4 +407,18 @@ class CategoriesViewModelTest {
         assertEquals(parentId, child2.parentId)
 
     }
+
+    @Test
+    fun `setTaxRelated flags and unflags a category`() = runTest(timeout = 10.seconds) {
+        categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Charity"))
+        categoryRepository.notifyCategoriesChanged()
+        val charity = waitForState { it.categories.size == 1 }.categories[0]
+        assertFalse(charity.isTaxRelated)
+
+        viewModel.setTaxRelated(charity, true)
+        assertTrue(waitForState { it.categories.singleOrNull()?.isTaxRelated == true }.categories[0].isTaxRelated)
+
+        viewModel.setTaxRelated(charity, false)
+        waitForState { it.categories.singleOrNull()?.isTaxRelated == false }
+    }
 }

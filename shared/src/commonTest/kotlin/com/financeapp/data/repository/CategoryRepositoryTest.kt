@@ -550,4 +550,18 @@ class CategoryRepositoryTest {
 
         assertEquals(1, notified)
     }
+
+    @Test
+    fun `the tax-related flag is saved, read back and can be cleared`() = runTest {
+        val id = repository.insertCategory(
+            Category(name = "Charity", type = CategoryType.EXPENSE, isTaxRelated = true)
+        )
+        assertEquals(true, repository.getCategoryById(id)?.isTaxRelated)
+
+        repository.updateCategory(repository.getCategoryById(id)!!.copy(isTaxRelated = false))
+        assertEquals(false, repository.getCategoryById(id)?.isTaxRelated)
+
+        val plain = repository.insertCategory(Category(name = "Food", type = CategoryType.EXPENSE))
+        assertEquals(false, repository.getCategoryById(plain)?.isTaxRelated)
+    }
 }

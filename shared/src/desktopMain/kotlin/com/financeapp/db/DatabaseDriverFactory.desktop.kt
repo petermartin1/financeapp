@@ -122,6 +122,16 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: Add is_tax_related to Category for the tax summary report (TODO 2.4).
+                // Existing categories start unflagged.
+                exec("ALTER TABLE ${Categories.tableName} ADD COLUMN IF NOT EXISTS is_tax_related BOOLEAN DEFAULT FALSE NOT NULL")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 

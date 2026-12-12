@@ -315,4 +315,50 @@ class ReportsScreenUiTest {
         waitForText("No spending data for this period")
         assertNull(runBlocking { transactions.getTransactionById(id) })
     }
+
+    @Test
+    fun `the tax summary lists tax-flagged categories and exports them as CSV`() {
+        val charity = runBlocking {
+            categories.insertCategory(com.financeapp.domain.model.Category(name = "Charity", type = CategoryType.EXPENSE, isTaxRelated = true))
+        }
+        val salary = runBlocking {
+            categories.insertCategory(com.financeapp.domain.model.Category(name = "Wages", type = CategoryType.INCOME, isTaxRelated = true))
+        }
+        val food = category("Food")
+        txn(-40_00, 1, charity)
+        txn(-15_00, 2, charity)
+        txn(+2_000_00, 3, salary)
+        txn(-99_00, 4, food)
+        var saved: Pair<String, String>? = null
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, today = { today }).also { viewModels += it }
+        compose.setContent {
+            MaterialTheme {
+                ReportsScreen(viewModel = vm, onBack = {}, onSaveFile = { content, name ->
+                    saved = content to name
+                    com.financeapp.SaveOutcome.SAVED
+                })
+            }
+        }
+
+        compose.onNodeWithText("Tax Summary").performClick()
+        waitForText("Tax-related income")
+        compose.onNodeWithText("Charity").assertExists()
+        compose.onNodeWithText("Wages").assertExists()
+        compose.onNodeWithText("Food").assertDoesNotExist()
+        kotlin.test.assertTrue(compose.onAllNodesWithText("$55.00").fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("2 transactions").assertExists()
+
+        compose.onNodeWithText("Export CSV").performClick()
+        waitForText("Saved tax-summary-", substring = true)
+        assertEquals("tax-summary-2026-05-10-to-2026-06-10.csv", saved?.second)
+        kotlin.test.assertTrue(saved!!.first.contains("Charity,Expense,2026-06-01,Checking"))
+    }
+
+    @Test
+    fun `the tax summary explains how to flag categories when none are`() {
+        txn(-10_00, 1, category("Food"))
+        show()
+        compose.onNodeWithText("Tax Summary").performClick()
+        waitForText("No tax-related transactions", substring = true)
+    }
 }

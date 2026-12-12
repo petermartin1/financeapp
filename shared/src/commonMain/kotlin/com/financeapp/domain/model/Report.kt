@@ -47,7 +47,33 @@ data class NetWorthReport(
 enum class ReportType(val displayName: String) {
     SPENDING_BY_CATEGORY("Spending by Category"),
     INCOME_VS_EXPENSES("Income vs Expenses"),
-    NET_WORTH("Net Worth Trend")
+    NET_WORTH("Net Worth Trend"),
+    TAX_SUMMARY("Tax Summary")
+}
+
+/**
+ * One tax-related category's lines in a [TaxSummaryReport] (TODO 2.4). [totalCents] keeps the sign:
+ * income is positive, expenses negative, and a refund nets against its category.
+ */
+data class TaxCategoryTotal(
+    val categoryId: Long,
+    val categoryName: String,
+    val type: CategoryType,
+    val totalCents: Long,
+    /** Oldest first; a subcategory's lines count under its tax-flagged parent. */
+    val lines: List<SpendingDetailLine>
+)
+
+/** Totals of the tax-flagged categories over [range]; income categories first, then the rest by name. */
+data class TaxSummaryReport(
+    val range: ReportDateRange? = null,
+    val categories: List<TaxCategoryTotal> = emptyList()
+) {
+    /** Sum of the income categories (positive when money came in). */
+    val totalIncome: Long get() = categories.filter { it.type == CategoryType.INCOME }.sumOf { it.totalCents }
+
+    /** Sum of the other categories as a positive amount spent (refunds subtracted). */
+    val totalExpenses: Long get() = -categories.filter { it.type != CategoryType.INCOME }.sumOf { it.totalCents }
 }
 
 /** A report window. [months] is the rolling length; the others (-1) are computed from dates. */

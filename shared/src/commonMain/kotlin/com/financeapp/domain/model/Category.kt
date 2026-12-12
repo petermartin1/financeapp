@@ -12,7 +12,9 @@ data class Category(
     val parentId: Long? = null,
     val type: CategoryType,
     val icon: String? = null,
-    val color: String? = null
+    val color: String? = null,
+    /** Reported in the tax summary (TODO 2.4); its subcategories count under it. */
+    val isTaxRelated: Boolean = false
 )
 
 /** What references a category, shown before it is deleted (TODO 0.6). */
