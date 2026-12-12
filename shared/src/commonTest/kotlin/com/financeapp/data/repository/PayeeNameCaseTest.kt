@@ -19,7 +19,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import com.financeapp.domain.model.Payee
-import kotlin.test.Ignore
 
 /** Payee names that differ only by case (TODO 0.34). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -46,7 +45,6 @@ class PayeeNameCaseTest {
         assertEquals(id, found["whole foods"]?.id)
     }
 
-    @Ignore("BUG TODO 0.34: with 'Netflix' and 'NETFLIX' both present, lookup by name returns null and the next insert hits the unique index")
     @Test
     fun `lookup by name still resolves when two payees differ only by case`() = runBlocking<Unit> {
         payees.insertPayee(Payee(name = "Netflix"))
@@ -55,7 +53,6 @@ class PayeeNameCaseTest {
         assertNotNull(payees.getPayeeByName("netflix"))
     }
 
-    @Ignore("BUG TODO 0.34: rename accepts a name that differs from another payee only by case")
     @Test
     fun `renaming a payee to another payee's name in a different case is rejected`() = runBlocking<Unit> {
         payees.insertPayee(Payee(name = "Netflix"))
@@ -64,5 +61,33 @@ class PayeeNameCaseTest {
         runCatching { payees.updatePayee(Payee(id = otherId, name = "netflix")) }
 
         assertEquals("Hulu", payees.getPayeeById(otherId)?.name)
+    }
+
+    @Test
+    fun `rename to another payee's name with extra spaces is rejected with a clear message`() = runBlocking<Unit> {
+        payees.insertPayee(Payee(name = "Netflix"))
+        val otherId = payees.insertPayee(Payee(name = "Hulu"))
+
+        val error = assertFailsWith<DuplicatePayeeNameException> {
+            payees.updatePayee(Payee(id = otherId, name = "  NETFLIX "))
+        }
+        assertTrue(error.message!!.contains("Netflix"))
+    }
+
+    @Test
+    fun `renaming a payee to a different case of its own name is allowed`() = runBlocking<Unit> {
+        val id = payees.insertPayee(Payee(name = "netflix"))
+
+        payees.updatePayee(Payee(id = id, name = "Netflix"))
+
+        assertEquals("Netflix", payees.getPayeeById(id)?.name)
+    }
+
+    @Test
+    fun `inserting a case variant of an existing payee returns the existing payee`() = runBlocking<Unit> {
+        val id = payees.insertPayee(Payee(name = "Netflix"))
+
+        assertEquals(id, payees.insertPayee(Payee(name = " NETFLIX")))
+        assertEquals(1, payees.getAllPayees().first().size)
     }
 }

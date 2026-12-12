@@ -1,5 +1,6 @@
 package com.financeapp.data.fileimport
 
+import com.financeapp.data.repository.payeeNameKey
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Categories
@@ -306,12 +307,12 @@ class ImportRepository(
             }
 
             val existingPayeesByName = payeeRepository.getAllPayees().first()
-                .associateBy { it.name.lowercase() }
+                .associateBy { payeeNameKey(it.name) }
 
             // New payees to create (deduplicated by name, skipping ones that already exist)
             val newPayeesToCreate = payeeMappings.values
                 .filter { it.createNew && it.newPayeeName != null }
-                .groupBy { it.newPayeeName!!.lowercase() }
+                .groupBy { payeeNameKey(it.newPayeeName!!) }
                 .mapNotNull { (normalizedName, mappings) ->
                     if (normalizedName in existingPayeesByName) null
                     else Payee(name = mappings.first().newPayeeName!!, defaultCategoryId = mappings.first().categoryId)
@@ -329,10 +330,10 @@ class ImportRepository(
                 // Payees
                 val newPayeeIds = newPayeesToCreate.associate { payee ->
                     val id = Payees.insert {
-                        it[Payees.name] = payee.name
+                        it[Payees.name] = payee.name.trim()
                         it[Payees.defaultCategoryId] = payee.defaultCategoryId?.toInt()
                     }[Payees.id].value.toLong()
-                    payee.name.lowercase() to id
+                    payeeNameKey(payee.name) to id
                 }
 
                 // Resolve payee ids per imported name, collecting alias candidates to remember
@@ -342,8 +343,8 @@ class ImportRepository(
                 for ((importedName, mapping) in payeeMappings) {
                     val payeeId = when {
                         mapping.createNew && mapping.newPayeeName != null ->
-                            newPayeeIds[mapping.newPayeeName.lowercase()]
-                                ?: existingPayeesByName[mapping.newPayeeName.lowercase()]?.id
+                            newPayeeIds[payeeNameKey(mapping.newPayeeName)]
+                                ?: existingPayeesByName[payeeNameKey(mapping.newPayeeName)]?.id
                         mapping.resolvedPayeeId != null -> mapping.resolvedPayeeId
                         else -> null
                     }

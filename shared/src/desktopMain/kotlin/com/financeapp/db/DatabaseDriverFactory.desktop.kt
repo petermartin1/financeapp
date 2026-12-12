@@ -130,6 +130,10 @@ actual class DatabaseDriverFactory(
         // index that backstops import dedup (TODO 0.18).
         ImportIdUniqueMigration.run(db)
 
+        // One-time: merge payees whose names differ only by case or spaces, then make payee names
+        // unique ignoring case (TODO 0.34).
+        PayeeNameUniqueMigration.run(db)
+
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns
         // We only need to create indexes for non-FK columns that are frequently queried

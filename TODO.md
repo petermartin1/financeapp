@@ -41,11 +41,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.34 Med — Payee names differing only by case break adding transactions.** *(test ready)* The unique index is
-      case-sensitive and rename has no case-insensitive check; `getPayeeByName` then matches two rows,
-      `singleOrNull()` gives null, and the insert hits the unique index → "Couldn't save the
-      transaction" after the dialog has closed (`PayeeRepositoryImpl.kt:85-90`). Reject case/whitespace
-      duplicates on rename; resolve multiple matches deterministically.
 - [ ] **0.35 Med — Scheduled-transaction dialog can't set category, payee, start or end date.** *(test ready)*
       `selectedCategoryId` is never changed, payee is hard-coded null, start = today, end = null
       (`ui/scheduled/ScheduledScreen.kt:141,242,248,350-351`). Every posted entry is uncategorized (invisible

@@ -82,12 +82,10 @@ class PayeeRepositoryImpl(
         }
     }
 
+    // Names are unique ignoring case and surrounding spaces (TODO 0.34). Older databases may still
+    // hold variants until PayeeNameUniqueMigration merges them, so the lowest id wins deterministically.
     override suspend fun getPayeeByName(name: String): Payee? = withContext(ioDispatcher) {
-        transaction(database) {
-            Payees.selectAll().where { Payees.name.lowerCase() eq name.lowercase() }
-                .singleOrNull()
-                ?.toDomain()
-        }
+        transaction(database) { findPayeeByNameKey(name)?.toDomain() }
     }
 
     override suspend fun getPayeesByNames(names: List<String>): Map<String, Payee> = withContext(ioDispatcher) {
@@ -102,28 +100,30 @@ class PayeeRepositoryImpl(
         }
     }
 
+    /** Inserts [payee], or returns the id of the payee that already has its name ignoring case and spaces. */
     override suspend fun insertPayee(payee: Payee): Long = withContext(ioDispatcher) {
-        val id = transaction(database) {
-            Payees.insert {
-                it[name] = payee.name
-                it[defaultCategoryId] = payee.defaultCategoryId?.toInt()
-            }[Payees.id].value.toLong()
-        }
+        val id = transaction(database) { insertOrFindPayee(payee) }
         notifyPayeesChanged()
         id
     }
+
+    private fun insertOrFindPayee(payee: Payee): Long =
+        findPayeeByNameKey(payee.name)?.let { it[Payees.id].value.toLong() }
+            ?: Payees.insert {
+                it[name] = payee.name.trim()
+                it[defaultCategoryId] = payee.defaultCategoryId?.toInt()
+            }[Payees.id].value.toLong()
+
+    private fun findPayeeByNameKey(name: String): ResultRow? =
+        Payees.selectAll().where { Payees.name.trim().lowerCase() eq payeeNameKey(name) }
+            .orderBy(Payees.id to SortOrder.ASC)
+            .firstOrNull()
 
     override suspend fun batchInsertPayees(payees: List<Payee>): Map<String, Long> = withContext(ioDispatcher) {
         if (payees.isEmpty()) return@withContext emptyMap()
 
         val result = transaction(database) {
-            payees.associate { payee ->
-                val id = Payees.insert {
-                    it[name] = payee.name
-                    it[defaultCategoryId] = payee.defaultCategoryId?.toInt()
-                }[Payees.id].value.toLong()
-                payee.name.lowercase() to id
-            }
+            payees.associate { payee -> payee.name.lowercase() to insertOrFindPayee(payee) }
         }
         notifyPayeesChanged()
         result
@@ -131,8 +131,12 @@ class PayeeRepositoryImpl(
 
     override suspend fun updatePayee(payee: Payee): Unit = withContext(ioDispatcher) {
         transaction(database) {
+            val clash = Payees.selectAll().where {
+                (Payees.name.trim().lowerCase() eq payeeNameKey(payee.name)) and (Payees.id neq payee.id.toInt())
+            }.firstOrNull()
+            if (clash != null) throw DuplicatePayeeNameException(clash[Payees.name])
             Payees.update({ Payees.id eq payee.id.toInt() }) {
-                it[name] = payee.name
+                it[name] = payee.name.trim()
                 it[defaultCategoryId] = payee.defaultCategoryId?.toInt()
             }
         }
@@ -169,40 +173,7 @@ class PayeeRepositoryImpl(
     override suspend fun mergePayees(sourceId: Long, targetId: Long): Unit = withContext(ioDispatcher) {
         // Merging a payee into itself would reassign references and then delete the payee.
         if (sourceId == targetId) return@withContext
-        transaction(database) {
-            // Update all transactions from source payee to target payee
-            Transactions.update({ Transactions.payeeId eq sourceId.toInt() }) {
-                it[payeeId] = targetId.toInt()
-            }
-            // Update scheduled transactions
-            ScheduledTransactions.update({ ScheduledTransactions.payeeId eq sourceId.toInt() }) {
-                it[payeeId] = targetId.toInt()
-            }
-            // Update transaction templates
-            TransactionTemplates.update({ TransactionTemplates.payeeId eq sourceId.toInt() }) {
-                it[payeeId] = targetId.toInt()
-            }
-            // Update payee aliases to point to target payee
-            PayeeAliases.update({ PayeeAliases.canonicalPayeeId eq sourceId.toInt() }) {
-                it[canonicalPayeeId] = targetId.toInt()
-            }
-            // Detected subscriptions FK-reference the payee and are keyed "payee:<id>". If the target
-            // already has one, it wins and the source's row is dropped; otherwise the source's row is
-            // re-keyed onto the target so the user's confirm/dismiss/bridge state survives the merge.
-            val targetHasSubscription = DetectedSubscriptions
-                .selectAll().where { DetectedSubscriptions.payeeId eq targetId.toInt() }
-                .any()
-            if (targetHasSubscription) {
-                DetectedSubscriptions.deleteWhere { DetectedSubscriptions.payeeId eq sourceId.toInt() }
-            } else {
-                DetectedSubscriptions.update({ DetectedSubscriptions.payeeId eq sourceId.toInt() }) {
-                    it[payeeId] = targetId.toInt()
-                    it[matchKey] = "payee:$targetId"
-                }
-            }
-            // Delete source payee
-            Payees.deleteWhere { Payees.id eq sourceId.toInt() }
-        }
+        transaction(database) { mergePayeeRows(sourceId.toInt(), targetId.toInt()) }
         notifyPayeesChanged()
         onTransactionsChanged()
     }
@@ -214,4 +185,50 @@ class PayeeRepositoryImpl(
             defaultCategoryId = this[Payees.defaultCategoryId]?.value?.toLong()
         )
     }
+}
+
+/** The key payee names are unique by: case and surrounding spaces don't count (TODO 0.34). */
+fun payeeNameKey(name: String): String = name.trim().lowercase()
+
+/** Thrown when a payee would be renamed to a name another payee already has (ignoring case and spaces). */
+class DuplicatePayeeNameException(existingName: String) :
+    IllegalArgumentException("A payee named \"$existingName\" already exists. Use Merge to combine them.")
+
+/**
+ * Repoints every reference from payee [sourceId] to [targetId] and deletes the source. Must run
+ * inside a transaction; used by [PayeeRepositoryImpl.mergePayees] and PayeeNameUniqueMigration.
+ */
+internal fun mergePayeeRows(sourceId: Int, targetId: Int) {
+    // Update all transactions from source payee to target payee
+    Transactions.update({ Transactions.payeeId eq sourceId }) {
+        it[payeeId] = targetId
+    }
+    // Update scheduled transactions
+    ScheduledTransactions.update({ ScheduledTransactions.payeeId eq sourceId }) {
+        it[payeeId] = targetId
+    }
+    // Update transaction templates
+    TransactionTemplates.update({ TransactionTemplates.payeeId eq sourceId }) {
+        it[payeeId] = targetId
+    }
+    // Update payee aliases to point to target payee
+    PayeeAliases.update({ PayeeAliases.canonicalPayeeId eq sourceId }) {
+        it[canonicalPayeeId] = targetId
+    }
+    // Detected subscriptions FK-reference the payee and are keyed "payee:<id>". If the target
+    // already has one, it wins and the source's row is dropped; otherwise the source's row is
+    // re-keyed onto the target so the user's confirm/dismiss/bridge state survives the merge.
+    val targetHasSubscription = DetectedSubscriptions
+        .selectAll().where { DetectedSubscriptions.payeeId eq targetId }
+        .any()
+    if (targetHasSubscription) {
+        DetectedSubscriptions.deleteWhere { DetectedSubscriptions.payeeId eq sourceId }
+    } else {
+        DetectedSubscriptions.update({ DetectedSubscriptions.payeeId eq sourceId }) {
+            it[payeeId] = targetId
+            it[matchKey] = "payee:$targetId"
+        }
+    }
+    // Delete source payee
+    Payees.deleteWhere { Payees.id eq sourceId }
 }
