@@ -93,7 +93,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       by tax year. Needs 3.1. This is the most important tax report for anyone with a brokerage
       account. Sales are recorded per lot in the `LotSale` table (acquired date, sale date, shares,
       cost, proceeds); read them with `InvestmentRepository.getAllSales()`.
-- [ ] **NEW (unnumbered) Low — Undo or edit a recorded sale.** 3.1 records sales but a mistaken one
+- [ ] **3.5 Low — Undo or edit a recorded sale.** 3.1 records sales but a mistaken one
       can't be reversed: it would need to restore the lot shares/cost, delete the `LotSale` rows and
       the "Sell SYMBOL" cash credit together. Also decide whether a fully sold holding (0 shares)
       should be hidden from the portfolio list; today it stays, keeping its sales history reachable.
