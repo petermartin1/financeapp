@@ -1,7 +1,6 @@
 package com.financeapp.data.fileimport
 
 import kotlinx.datetime.LocalDate
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -113,7 +112,6 @@ class QifParserRecordTest {
         assertEquals(listOf(ImportedSplit("Home", null, -3000)), t.splits)
     }
 
-    @Ignore // BUG TODO 0.14: !Type:Invst records are imported as bank deposits/withdrawals
     @Test
     fun `investment sections are not imported as bank transactions`() {
         val parsed = parse(
@@ -121,5 +119,11 @@ class QifParserRecordTest {
                 "!Type:Bank\nD03/02/2024\nT-5.00\nPCoffee\n^\n"
         )
         assertEquals(listOf("Coffee"), parsed.transactions.map { it.name })
+    }
+    @Test
+    fun `a file holding only an investment section yields no transactions and no skipped rows`() {
+        val parsed = parse("!Type:Invst\nD03/01/2024\nNBuy\nYAAPL\nI150.00\nQ10\nT1,500.00\n^\n")
+        assertEquals(emptyList(), parsed.transactions)
+        assertEquals(0, parsed.skippedRows)
     }
 }

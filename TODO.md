@@ -39,9 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.14 Med — QIF investment sections import as bank deposits.** `!Type:Invst` isn't in
-      `NON_TRANSACTION_TYPES` (`QifParser.kt:9`): "Buy AAPL 1,500" becomes a +$1,500 deposit with check
-      number "Buy". Skip or reject the section until investment import exists (3.3).
 - [ ] **0.15 Med — Multi-account OFX/QIF files are merged into one account.** OFX takes the first
       `ACCTID` but every `STMTTRN` (`OfxParser.kt:21,101-107`); QIF walks every `!Account` block. Parse per
       statement and make the user pick, or refuse; warn when ACCTID doesn't match the target account.

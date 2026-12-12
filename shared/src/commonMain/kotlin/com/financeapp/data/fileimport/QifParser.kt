@@ -5,8 +5,12 @@ import kotlinx.datetime.LocalDate
 class QifParser {
 
     private companion object {
-        /** QIF `!Type:` sections that list things other than transactions. */
-        val NON_TRANSACTION_TYPES = setOf("cat", "class", "memorized", "prices", "security")
+        /**
+         * QIF `!Type:` sections whose records are not bank-style transactions. `invst` records
+         * (Buy/Sell/Div with a security, quantity and price) would otherwise read as plain deposits,
+         * so they are skipped until investment import exists.
+         */
+        val NON_TRANSACTION_TYPES = setOf("cat", "class", "memorized", "prices", "security", "invst")
     }
 
     fun parse(content: String): Result<List<ImportedTransaction>> = parseDetailed(content).map { it.transactions }
@@ -34,8 +38,9 @@ class QifParser {
             fun finishRecord() {
                 val raw = currentTransaction.toRawImported()
                 when {
+                    !inTransactionSection -> Unit
                     raw != null -> rawTransactions.add(raw)
-                    inTransactionSection && currentTransaction.hasTransactionFields -> skipped++
+                    currentTransaction.hasTransactionFields -> skipped++
                 }
                 currentTransaction = QifTransaction()
             }
