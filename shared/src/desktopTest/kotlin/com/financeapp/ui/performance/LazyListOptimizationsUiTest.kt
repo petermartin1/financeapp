@@ -12,7 +12,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
-import kotlin.test.Ignore
 import kotlin.test.Test
 
 class LazyListOptimizationsUiTest {
@@ -54,12 +53,19 @@ class LazyListOptimizationsUiTest {
         compose.onNodeWithText("#1 food").assertExists()
     }
 
-    @Ignore("BUG NEW: optimizedItems/optimizedItemsIndexed default the key to hashCode(), so two equal items (e.g. two identical rows) crash LazyColumn with a duplicate key")
     @Test
     fun `equal items with the default key do not crash the list`() {
         compose.setContent {
             LazyColumn { optimizedItems(listOf("coffee", "coffee")) { Text(it) } }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun `equal items with the default indexed key do not crash the list`() {
+        compose.setContent {
+            LazyColumn { optimizedItemsIndexed(listOf("coffee", "coffee")) { i, item -> Text("#$i $item") } }
+        }
+        compose.onNodeWithText("#1 coffee").assertExists()
     }
 }

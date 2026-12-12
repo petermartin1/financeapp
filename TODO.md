@@ -118,8 +118,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       confirm (0.33) is already wired, so only the toolbar button is missing.
 - [ ] **0.64 Med — The navigation rail doesn't scroll.** In a 768px-tall window Investments, Import,
       Connections, Backup and Settings are clipped off and can't be clicked (`AppNavigationRailUiTest`).
-- [ ] **0.65 Med — `optimizedItems`/`optimizedItemsIndexed` key by `hashCode()`,** so two equal items
-      (two identical rows) crash LazyColumn with a duplicate key (`LazyListOptimizationsUiTest`).
 - [ ] **0.66 Low — `Modifier.shake` and `Modifier.hoverElevation` do nothing** (shake animates toward
       an offset that starts at 0; hover is never detected) (`AnimationsUiTest`).
 - [ ] **0.69 Low — Flaky tests.** `AppViewModelTest` and `VaultViewModelAutoLockTest` sometimes fail
