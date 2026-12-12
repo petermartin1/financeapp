@@ -226,12 +226,10 @@ private fun MainContent(onRequestExit: () -> Unit) {
         onDispose { if (importActive) vaultViewModel.endBusy() }
     }
 
-    // The auto-categorize review (TODO 5.1) is a dialog the user may study for a while: keep the
-    // idle auto-lock off while it is open, as for the import review.
-    val autoCategorizeOpen = autoCategorizeViewModel.uiState.collectAsState().value.isOpen
-    DisposableEffect(autoCategorizeOpen) {
-        if (autoCategorizeOpen) vaultViewModel.beginBusy()
-        onDispose { if (autoCategorizeOpen) vaultViewModel.endBusy() }
+    // Auto-categorize (TODO 5.1): only scanning/applying holds off the idle auto-lock; an open
+    // review does not, and it is dismissed when the vault locks.
+    LaunchedEffect(autoCategorizeViewModel, vaultViewModel) {
+        com.financeapp.ui.categories.linkAutoCategorizeToVault(autoCategorizeViewModel, vaultViewModel)
     }
 
     // Navigation functions
