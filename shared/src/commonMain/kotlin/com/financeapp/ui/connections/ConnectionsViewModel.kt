@@ -73,7 +73,15 @@ class ConnectionsViewModel(
 
         scope.launch {
             val now = today()
-            val startDate = now.minus(30, DateTimeUnit.DAY)
+            // Reach back to the last sync (with an overlap; fitId dedup drops repeats) so a gap
+            // longer than the default 30-day window doesn't silently lose transactions.
+            val defaultStart = now.minus(DEFAULT_SYNC_DAYS, DateTimeUnit.DAY)
+            val lastSyncedDate = ofxRepository.getConnectionById(connectionId)?.lastSynced
+                ?.toLocalDateTime(TimeZone.currentSystemDefault())?.date
+            val startDate = lastSyncedDate
+                ?.minus(SYNC_OVERLAP_DAYS, DateTimeUnit.DAY)
+                ?.let { minOf(it, defaultStart) }
+                ?: defaultStart
 
             val result = ofxRepository.syncConnection(connectionId, startDate, now)
 
@@ -115,6 +123,11 @@ class ConnectionsViewModel(
 
     fun cleanup() {
         scope.cancel()
+    }
+
+    private companion object {
+        const val DEFAULT_SYNC_DAYS = 30
+        const val SYNC_OVERLAP_DAYS = 7
     }
 }
 

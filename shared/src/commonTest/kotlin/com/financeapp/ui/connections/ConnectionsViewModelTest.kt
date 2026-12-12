@@ -210,7 +210,7 @@ class ConnectionsViewModelTest {
         assertNull(vm.uiState.value.lastSyncSummary)
     }
 
-    @Ignore // BUG TODO 0.16: sync always fetches the last 30 days, ignoring lastSynced, so a longer gap loses rows
+    // Regression TODO 0.16: sync used to fetch only the last 30 days, ignoring lastSynced.
     @Test
     fun `after a 45-day gap sync reaches back to the last sync`() = runTest(dispatcher) {
         val id = linkedConnection()
