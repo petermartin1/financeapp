@@ -254,7 +254,6 @@ class PerformanceRepositoryIntegrationTest {
     }
 
     @Test
-    @Ignore("BUG TODO 0.5: entering an existing position on a flat day is reported as a +400% return")
     fun `adding an already-appreciated position on a flat day is not a gain`() = runTest {
         val t = now
         val a = holding("A", 1.0, 1L)
@@ -269,6 +268,42 @@ class PerformanceRepositoryIntegrationTest {
         val m = performance.calculatePerformanceMetrics(TimeRange.ONE_WEEK)!!
 
         assertEquals(0.0, m.totalReturnPercent, 1e-9)
+    }
+
+    @Test
+    fun `removing a position on a flat day is not a loss`() = runTest {
+        val t = now
+        val a = holding("A", 1.0, 1L)
+        val b = holding("B", 1.0, 1L)
+        val s1 = snapshot(t - 2 * day, 7_000_00L, 3_000_00L)
+        holdingSnapshot(s1, a, value = 1_000_00L, cost = 1_000_00L)
+        holdingSnapshot(s1, b, value = 6_000_00L, cost = 2_000_00L)
+        // B is deleted (today the only way to "sell"); A is unchanged.
+        val s2 = snapshot(t - 1 * day, 1_000_00L, 1_000_00L)
+        holdingSnapshot(s2, a, value = 1_000_00L, cost = 1_000_00L)
+
+        val m = performance.calculatePerformanceMetrics(TimeRange.ONE_WEEK)!!
+
+        assertEquals(0.0, m.totalReturnPercent, 1e-9)
+        assertEquals(0L, m.totalReturn)
+    }
+
+    @Test
+    fun `a held position's move is measured against that position alone`() = runTest {
+        val t = now
+        val a = holding("A", 1.0, 1L)
+        val b = holding("B", 1.0, 1L)
+        val s1 = snapshot(t - 2 * day, 1_000_00L, 1_000_00L)
+        holdingSnapshot(s1, a, value = 1_000_00L, cost = 1_000_00L)
+        // A gains 10% while B (cost $2,000, worth $6,000) is entered.
+        val s2 = snapshot(t - 1 * day, 7_100_00L, 3_000_00L)
+        holdingSnapshot(s2, a, value = 1_100_00L, cost = 1_000_00L)
+        holdingSnapshot(s2, b, value = 6_000_00L, cost = 2_000_00L)
+
+        val m = performance.calculatePerformanceMetrics(TimeRange.ONE_WEEK)!!
+
+        assertEquals(10.0, m.totalReturnPercent, 1e-9)
+        assertEquals(100_00L, m.totalReturn)
     }
 
     // --- chart data ---

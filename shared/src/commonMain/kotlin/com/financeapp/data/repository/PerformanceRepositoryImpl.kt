@@ -220,22 +220,50 @@ class PerformanceRepositoryImpl(
             val startSnapshot = snapshots.first()
             val endSnapshot = snapshots.last()
 
-            // Each snapshot-to-snapshot period's return with new money removed: the change in cost
-            // basis is a contribution (or withdrawal), not performance. Chaining these gives a
-            // time-weighted return; a plain end-minus-start value would report deposits as gains (H10).
-            val periodReturns = snapshots.zipWithNext { a, b ->
-                if (a.totalValue > 0) {
-                    val marketChange = (b.totalValue - a.totalValue) - (b.totalCostBasis - a.totalCostBasis)
-                    marketChange.toDouble() / a.totalValue.toDouble()
+            // Per-holding (value, cost) in each snapshot, keyed by holding id.
+            val holdingsBySnapshot: Map<Long, Map<Long, Pair<Long, Long>>> = HoldingSnapshots
+                .selectAll()
+                .where {
+                    (HoldingSnapshots.portfolioSnapshotId inList snapshots.map { it.id.toInt() }) and
+                        HoldingSnapshots.holdingId.isNotNull()
+                }
+                .groupBy { it[HoldingSnapshots.portfolioSnapshotId].value.toLong() }
+                .mapValues { (_, rows) ->
+                    rows.associate {
+                        it[HoldingSnapshots.holdingId]!!.value.toLong() to
+                            (it[HoldingSnapshots.marketValue] to it[HoldingSnapshots.costBasis])
+                    }
+                }
+
+            // Each snapshot-to-snapshot period's market gain (cents) and the value it was earned on.
+            // Only holdings present at both ends count: a position entered or deleted between
+            // snapshots is a flow, not performance (TODO 0.5). Within a holding, the change in cost
+            // basis is a contribution or withdrawal, not a gain (H10). Snapshots without per-holding
+            // rows (older data) fall back to the portfolio totals.
+            val periods = snapshots.zipWithNext { a, b ->
+                val before = holdingsBySnapshot[a.id]
+                val after = holdingsBySnapshot[b.id]
+                if (before != null && after != null) {
+                    val common = before.keys intersect after.keys
+                    val gain = common.sumOf { id ->
+                        val (v0, c0) = before.getValue(id)
+                        val (v1, c1) = after.getValue(id)
+                        (v1 - v0) - (c1 - c0)
+                    }
+                    gain to common.sumOf { before.getValue(it).first }
                 } else {
-                    0.0
+                    val gain = (b.totalValue - a.totalValue) - (b.totalCostBasis - a.totalCostBasis)
+                    gain to a.totalValue
                 }
             }
+            val periodReturns = periods.map { (gain, base) ->
+                if (base > 0) gain.toDouble() / base.toDouble() else 0.0
+            }
+            // Chaining the period returns gives a time-weighted return.
             val timeWeighted = periodReturns.fold(1.0) { acc, r -> acc * (1.0 + r) } - 1.0
 
-            // Gain from market movement over the window, in cents (contributions excluded).
-            val totalReturn = (endSnapshot.totalValue - startSnapshot.totalValue) -
-                (endSnapshot.totalCostBasis - startSnapshot.totalCostBasis)
+            // Gain from market movement over the window, in cents (flows excluded).
+            val totalReturn = periods.sumOf { it.first }
             val totalReturnPercent = timeWeighted * 100.0
 
             // Annualize only over at least a year; extrapolating a few days to a yearly rate

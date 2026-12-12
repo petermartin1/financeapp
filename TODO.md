@@ -47,11 +47,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       is cash balance + holdings (`domain/reporting/NetWorth.kt:15-20`). Fund the brokerage by transfer,
       add the lot, and the $10k counts twice. Offer a matching "Buy" cash debit in the same DB
       transaction (or at least warn in the dialog). Interacts with 3.1.
-- [ ] **0.5 High — Performance returns count new/removed positions and cost-basis edits as gains.** *(test ready)*
-      Period return is `(Δvalue − ΔcostBasis) / prevValue` (`data/repository/PerformanceRepositoryImpl.kt:226-238`).
-      Entering an existing position (cost $2k, value $6k) shows +80% on a flat day; deleting one (the
-      only way to "sell") shows a loss. Compute per-holding returns from `HoldingSnapshots` over holdings
-      present in both snapshots.
 - [ ] **0.6 High — Deleting a category is one click, no confirmation.** *(test ready)* It uncategorizes every
       transaction/split, clears payee defaults, schedules and templates, and deletes its budgets
       (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
@@ -213,7 +208,8 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **0.69 Low — Flaky tests.** `AppViewModelTest` and `VaultViewModelAutoLockTest` sometimes fail
       with "Dispatchers.Main is used concurrently with setting it" (a coroutine leaking from an
       earlier test); `AccountRepositoryTest` races `AccountRepositoryImpl`'s init refresh on
-      `Dispatchers.IO`; `TransactionsViewModelTest` has an `@Ignore("Timing issue")` test.
+      `Dispatchers.IO`; `TransactionsViewModelTest` has an `@Ignore("Timing issue")` test; `PerformanceTabContentUiTest.whenTheSummaryCannotLoadCreateSnapshotRecoversTheTab`
+      once threw an IndexOutOfBoundsException inside Compose during a full run.
 
 ## 1. Bugs and small fixes
 
