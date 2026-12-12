@@ -80,9 +80,13 @@ class PriceRefreshService(
                 _lastError.value = errorMessages
             }
 
-            val now = clock()
-            _lastRefreshTime.value = now
-            quoteRepository.setLastRefreshTime(now)
+            // A refresh where every quote failed is not "prices updated" (TODO 0.41). With no
+            // symbols at all nothing is stale, so that still counts as an up-to-date refresh.
+            if (successCount > 0 || failureCount == 0) {
+                val now = clock()
+                _lastRefreshTime.value = now
+                quoteRepository.setLastRefreshTime(now)
+            }
 
             RefreshResult.Success(successCount, failureCount)
         } catch (e: Exception) {

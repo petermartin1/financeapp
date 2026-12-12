@@ -31,7 +31,6 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -125,7 +124,6 @@ class PriceRefreshServiceTest {
     }
 
     @Test
-    @Ignore("BUG TODO 0.41: 'Prices updated' time is stamped even when every quote failed")
     fun `a refresh where every quote fails does not stamp a refresh time`() = runTest {
         hold("BAD")
         val service = service()
