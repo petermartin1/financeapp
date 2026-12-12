@@ -135,8 +135,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **5.2 Med — Multi-currency: decide.** `Account.currency` exists but there are no exchange
       rates, so net worth adds EUR to USD as if they were the same. If you have no foreign
       accounts, hide the field (cheap). Otherwise add manual rates and convert to a base currency.
-- [ ] **5.3 Low — Drag and drop files onto the window to import.** Small convenience. It was
-      deferred because the Compose APIs were experimental; check whether they're stable now.
 - [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).
 - [ ] **5.5 Low — Transaction attachments** (receipts). Large files make the database and backups
       bigger. Linking to a file path is cheaper.

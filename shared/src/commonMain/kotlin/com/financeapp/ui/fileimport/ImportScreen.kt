@@ -265,6 +265,11 @@ fun ImportScreen(
                         Text("Select File to Preview")
                     }
                 }
+                Text(
+                    "Or drop an $IMPORT_FILE_TYPES file anywhere on the window.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             // Results

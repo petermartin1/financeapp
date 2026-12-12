@@ -63,7 +63,7 @@ class ImportViewModelTest {
     private val state get() = vm.uiState.value
 
     /** Creates the account and the view model, then lets the initial loads finish. */
-    private suspend fun TestScope.open() {
+    private suspend fun TestScope.open(selectAccount: Boolean = true) {
         accountId = stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
         vm = ImportViewModel(
             importRepository = stack.importRepository,
@@ -72,10 +72,11 @@ class ImportViewModelTest {
             categoryRepository = stack.categoryRepository,
             tagRepository = stack.tagRepository,
             payeeMatcher = stack.payeeMatcher,
-            categoryPredictionService = CategoryPredictionService(CategoryModelStore(trainingData = { emptyList() }))
+            categoryPredictionService = CategoryPredictionService(CategoryModelStore(trainingData = { emptyList() })),
+            fileDispatcher = dispatcher
         )
         advanceUntilIdle()
-        vm.selectAccount(accountId)
+        if (selectAccount) vm.selectAccount(accountId)
     }
 
     private suspend fun remember(rawName: String, payeeId: Long, categoryId: Long? = null) {
@@ -613,5 +614,114 @@ class ImportViewModelTest {
         assertNull(state.accountMismatchWarning)
         vm.selectSection(1)
         assertTrue(state.accountMismatchWarning?.contains("9876") == true)
+    }
+
+    // --- files dropped onto the window (TODO 5.3) ---
+
+    private val dropDir by lazy { java.nio.file.Files.createTempDirectory("dropped").toFile() }
+
+    private fun dropped(name: String, content: String = "") =
+        java.io.File(dropDir, name).apply { writeText(content) }
+
+    @Test
+    fun `a dropped file is previewed in the format its extension names`() = runTest(dispatcher) {
+        open()
+        vm.selectFormat(ImportFormat.OFX_QFX)
+
+        vm.previewDroppedFiles(listOf(dropped("export.qif", qif("Kroger" to "-12.34", "Shell" to "-40.00"))))
+        advanceUntilIdle()
+
+        assertEquals(ImportFormat.QIF, state.selectedFormat)
+        assertEquals(listOf("Kroger", "Shell"), state.previewTransactions.map { it.name })
+        assertEquals(listOf(-1234L, -4000L), state.previewTransactions.map { it.amount })
+        assertNull(state.error)
+        assertFalse(state.isImporting)
+    }
+
+    @Test
+    fun `a dropped csv uses the csv mapping already chosen`() = runTest(dispatcher) {
+        open()
+        vm.selectFormat(ImportFormat.CSV_CUSTOM)
+
+        vm.previewDroppedFiles(listOf(dropped("activity.csv", "Date,Amount,Description\n01/15/2024,-5.00,Coffee\n")))
+        advanceUntilIdle()
+
+        assertEquals(ImportFormat.CSV_CUSTOM, state.selectedFormat)
+        assertEquals(listOf("Coffee"), state.previewTransactions.map { it.name })
+    }
+
+    @Test
+    fun `a dropped file waits for an account to be chosen`() = runTest(dispatcher) {
+        open(selectAccount = false)
+
+        vm.previewDroppedFiles(listOf(dropped("export.qif", qif("Kroger" to "-1.00"))))
+        advanceUntilIdle()
+
+        assertEquals("Choose the account to import into, then drop the file again.", state.error)
+        assertTrue(state.previewTransactions.isEmpty())
+    }
+
+    @Test
+    fun `dropping several files at once is refused`() = runTest(dispatcher) {
+        open()
+
+        vm.previewDroppedFiles(listOf(dropped("a.qif", qif("A" to "-1.00")), dropped("b.qif", qif("B" to "-1.00"))))
+        advanceUntilIdle()
+
+        assertEquals("Drop one file at a time.", state.error)
+        assertTrue(state.previewTransactions.isEmpty())
+    }
+
+    @Test
+    fun `a dropped file of another type is refused with the supported types`() = runTest(dispatcher) {
+        open()
+
+        vm.previewDroppedFiles(listOf(dropped("receipt.pdf", "%PDF")))
+        advanceUntilIdle()
+
+        assertEquals("Can't import receipt.pdf: drop an .ofx, .qfx, .qif or .csv file.", state.error)
+        assertEquals(ImportFormat.OFX_QFX, state.selectedFormat)
+    }
+
+    @Test
+    fun `a dropped file that can't be read is reported`() = runTest(dispatcher) {
+        open()
+
+        vm.previewDroppedFiles(listOf(java.io.File(dropDir, "gone.ofx")))
+        advanceUntilIdle()
+
+        assertTrue(state.error!!.startsWith("Couldn't read gone.ofx"), state.error)
+        assertFalse(state.isImporting)
+        assertTrue(state.previewTransactions.isEmpty())
+    }
+
+    @Test
+    fun `a file dropped mid-import is refused and the import goes on`() = runTest(dispatcher) {
+        open()
+        preview(qif("NEW PAYEE" to "-1.00"))
+        vm.confirmImport()
+        advanceUntilIdle()
+        assertEquals(PayeeMappingStep.Reviewing, state.payeeMappingStep)
+
+        vm.previewDroppedFiles(listOf(dropped("other.qif", qif("Other" to "-2.00"))))
+        advanceUntilIdle()
+
+        assertEquals("Finish the current import before dropping another file.", state.error)
+        assertEquals(PayeeMappingStep.Reviewing, state.payeeMappingStep)
+        assertEquals(listOf("NEW PAYEE"), state.previewTransactions.map { it.name })
+    }
+
+    @Test
+    fun `a dropped file replaces the preview on screen and clears an earlier error`() = runTest(dispatcher) {
+        open()
+        vm.previewDroppedFiles(listOf(dropped("receipt.pdf")))
+        advanceUntilIdle()
+        preview(qif("First" to "-1.00"))
+
+        vm.previewDroppedFiles(listOf(dropped("second.qif", qif("Second" to "-2.00"))))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Second"), state.previewTransactions.map { it.name })
+        assertNull(state.error)
     }
 }

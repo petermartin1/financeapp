@@ -16,6 +16,8 @@ import com.financeapp.ui.accounts.AccountsScreen
 import com.financeapp.ui.categories.CategoriesScreen
 import com.financeapp.ui.connections.ConnectionsScreen
 import com.financeapp.ui.connections.ConnectionsViewModel
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import com.financeapp.ui.fileimport.ImportDropTarget
 import com.financeapp.ui.fileimport.ImportScreen
 import com.financeapp.ui.fileimport.ImportViewModel
 import com.financeapp.ui.fileimport.PayeeMappingStep
@@ -291,6 +293,24 @@ private fun MainContent(onRequestExit: () -> Unit) {
         Screen.SETTINGS -> "settings"
     }
 
+    // A file dropped anywhere on the window opens Import with that file previewed (TODO 5.3).
+    var dropHover by remember { mutableStateOf(false) }
+    val dropTarget = remember {
+        ImportDropTarget(
+            onFiles = { files ->
+                navigate("import")
+                importViewModel.previewDroppedFiles(files)
+            },
+            onHoverChange = { dropHover = it }
+        )
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize().dragAndDropTarget(
+            shouldStartDragAndDrop = { true },
+            target = dropTarget
+        )
+    ) {
     Row(modifier = Modifier.fillMaxSize()) {
         AppNavigationRail(
             currentRoute = currentRoute,
@@ -434,6 +454,21 @@ private fun MainContent(onRequestExit: () -> Unit) {
                 )
             }
         }
+    }
+    if (dropHover) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp) {
+                Text(
+                    "Drop to import into ${importState.accounts.find { it.id == importState.selectedAccountId }?.name ?: "an account"}",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(24.dp)
+                )
+            }
+        }
+    }
     }
 
     if (showReconcileDialog && selectedAccountId != null) {

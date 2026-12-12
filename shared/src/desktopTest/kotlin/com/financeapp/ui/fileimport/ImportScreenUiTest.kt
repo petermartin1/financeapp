@@ -389,4 +389,22 @@ class ImportScreenUiTest {
         assertEquals("AAPL", holding.symbol)
         assertEquals(10.0, holding.shares)
     }
+
+    @Test
+    fun `a file dropped onto the window is previewed in the format of its extension`() {
+        open()
+        chooseAccount()
+        compose.onNodeWithText("Or drop an .ofx, .qfx, .qif or .csv file anywhere on the window.").assertExists()
+        val dropped = java.io.File.createTempFile("dropped", ".qif").apply {
+            writeText(qif("D01/15/2024\nT-42.00\nPCorner Store\n^\n"))
+            deleteOnExit()
+        }
+
+        vm.previewDroppedFiles(listOf(dropped))
+        waitForText("Preview (1 transactions)")
+
+        compose.onNodeWithText("QIF (Quicken)").assertIsDisplayed()
+        compose.onNodeWithText("Corner Store").assertIsDisplayed()
+        compose.onNodeWithText("-$42.00").assertIsDisplayed()
+    }
 }

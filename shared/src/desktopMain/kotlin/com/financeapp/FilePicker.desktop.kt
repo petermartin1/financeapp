@@ -1,5 +1,6 @@
 package com.financeapp
 
+import com.financeapp.ui.fileimport.readImportFile
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -18,13 +19,7 @@ actual fun pickFile(onFileContent: (String) -> Unit) {
     val filename = dialog.file
 
     if (directory != null && filename != null) {
-        val file = File(directory, filename)
-        val maxSize = 100 * 1024 * 1024L // 100 MB limit
-        if (file.length() > maxSize) {
-            throw IllegalArgumentException("File too large (${file.length()} bytes). Maximum allowed: $maxSize bytes.")
-        }
-        val content = file.readText()
-        onFileContent(content)
+        onFileContent(readImportFile(File(directory, filename)))
     }
 }
 
