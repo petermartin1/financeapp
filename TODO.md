@@ -131,8 +131,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 5. Transactions, import and search
 
-- [ ] **5.1 Med — Auto-categorize existing transactions in bulk** with the category predictor.
-      Today it only suggests during import, so old history stays uncategorized.
 - [ ] **5.2 Med — Multi-currency: decide.** `Account.currency` exists but there are no exchange
       rates, so net worth adds EUR to USD as if they were the same. If you have no foreign
       accounts, hide the field (cheap). Otherwise add manual rates and convert to a base currency.

@@ -103,6 +103,9 @@ val sharedModule = module {
         })
     }
     single<TagRepository> { TagRepositoryImpl(get()) }
+    single<com.financeapp.domain.repository.BulkCategoryRepository> {
+        com.financeapp.data.repository.BulkCategoryRepositoryImpl(get(), get())
+    }
     single<com.financeapp.domain.repository.LoanRepository> {
         com.financeapp.data.repository.LoanRepositoryImpl(get(), onChanged = {
             get<TransactionRepository>().notifyTransactionsChanged()
@@ -176,6 +179,7 @@ val sharedModule = module {
     factory { com.financeapp.ui.accounts.LoanViewModel(get(), get()) }
     single { TransactionsViewModel(get(), get(), get(), get(), get()) }
     single { CategoriesViewModel(get()) }
+    single { com.financeapp.ui.categories.AutoCategorizeViewModel(get(), get(), get(), get()) }
     single { ImportViewModel(get(), get(), get(), get(), get(), get(), get()) }
     single { ConnectionsViewModel(get()) }
     factory { ReconcileViewModel(get<TransactionRepository>(), get<AccountRepository>()) }
