@@ -302,4 +302,33 @@ class BudgetScreenUiTest {
         val saved = savedBudget()
         assertTrue(saved == null || saved.amount == 1_250L, "saved ${saved?.amount} cents for '12,50'")
     }
+
+    @Test
+    fun `the summary shows how much of the budget is used and, this month, the month pace`() {
+        budget(groceries, 50_000)
+        spend(groceries, 12_345)
+        vm.cleanup()
+        vm = BudgetViewModel(budgets, today = { LocalDate(2024, 12, 15) })
+        show()
+
+        compose.onNodeWithText("24% of budget used").assertExists()
+        compose.onNodeWithText("48% of the month gone").assertExists()   // day 15 of 31
+        compose.onNodeWithContentDescription("Groceries: 24% used").assertExists()
+        compose.onNodeWithContentDescription("Groceries: month pace").assertExists()
+        compose.onNodeWithContentDescription("Whole budget: month pace").assertExists()
+    }
+
+    @Test
+    fun `a past month has no pace marker`() {
+        budget(groceries, 50_000)
+        spend(groceries, 12_345)
+        vm.cleanup()
+        vm = BudgetViewModel(budgets, today = { LocalDate(2025, 3, 1) })
+        vm.loadBudgets(2024, 12)
+        show()
+
+        compose.onNodeWithText("24% of budget used").assertExists()
+        compose.onNodeWithText("of the month gone", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Groceries: month pace").assertDoesNotExist()
+    }
 }

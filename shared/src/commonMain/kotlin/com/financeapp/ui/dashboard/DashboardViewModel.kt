@@ -12,6 +12,13 @@ import com.financeapp.domain.repository.BudgetRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.reporting.computeNetWorth
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
+import com.financeapp.domain.model.DetectedSubscription
+import com.financeapp.domain.model.GoalWithProgress
+import com.financeapp.domain.model.isCurrent
+import com.financeapp.domain.model.monthlyEquivalentCents
+import com.financeapp.domain.repository.GoalRepository
+import com.financeapp.domain.repository.SubscriptionRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.PreferencesRepository
 import com.financeapp.domain.model.AccountWithBalance
@@ -46,7 +53,12 @@ data class DashboardUiState(
     val dashboardConfig: DashboardConfig = DashboardConfig(),
     val monthlyBudgetSpent: Long = 0,
     val monthlyBudgetTotal: Long = 0,
-    val spendingByCategory: Map<String, Long> = emptyMap()
+    val spendingByCategory: Map<String, Long> = emptyMap(),
+    /** Unarchived savings goals, unfinished first (TODO 2.8). */
+    val goals: List<GoalWithProgress> = emptyList(),
+    /** Subscriptions still being charged, soonest next charge first (TODO 2.8). */
+    val subscriptions: List<DetectedSubscription> = emptyList(),
+    val subscriptionsMonthlyCents: Long = 0
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -56,6 +68,8 @@ class DashboardViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val budgetRepository: BudgetRepository,
     private val investmentRepository: InvestmentRepository? = null,
+    private val goalRepository: GoalRepository? = null,
+    private val subscriptionRepository: SubscriptionRepository? = null,
     private val today: () -> LocalDate = {
         Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     }
@@ -85,12 +99,33 @@ class DashboardViewModel(
             } else {
                 DashboardConfig()
             }
-            _uiState.value = _uiState.value.copy(dashboardConfig = config)
+            _uiState.update { it.copy(dashboardConfig = config.withMissingDefaults()) }
         }
 
         // Start reactive observation of data (cancel any previous)
         observeJob?.cancel()
         observeJob = scope.launch {
+            goalRepository?.let { repo ->
+                launch {
+                    repo.getGoalsWithProgress().collect { all ->
+                        val goals = all.filterNot { it.goal.archived }.sortedBy { it.progress.isComplete }
+                        _uiState.update { it.copy(goals = goals) }
+                    }
+                }
+            }
+            subscriptionRepository?.let { repo ->
+                launch {
+                    repo.getSubscriptions().collect { all ->
+                        val current = all.filter { it.isCurrent }.sortedBy { it.nextExpectedDate }
+                        _uiState.update {
+                            it.copy(
+                                subscriptions = current,
+                                subscriptionsMonthlyCents = current.sumOf { s -> s.monthlyEquivalentCents() }
+                            )
+                        }
+                    }
+                }
+            }
             // The budget widget shows the *current* month; re-check it periodically so an app left
             // open across midnight at month end doesn't keep showing last month (M18).
             val currentMonth = flow {
@@ -117,17 +152,20 @@ class DashboardViewModel(
                 val monthlyBudgetTotal = budgetTotals.budgeted + budgetTotals.carryover
                 val monthlyBudgetSpent = budgetTotals.spent
 
-                _uiState.value.copy(
-                    isLoading = false,
-                    accounts = accounts,
-                    totalBalance = totalBalance,
-                    recentTransactions = recentTransactions,
-                    spendingByCategory = spending,
-                    monthlyBudgetSpent = monthlyBudgetSpent,
-                    monthlyBudgetTotal = monthlyBudgetTotal
-                )
-            }.collect { state ->
-                _uiState.value = state
+                { state: DashboardUiState ->
+                    state.copy(
+                        isLoading = false,
+                        accounts = accounts,
+                        totalBalance = totalBalance,
+                        recentTransactions = recentTransactions,
+                        spendingByCategory = spending,
+                        monthlyBudgetSpent = monthlyBudgetSpent,
+                        monthlyBudgetTotal = monthlyBudgetTotal
+                    )
+                }
+            }.collect { apply ->
+                // Applied to the latest state so the goals/subscriptions collectors' updates survive.
+                _uiState.update(apply)
             }
         }
     }

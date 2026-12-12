@@ -15,6 +15,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.financeapp.domain.model.BudgetWithSpending
 import com.financeapp.ui.components.parsePositiveCents
 import kotlin.math.roundToLong
@@ -124,6 +128,18 @@ fun BudgetScreen(
                             color = MaterialTheme.colorScheme.error
                         )
                     }
+                    budgetUsedPercent(uiState.summary.totalSpent, uiState.summary.totalBudgeted + uiState.summary.totalCarryover)?.let { used ->
+                        BudgetBar(usedPercent = used, monthElapsedPercent = uiState.monthElapsedPercent, label = "Whole budget")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("$used% of budget used", style = MaterialTheme.typography.bodySmall)
+                            uiState.monthElapsedPercent?.let {
+                                Text("$it% of the month gone", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                     HorizontalDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -183,6 +199,7 @@ fun BudgetScreen(
                     items(uiState.summary.budgets) { budgetItem ->
                         BudgetCard(
                             item = budgetItem,
+                            monthElapsedPercent = uiState.monthElapsedPercent,
                             onDelete = { viewModel.deleteBudget(budgetItem.budget.id) },
                             onRolloverChange = { viewModel.setRollover(budgetItem.budget.id, it) }
                         )
@@ -207,6 +224,7 @@ fun BudgetScreen(
 @Composable
 private fun BudgetCard(
     item: BudgetWithSpending,
+    monthElapsedPercent: Int?,
     onDelete: () -> Unit,
     onRolloverChange: (Boolean) -> Unit
 ) {
@@ -242,14 +260,11 @@ private fun BudgetCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Progress bar
-            LinearProgressIndicator(
-                progress = { (item.percentUsed / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = progressColor,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            BudgetBar(
+                usedPercent = item.percentUsed,
+                monthElapsedPercent = monthElapsedPercent,
+                label = item.categoryName,
+                color = progressColor
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -366,6 +381,48 @@ private fun AddBudgetDialog(
             }
         }
     )
+}
+
+/**
+ * A budget's spent-so-far bar. While viewing the current month it also carries a thin marker at how
+ * far through the month we are, so a bar past the marker is spending ahead of pace (TODO 2.8).
+ */
+@Composable
+private fun BudgetBar(
+    usedPercent: Int,
+    monthElapsedPercent: Int?,
+    label: String,
+    color: Color = when {
+        usedPercent >= 100 -> MaterialTheme.colorScheme.error
+        usedPercent >= 80 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+) {
+    Box(modifier = Modifier.fillMaxWidth().height(12.dp), contentAlignment = Alignment.CenterStart) {
+        LinearProgressIndicator(
+            progress = { (usedPercent / 100f).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .semantics { contentDescription = "$label: $usedPercent% used" },
+            color = color,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+        if (monthElapsedPercent != null) {
+            Box(
+                modifier = Modifier.fillMaxWidth((monthElapsedPercent / 100f).coerceIn(0f, 1f)).fillMaxHeight(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.onSurface)
+                        .semantics { contentDescription = "$label: month pace" }
+                )
+            }
+        }
+    }
 }
 
 /**

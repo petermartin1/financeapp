@@ -89,7 +89,7 @@ class DashboardViewModelWidgetsTest {
 
         val vm = newViewModel()
 
-        assertEquals(listOf("net_worth", "accounts", "recent", "budget", "spending"), vm.enabledIds())
+        assertEquals(listOf("net_worth", "accounts", "recent", "budget", "spending", "goals", "subscriptions"), vm.enabledIds())
     }
 
     @Test
@@ -101,7 +101,7 @@ class DashboardViewModelWidgetsTest {
 
         val second = newViewModel()
 
-        assertEquals(listOf("net_worth", "accounts", "budget", "spending"), second.enabledIds())
+        assertEquals(listOf("net_worth", "accounts", "budget", "spending", "goals", "subscriptions"), second.enabledIds())
     }
 
     @Test
@@ -127,7 +127,8 @@ class DashboardViewModelWidgetsTest {
         testScheduler.runCurrent()
         vm.cleanup()
 
-        assertEquals(reordered, newViewModel().uiState.value.dashboardConfig.widgets)
+        // Widgets missing from a saved layout are appended after it (TODO 2.8), so the saved order leads.
+        assertEquals(reordered, newViewModel().uiState.value.dashboardConfig.widgets.take(2))
     }
 
     @Test
@@ -137,12 +138,12 @@ class DashboardViewModelWidgetsTest {
         vm.toggleWidget("spending", false)
         testScheduler.runCurrent()
 
-        assertEquals(listOf("accounts", "recent", "budget"), vm.enabledIds())
+        assertEquals(listOf("accounts", "recent", "budget", "goals", "subscriptions"), vm.enabledIds())
 
         vm.resetToDefaults()
         testScheduler.runCurrent()
 
-        assertEquals(listOf("net_worth", "accounts", "recent", "budget", "spending"), vm.enabledIds())
+        assertEquals(listOf("net_worth", "accounts", "recent", "budget", "spending", "goals", "subscriptions"), vm.enabledIds())
     }
 
     @Test
