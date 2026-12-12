@@ -98,8 +98,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
 
-- [ ] **0.56 Med — Holding detail doesn't reload performance after a lot change,** so shares,
-      cost and gain go stale (`HoldingDetailViewModelIntegrationTest`). Related to 0.37.
 - [ ] **0.57 Low — Unpriced holdings:** the detail title stays "Loading..." forever, and the row shows
       "@ $0.00" instead of "—" (`HoldingDetailScreenUiTest`, `InvestmentScreenUiTest`).
 - [ ] **0.59 Med — The dashboard layout can't be customized or saved.** `DashboardScreen` never
