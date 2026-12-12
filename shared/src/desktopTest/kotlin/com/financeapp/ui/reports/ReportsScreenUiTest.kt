@@ -9,7 +9,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -207,6 +209,49 @@ class ReportsScreenUiTest {
         compose.onNodeWithText("1 Year").performClick()
         waitForText("Total: $9.00")
         assertEquals(com.financeapp.domain.model.ReportPeriod.ONE_YEAR, vm.uiState.value.selectedPeriod)
+    }
+
+    @Test
+    fun `the last year chip reports the previous calendar year`() {
+        val food = category("Food")
+        txn(-9_00, 1, food, month = 1) // this year: outside
+        runBlocking {
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = checking, amount = -42_00, categoryId = food, date = LocalDate(2025, 12, 31))
+            )
+        }
+        val vm = show()
+        waitForText("No spending data for this period")
+
+        compose.onNodeWithText("Last Year").performScrollTo().performClick()
+        waitForText("Total: $42.00")
+        assertEquals(com.financeapp.domain.model.ReportPeriod.LAST_YEAR, vm.uiState.value.selectedPeriod)
+    }
+
+    @Test
+    fun `the custom chip shows from and to dates that set the window`() {
+        val food = category("Food")
+        txn(-1_00, 10, food, month = 1) // before the picked start
+        txn(-20_00, 20, food, month = 1)
+        val vm = show()
+        waitForText("No spending data for this period")
+
+        compose.onNodeWithText("Custom").performScrollTo().performClick()
+        compose.onNodeWithText("January 1, 2026").assertExists() // From: this year to date
+        compose.onNodeWithText("June 10, 2026").assertExists() // To: today
+        waitForText("Total: $21.00")
+
+        compose.onAllNodesWithContentDescription("Select date")[0].performClick()
+        compose.onNodeWithText("January 2026").assertExists()
+        compose.onNodeWithText("15").performClick()
+        compose.onNodeWithText("OK").performClick()
+
+        waitForText("Total: $20.00")
+        compose.onNodeWithText("January 15, 2026").assertExists()
+        assertEquals(
+            com.financeapp.domain.model.ReportDateRange(LocalDate(2026, 1, 15), today),
+            vm.uiState.value.customRange
+        )
     }
 
     @Test
