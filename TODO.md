@@ -36,9 +36,9 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Wrong money or misleading numbers
 
-- [ ] **0.13 Med — QIF `L` category (and lone splits) are dropped.** `QifTransaction.category` is parsed
-      (`QifParser.kt:80`) but never passed on, and a single split equal to the total is discarded. A
-      Quicken export imports 100% uncategorized; `L[Account]` transfers come in as plain amounts.
+- [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
+      now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
+      decision: create the other side (doubles if that account's QIF is imported too) or match it later.
 - [ ] **0.14 Med — QIF investment sections import as bank deposits.** `!Type:Invst` isn't in
       `NON_TRANSACTION_TYPES` (`QifParser.kt:9`): "Buy AAPL 1,500" becomes a +$1,500 deposit with check
       number "Buy". Skip or reject the section until investment import exists (3.3).

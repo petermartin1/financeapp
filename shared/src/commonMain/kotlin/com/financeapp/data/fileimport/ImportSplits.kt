@@ -20,24 +20,40 @@ fun resolveImportedSplits(
     parentAmount: Long,
     splits: List<ImportedSplit>,
     categories: List<Category>
-): List<ResolvedSplit> {
-    if (splits.isEmpty()) return emptyList()
+): List<ResolvedSplit> = ImportCategoryResolver(categories).splits(parentAmount, splits)
 
-    val byId = categories.associateBy { it.id }
-    fun pathOf(category: Category): String {
-        val names = mutableListOf(category.name)
-        val seen = mutableSetOf(category.id)
-        var parentId = category.parentId
-        while (parentId != null && seen.add(parentId)) {
-            val parent = byId[parentId] ?: break
-            names.add(0, parent.name)
-            parentId = parent.parentId
+/**
+ * The category id to store on an imported transaction itself (TODO 0.13): the file's own category
+ * (QIF `L`), or, for a "split" of a single line covering the whole amount, that line's category.
+ * Null when the transaction is stored with split lines, or when the category is unknown, ambiguous
+ * or a transfer ("[Account]") — those are left uncategorized rather than guessed.
+ */
+fun resolveImportedCategory(transaction: ImportedTransaction, categories: List<Category>): Long? =
+    ImportCategoryResolver(categories).category(transaction)
+
+/** Matches a file's category text against the user's categories (see [resolveImportedSplits]). */
+class ImportCategoryResolver(categories: List<Category>) {
+    private val byPath: Map<String, Category>
+    private val byLeafName: Map<String, List<Category>>
+
+    init {
+        val byId = categories.associateBy { it.id }
+        fun pathOf(category: Category): String {
+            val names = mutableListOf(category.name)
+            val seen = mutableSetOf(category.id)
+            var parentId = category.parentId
+            while (parentId != null && seen.add(parentId)) {
+                val parent = byId[parentId] ?: break
+                names.add(0, parent.name)
+                parentId = parent.parentId
+            }
+            return names.joinToString(":") { it.trim().lowercase() }
         }
-        return names.joinToString(":") { it.trim().lowercase() }
+        byPath = categories.associateBy { pathOf(it) }
+        byLeafName = categories.groupBy { it.name.trim().lowercase() }
     }
-    val byPath = categories.associateBy { pathOf(it) }
-    val byLeafName = categories.groupBy { it.name.trim().lowercase() }
 
+    /** The category id for [categoryPath], or null when it's blank, a transfer, unknown or ambiguous. */
     fun resolve(categoryPath: String?): Long? {
         val raw = categoryPath?.trim().orEmpty()
         if (raw.isEmpty() || raw.startsWith("[")) return null
@@ -46,8 +62,16 @@ fun resolveImportedSplits(
         return byLeafName[path.substringAfterLast(':')]?.singleOrNull()?.id
     }
 
-    val resolved = splits.map { ResolvedSplit(resolve(it.categoryPath), it.memo, it.amount) }
-    val remainder = parentAmount - resolved.sumOf { it.amount }
-    val complete = if (remainder == 0L) resolved else resolved + ResolvedSplit(null, SPLIT_REMAINDER_MEMO, remainder)
-    return if (complete.size < 2) emptyList() else complete
+    fun splits(parentAmount: Long, splits: List<ImportedSplit>): List<ResolvedSplit> {
+        if (splits.isEmpty()) return emptyList()
+        val resolved = splits.map { ResolvedSplit(resolve(it.categoryPath), it.memo, it.amount) }
+        val remainder = parentAmount - resolved.sumOf { it.amount }
+        val complete = if (remainder == 0L) resolved else resolved + ResolvedSplit(null, SPLIT_REMAINDER_MEMO, remainder)
+        return if (complete.size < 2) emptyList() else complete
+    }
+
+    fun category(transaction: ImportedTransaction): Long? {
+        if (splits(transaction.amount, transaction.splits).isNotEmpty()) return null
+        return resolve(transaction.category) ?: transaction.splits.singleOrNull()?.let { resolve(it.categoryPath) }
+    }
 }

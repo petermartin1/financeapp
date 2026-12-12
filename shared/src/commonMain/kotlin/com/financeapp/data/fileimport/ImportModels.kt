@@ -12,7 +12,12 @@ data class ImportedTransaction(
     val type: TransactionType,
     val sic: String? = null,  // Standard Industrial Classification code
     /** Split lines from the file (QIF S/E/$), amounts in cents; empty when the record isn't split. */
-    val splits: List<ImportedSplit> = emptyList()
+    val splits: List<ImportedSplit> = emptyList(),
+    /**
+     * The file's category text for the whole transaction (QIF `L` line, e.g. "Parent:Child"), as
+     * written; resolved against the user's categories at import time. Null when the file has none.
+     */
+    val category: String? = null
 ) {
     /**
      * A check has no meaningful payee in its imported name (banks send "CHECK", "CHECK 1234",

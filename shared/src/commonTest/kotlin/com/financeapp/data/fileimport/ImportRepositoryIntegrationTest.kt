@@ -353,7 +353,6 @@ class ImportRepositoryIntegrationTest {
         assertEquals(listOf(-200_000L), stack.database.storedTransactions().map { it.amount })
     }
 
-    @Ignore // BUG TODO 0.13: the QIF L (category) field is parsed but never applied
     @Test
     fun `a QIF transaction's category is applied on import`() = runTest {
         val acct = account()
@@ -362,6 +361,55 @@ class ImportRepositoryIntegrationTest {
         repo.importQifFile("!Type:Bank\nD01/15/2024\nT-42.00\nPKroger\nLGroceries\n^\n", acct).getOrThrow()
 
         assertEquals(groceries, stack.database.storedTransactions().single().categoryId)
+    }
+
+    @Test
+    fun `a QIF parent-child category is applied by its full path`() = runTest {
+        val acct = account()
+        val household = stack.categoryRepository.insertCategory(Category(name = "Household", type = CategoryType.EXPENSE))
+        val cleaning = stack.categoryRepository.insertCategory(Category(name = "Cleaning", parentId = household, type = CategoryType.EXPENSE))
+        stack.categoryRepository.insertCategory(Category(name = "Cleaning", type = CategoryType.EXPENSE)) // same leaf elsewhere
+
+        repo.importQifFile("!Type:Bank\nD01/15/2024\nT-9.00\nPStore\nLHousehold:Cleaning/Home\n^\n", acct).getOrThrow()
+
+        assertEquals(cleaning, stack.database.storedTransactions().single().categoryId)
+    }
+
+    @Test
+    fun `a lone QIF split covering the whole amount categorizes the transaction`() = runTest {
+        val acct = account()
+        val groceries = stack.categoryRepository.insertCategory(Category(name = "Groceries", type = CategoryType.EXPENSE))
+
+        repo.importQifFile("!Type:Bank\nD01/15/2024\nT-42.00\nPKroger\nSGroceries\n$-42.00\n^\n", acct).getOrThrow()
+
+        assertEquals(groceries, stack.database.storedTransactions().single().categoryId)
+    }
+
+    @Test
+    fun `unknown and transfer QIF categories stay uncategorized`() = runTest {
+        val acct = account()
+        stack.categoryRepository.insertCategory(Category(name = "Groceries", type = CategoryType.EXPENSE))
+
+        repo.importQifFile(
+            "!Type:Bank\nD01/15/2024\nT-1.00\nPA\nLNo Such Category\n^\nD01/16/2024\nT-2.00\nPB\nL[Savings]\n^\n", acct
+        ).getOrThrow()
+
+        assertEquals(listOf<Long?>(null, null), stack.database.storedTransactions().map { it.categoryId })
+    }
+
+    @Test
+    fun `a QIF category is applied through payee review too, ahead of the payee's default`() = runTest {
+        val acct = account()
+        val groceries = stack.categoryRepository.insertCategory(Category(name = "Groceries", type = CategoryType.EXPENSE))
+        val dining = stack.categoryRepository.insertCategory(Category(name = "Dining", type = CategoryType.EXPENSE))
+        val rows = QifParser().parse(
+            "!Type:Bank\nD01/15/2024\nT-42.00\nPKroger\nLGroceries\n^\nD01/16/2024\nT-8.00\nPKroger\n^\n"
+        ).getOrThrow()
+
+        repo.importWithMappings(rows, acct, mapOf("Kroger" to PayeeMapping("Kroger", null, createNew = true,
+            newPayeeName = "Kroger", categoryId = dining, rememberMapping = false))).getOrThrow()
+
+        assertEquals(listOf<Long?>(groceries, dining), stack.database.storedTransactions().map { it.categoryId })
     }
 
     @Ignore // BUG TODO 0.18: no unique (accountId, importId) backstop, so a racing import can double-insert

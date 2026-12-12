@@ -123,6 +123,13 @@ class QifParserTest {
     }
 
     @Test
+    fun `the L line is kept as the transaction's category`() {
+        val txns = parser.parse("!Type:Bank\nD03/01/2024\nT-5.00\nPA\nLFood:Dining\n^\nD03/02/2024\nT-6.00\nPB\n^\n").getOrThrow()
+
+        assertEquals(listOf("Food:Dining", null), txns.map { it.category })
+    }
+
+    @Test
     fun `a split with no category line keeps its amount`() {
         val content = "!Type:Bank\n" +
             "D03/01/2024\nT-10.00\nPStore\n" +

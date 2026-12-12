@@ -174,7 +174,8 @@ class QifParser {
                 memo = if (payee != null) memo else null,
                 checkNumber = checkNumber,
                 type = type,
-                splits = splits.toList()
+                splits = splits.toList(),
+                category = category?.ifEmpty { null }
             )
         }
     }

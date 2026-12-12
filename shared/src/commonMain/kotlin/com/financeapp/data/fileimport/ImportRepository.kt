@@ -259,7 +259,7 @@ class ImportRepository(
 
                 // Transactions, their split lines and tags together, so a tagged or split import
                 // never leaves a transaction inserted but its tags/splits missing.
-                val categoriesForSplits = if (newTransactions.any { it.splits.isNotEmpty() }) loadCategoriesForSplits() else emptyList()
+                val categoriesForSplits = if (newTransactions.any { it.needsCategories }) loadCategoriesForSplits() else emptyList()
                 val scheduleMatches = matchSchedulePostedEntries(accountId, newTransactions) { importedTxn ->
                     if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()]
                 }
@@ -275,7 +275,9 @@ class ImportRepository(
                         // Checks never carry a payee — leave it unassigned for the user to fill in.
                         it[Transactions.payeeId] = if (importedTxn.isCheck) null
                             else payeeMap[importedTxn.name.lowercase()]?.toInt()
-                        it[Transactions.categoryId] = (if (mapping?.applyCategory == true) mapping.categoryId else null)?.toInt()
+                        // The file's own category (QIF L) is per-transaction, so it wins over the payee default.
+                        it[Transactions.categoryId] = (resolveImportedCategory(importedTxn, categoriesForSplits)
+                            ?: if (mapping?.applyCategory == true) mapping.categoryId else null)?.toInt()
                         it[Transactions.memo] = importedTxn.memo
                         it[Transactions.checkNumber] = importedTxn.effectiveCheckNumber
                         it[Transactions.importedName] = importedTxn.name
@@ -374,6 +376,10 @@ class ImportRepository(
             }
             val toInsert = newTransactions.filterIndexed { index, _ -> index !in scheduleMatches }
 
+            val categories = if (toInsert.any { it.needsCategories }) {
+                transaction(database) { loadCategoriesForSplits() }
+            } else emptyList()
+
             // Step 6: Create all transactions
             val transactionsToInsert = toInsert.map { importedTxn ->
                 Transaction(
@@ -382,7 +388,7 @@ class ImportRepository(
                     amount = importedTxn.amount,
                     // Checks never carry a payee — leave it unassigned for the user to fill in.
                     payeeId = if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()],
-                    categoryId = null,
+                    categoryId = resolveImportedCategory(importedTxn, categories),
                     memo = importedTxn.memo,
                     checkNumber = importedTxn.effectiveCheckNumber,
                     importedName = importedTxn.name,
@@ -401,7 +407,6 @@ class ImportRepository(
             // Step 7b: Split lines from the file (QIF), stored against the new transactions (M20)
             if (toInsert.any { it.splits.isNotEmpty() }) {
                 transaction(database) {
-                    val categories = loadCategoriesForSplits()
                     toInsert.zip(insertedIds).forEach { (importedTxn, txnId) ->
                         insertImportedSplits(txnId, importedTxn, categories)
                     }
@@ -454,6 +459,10 @@ data class ScheduledMerge(
     val bankDate: LocalDate,
     val bankAmount: Long
 )
+
+/** True when resolving [this] needs the user's categories (it has split lines or its own category). */
+private val ImportedTransaction.needsCategories: Boolean
+    get() = splits.isNotEmpty() || !category.isNullOrBlank()
 
 /** The user's categories, for resolving imported split categories. Call inside a DB transaction. */
 private fun loadCategoriesForSplits(): List<Category> =
