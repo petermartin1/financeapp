@@ -100,11 +100,12 @@ class PerformanceTabViewModelTest {
         val vm = viewModel()
         val metrics = awaitValue(vm.performanceMetrics) { it != null }!!
 
-        assertEquals(1_000_00L, vm.performanceSummary.value!!.totalValue)
-        assertEquals(listOf("VTI"), vm.allHoldingPerformance.value.map { it.symbol })
+        // Summary, holdings and chart load independently of the metrics: wait for each (TODO 0.69).
+        assertEquals(1_000_00L, awaitValue(vm.performanceSummary) { it != null }!!.totalValue)
+        assertEquals(listOf("VTI"), awaitValue(vm.allHoldingPerformance) { it.isNotEmpty() }.map { it.symbol })
         assertEquals(TimeRange.ONE_MONTH, metrics.timeRange)
         assertEquals(90_00L, metrics.totalReturn)
-        assertEquals(2, vm.chartData.value!!.dataPoints.size)
+        assertEquals(2, awaitValue(vm.chartData) { it != null }!!.dataPoints.size)
         assertFalse(awaitValue(vm.isLoading) { !it })
     }
 
