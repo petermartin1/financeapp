@@ -48,7 +48,8 @@ enum class ReportType(val displayName: String) {
     SPENDING_BY_CATEGORY("Spending by Category"),
     INCOME_VS_EXPENSES("Income vs Expenses"),
     NET_WORTH("Net Worth Trend"),
-    TAX_SUMMARY("Tax Summary")
+    TAX_SUMMARY("Tax Summary"),
+    CAPITAL_GAINS("Capital Gains")
 }
 
 /**
@@ -74,6 +75,46 @@ data class TaxSummaryReport(
 
     /** Sum of the other categories as a positive amount spent (refunds subtracted). */
     val totalExpenses: Long get() = -categories.filter { it.type != CategoryType.INCOME }.sumOf { it.totalCents }
+}
+
+/** Whether a sale's gain is taxed as short-term or long-term (held more than one year). */
+enum class GainTerm(val label: String) {
+    SHORT("Short-term"),
+    LONG("Long-term")
+}
+
+/** One recorded lot sale in a [CapitalGainsReport], with its calendar dates and holding term. */
+data class RealizedGain(
+    val sale: LotSale,
+    val accountName: String,
+    val acquired: LocalDate,
+    val sold: LocalDate,
+    val term: GainTerm
+) {
+    /** Proceeds minus cost basis, in cents (negative for a loss). */
+    val gainLoss: Long get() = sale.gainLoss
+}
+
+/** The sales of one tax year (the sale's calendar year), oldest first. */
+data class CapitalGainsYear(
+    val year: Int,
+    val sales: List<RealizedGain>
+) {
+    val shortTermGain: Long get() = sales.filter { it.term == GainTerm.SHORT }.sumOf { it.gainLoss }
+    val longTermGain: Long get() = sales.filter { it.term == GainTerm.LONG }.sumOf { it.gainLoss }
+    val totalGain: Long get() = sales.sumOf { it.gainLoss }
+    val proceeds: Long get() = sales.sumOf { it.sale.proceeds }
+    val costBasis: Long get() = sales.sumOf { it.sale.costBasis }
+}
+
+/** Realized gains and losses of the sales made in [range], newest tax year first (TODO 3.2). */
+data class CapitalGainsReport(
+    val range: ReportDateRange? = null,
+    val years: List<CapitalGainsYear> = emptyList()
+) {
+    val shortTermGain: Long get() = years.sumOf { it.shortTermGain }
+    val longTermGain: Long get() = years.sumOf { it.longTermGain }
+    val totalGain: Long get() = years.sumOf { it.totalGain }
 }
 
 /** A report window. [months] is the rolling length; the others (-1) are computed from dates. */
