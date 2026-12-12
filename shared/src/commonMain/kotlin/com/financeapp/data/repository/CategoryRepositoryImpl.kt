@@ -10,6 +10,7 @@ import com.financeapp.db.schema.TransactionTemplates
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.CategoryUsage
 import com.financeapp.domain.repository.CategoryRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -97,48 +98,66 @@ class CategoryRepositoryImpl(
         notifyCategoriesChanged()
     }
 
-    override suspend fun deleteCategory(id: Long): Unit = withContext(ioDispatcher) {
+    override suspend fun getCategoryUsage(id: Long): CategoryUsage = withContext(ioDispatcher) {
+        val cid = id.toInt()
         transaction(database) {
-            // Nullify parentId for child categories
-            Categories.update({ Categories.parentId eq id.toInt() }) {
-                it[parentId] = null
+            CategoryUsage(
+                transactions = Transactions.selectAll().where { Transactions.categoryId eq cid }.count().toInt(),
+                splits = SplitItems.selectAll().where { SplitItems.categoryId eq cid }.count().toInt(),
+                budgets = Budgets.selectAll().where { Budgets.categoryId eq cid }.count().toInt(),
+                schedules = ScheduledTransactions.selectAll().where { ScheduledTransactions.categoryId eq cid }.count().toInt(),
+                templates = TransactionTemplates.selectAll().where { TransactionTemplates.categoryId eq cid }.count().toInt(),
+                payeeDefaults = Payees.selectAll().where { Payees.defaultCategoryId eq cid }.count().toInt(),
+                subcategories = Categories.selectAll().where { Categories.parentId eq cid }.count().toInt()
+            )
+        }
+    }
+
+    override suspend fun deleteCategory(id: Long): Unit = deleteCategory(id, reassignTo = null)
+
+    override suspend fun deleteCategory(id: Long, reassignTo: Long?): Unit = withContext(ioDispatcher) {
+        require(reassignTo != id) { "cannot reassign a category to itself" }
+        val cid = id.toInt()
+        val target = reassignTo?.toInt()
+        // One DB transaction: a failure part-way (e.g. the target vanished) leaves everything as it was.
+        transaction(database) {
+            if (target != null) {
+                requireNotNull(Categories.selectAll().where { Categories.id eq target }.singleOrNull()) {
+                    "category $reassignTo does not exist"
+                }
             }
 
-            // Nullify category_id in all transactions that reference this category
-            Transactions.update({ Transactions.categoryId eq id.toInt() }) {
-                it[categoryId] = null
+            // Subcategories survive as top-level categories
+            Categories.update({ Categories.parentId eq cid }) { it[parentId] = null }
+
+            Transactions.update({ Transactions.categoryId eq cid }) { it[categoryId] = target }
+            SplitItems.update({ SplitItems.categoryId eq cid }) { it[categoryId] = target }
+            Payees.update({ Payees.defaultCategoryId eq cid }) { it[defaultCategoryId] = target }
+            ScheduledTransactions.update({ ScheduledTransactions.categoryId eq cid }) { it[categoryId] = target }
+            TransactionTemplates.update({ TransactionTemplates.categoryId eq cid }) { it[categoryId] = target }
+            PayeeAliases.update({ PayeeAliases.preferredCategoryId eq cid }) { it[preferredCategoryId] = target }
+
+            if (target != null) {
+                // Move budgets; where the target already has that month, add the amounts together
+                // (unique index on category/year/month).
+                Budgets.selectAll().where { Budgets.categoryId eq cid }.toList().forEach { row ->
+                    val year = row[Budgets.year]
+                    val month = row[Budgets.month]
+                    val existing = Budgets.selectAll().where {
+                        (Budgets.categoryId eq target) and (Budgets.year eq year) and (Budgets.month eq month)
+                    }.singleOrNull()
+                    if (existing == null) {
+                        Budgets.update({ Budgets.id eq row[Budgets.id] }) { it[categoryId] = target }
+                    } else {
+                        Budgets.update({ Budgets.id eq existing[Budgets.id] }) {
+                            it[amount] = existing[Budgets.amount] + row[Budgets.amount]
+                        }
+                    }
+                }
             }
+            Budgets.deleteWhere { Budgets.categoryId eq cid }
 
-            // Also nullify in split items
-            SplitItems.update({ SplitItems.categoryId eq id.toInt() }) {
-                it[categoryId] = null
-            }
-
-            // Nullify in payees' default category
-            Payees.update({ Payees.defaultCategoryId eq id.toInt() }) {
-                it[defaultCategoryId] = null
-            }
-
-            // Nullify in scheduled transactions
-            ScheduledTransactions.update({ ScheduledTransactions.categoryId eq id.toInt() }) {
-                it[categoryId] = null
-            }
-
-            // Nullify in transaction templates
-            TransactionTemplates.update({ TransactionTemplates.categoryId eq id.toInt() }) {
-                it[categoryId] = null
-            }
-
-            // Nullify preferred-category hints on payee aliases (FK to Categories)
-            PayeeAliases.update({ PayeeAliases.preferredCategoryId eq id.toInt() }) {
-                it[preferredCategoryId] = null
-            }
-
-            // Delete budgets for this category
-            Budgets.deleteWhere { Budgets.categoryId eq id.toInt() }
-
-            // Finally, delete the category
-            Categories.deleteWhere { Categories.id eq id.toInt() }
+            Categories.deleteWhere { Categories.id eq cid }
         }
         notifyCategoriesChanged()
         onTransactionsChanged()

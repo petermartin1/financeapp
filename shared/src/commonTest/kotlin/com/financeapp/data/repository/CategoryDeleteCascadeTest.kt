@@ -143,4 +143,74 @@ class CategoryDeleteCascadeTest {
         assertNull(budgets.getBudgetForCategoryAndMonth(dining, 2025, 2))
         assertEquals(15_000L, budgets.getBudgetForCategoryAndMonth(fuel, 2025, 1)?.amount)
     }
+
+    // --- TODO 0.6: usage counts and reassign-on-delete ---
+
+    private suspend fun populate(cat: Long): Map<String, Long> {
+        val txnId = transactions.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, categoryId = cat, amount = -1_000)
+        )
+        val splitParent = transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = accountId, amount = -500))
+        tags.setSplitsForTransaction(splitParent, listOf(SplitItem(transactionId = splitParent, categoryId = cat, amount = -500, memo = null)))
+        val payeeId = payees.insertPayee(Payee(name = "Corner Cafe", defaultCategoryId = cat))
+        val scheduleId = scheduled.insertScheduledTransaction(
+            ScheduledTransaction(
+                accountId = accountId, payeeId = payeeId, categoryId = cat, amount = -2_500, memo = null,
+                frequency = TransactionFrequency.MONTHLY, nextDate = LocalDate(2025, 1, 1), endDate = null
+            )
+        )
+        budgets.insertOrUpdateBudget(Budget(0, cat, 30_000, 2025, 1))
+        budgets.insertOrUpdateBudget(Budget(0, cat, 20_000, 2025, 2))
+        return mapOf("txn" to txnId, "split" to splitParent, "payee" to payeeId, "schedule" to scheduleId)
+    }
+
+    @Test
+    fun `usage counts everything that references the category`() = runBlocking<Unit> {
+        val dining = category("Dining")
+        category("Takeout", parentId = dining)
+        populate(dining)
+
+        val usage = categories.getCategoryUsage(dining)
+
+        assertEquals(1, usage.transactions)
+        assertEquals(1, usage.splits)
+        assertEquals(2, usage.budgets)
+        assertEquals(1, usage.schedules)
+        assertEquals(1, usage.payeeDefaults)
+        assertEquals(1, usage.subcategories)
+        assertFalse(usage.isUnused)
+        assertTrue(categories.getCategoryUsage(category("Unused")).isUnused)
+    }
+
+    @Test
+    fun `deleting with a reassignment moves every reference and merges budgets by month`() = runBlocking<Unit> {
+        val dining = category("Dining")
+        val food = category("Food")
+        val ids = populate(dining)
+        budgets.insertOrUpdateBudget(Budget(0, food, 10_000, 2025, 1))
+
+        categories.deleteCategory(dining, reassignTo = food)
+
+        assertNull(categories.getCategoryById(dining))
+        assertEquals(food, transactions.getTransactionById(ids.getValue("txn"))?.categoryId)
+        assertEquals(food, tags.getSplitsForTransaction(ids.getValue("split")).single().categoryId)
+        assertEquals(food, payees.getPayeeById(ids.getValue("payee"))?.defaultCategoryId)
+        assertEquals(food, scheduled.getScheduledTransactionById(ids.getValue("schedule"))?.categoryId)
+        assertEquals(40_000L, budgets.getBudgetForCategoryAndMonth(food, 2025, 1)?.amount)
+        assertEquals(20_000L, budgets.getBudgetForCategoryAndMonth(food, 2025, 2)?.amount)
+        assertEquals(-1_500L, accounts.getAccountBalance(accountId))
+    }
+
+    @Test
+    fun `a failed reassignment changes nothing`() = runBlocking<Unit> {
+        val dining = category("Dining")
+        val ids = populate(dining)
+
+        assertFailsWith<IllegalArgumentException> { categories.deleteCategory(dining, reassignTo = 999_999) }
+        assertFailsWith<IllegalArgumentException> { categories.deleteCategory(dining, reassignTo = dining) }
+
+        assertNotNull(categories.getCategoryById(dining))
+        assertEquals(dining, transactions.getTransactionById(ids.getValue("txn"))?.categoryId)
+        assertEquals(30_000L, budgets.getBudgetForCategoryAndMonth(dining, 2025, 1)?.amount)
+    }
 }

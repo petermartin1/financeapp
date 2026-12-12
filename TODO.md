@@ -36,11 +36,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Wrong money or misleading numbers
 
-- [ ] **0.6 High — Deleting a category is one click, no confirmation.** *(test ready)* It uncategorizes every
-      transaction/split, clears payee defaults, schedules and templates, and deletes its budgets
-      (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
-      affected counts and offer to reassign. Same for tags, templates and bank connections (Low).
-
 - [ ] **0.10 Med — Dates are stored as local midnight and read in the current zone.**
       `atStartOfDayIn(TimeZone.currentSystemDefault())` on write and read (`TransactionRepositoryImpl.kt:196,230,262,476,533-535`,
       `AccountRepositoryImpl.kt:278,300`). Change the OS timezone westward (travel, move) and every date

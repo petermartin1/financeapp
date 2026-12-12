@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.CategoryUsage
 import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -24,6 +25,7 @@ fun CategoriesScreen(
 ) {
     val viewModel: CategoriesViewModel = koinInject()
     val uiState by viewModel.uiState.collectAsState()
+    val pendingDelete by viewModel.pendingDelete.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -59,10 +61,20 @@ fun CategoriesScreen(
         } else {
             CategoriesList(
                 categories = uiState.categories,
-                onDeleteCategory = { viewModel.deleteCategory(it) },
+                onDeleteCategory = { viewModel.requestDelete(it) },
                 modifier = Modifier.padding(padding)
             )
         }
+    }
+
+    pendingDelete?.let { pending ->
+        DeleteCategoryDialog(
+            category = pending.category,
+            usage = pending.usage,
+            targets = uiState.categories.filter { it.id != pending.category.id && it.type == pending.category.type },
+            onDismiss = { viewModel.cancelDelete() },
+            onConfirm = { viewModel.confirmDelete(it) }
+        )
     }
 
     if (showAddDialog) {
@@ -109,7 +121,7 @@ private fun EmptyCategoriesContent(
 @Composable
 private fun CategoriesList(
     categories: List<Category>,
-    onDeleteCategory: (Long) -> Unit,
+    onDeleteCategory: (Category) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val groupedCategories = categories.groupBy { it.type }
@@ -134,7 +146,7 @@ private fun CategoriesList(
                 items(typeCategories) { category ->
                     CategoryCard(
                         category = category,
-                        onDelete = { onDeleteCategory(category.id) }
+                        onDelete = { onDeleteCategory(category) }
                     )
                 }
             }
@@ -184,6 +196,87 @@ private fun CategoryCard(
             }
         }
     }
+}
+
+private fun plural(n: Int, one: String, many: String = one + "s") = "$n " + if (n == 1) one else many
+
+internal fun CategoryUsage.describe(): List<String> = buildList {
+    if (transactions > 0) add(plural(transactions, "transaction"))
+    if (splits > 0) add(plural(splits, "split line"))
+    if (budgets > 0) add(plural(budgets, "monthly budget"))
+    if (schedules > 0) add(plural(schedules, "scheduled transaction"))
+    if (templates > 0) add(plural(templates, "template"))
+    if (payeeDefaults > 0) add(plural(payeeDefaults, "payee default"))
+    if (subcategories > 0) add(plural(subcategories, "subcategory", "subcategories"))
+}
+
+@Composable
+private fun DeleteCategoryDialog(
+    category: Category,
+    usage: CategoryUsage,
+    targets: List<Category>,
+    onDismiss: () -> Unit,
+    onConfirm: (reassignTo: Long?) -> Unit
+) {
+    var target by remember { mutableStateOf<Category?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete \"${category.name}\"?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val uses = usage.describe()
+                if (uses.isEmpty()) {
+                    Text("Nothing uses this category.")
+                } else {
+                    Text("Used by " + uses.joinToString(", ") + ".")
+                    if (usage.subcategories > 0) {
+                        Text(
+                            "Subcategories become top-level categories.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (targets.isNotEmpty()) {
+                        Box {
+                            OutlinedButton(onClick = { menuOpen = true }) {
+                                Text(target?.let { "Move to ${it.name}" } ?: "Leave uncategorized")
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Keep uncategorized") },
+                                    onClick = { target = null; menuOpen = false }
+                                )
+                                targets.forEach { t ->
+                                    DropdownMenuItem(
+                                        text = { Text("Move to ${t.name}") },
+                                        onClick = { target = t; menuOpen = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        if (target == null) {
+                            if (usage.budgets > 0) "Its items become uncategorized and its budgets are deleted."
+                            else "Its items become uncategorized."
+                        } else {
+                            "Everything moves to ${target!!.name}; budgets in the same month are added together."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(target?.id) }) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 private fun CategoryType.displayName(): String = when (this) {

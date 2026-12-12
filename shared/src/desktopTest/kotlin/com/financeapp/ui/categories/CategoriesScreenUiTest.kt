@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -30,7 +31,6 @@ import org.junit.Rule
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -158,7 +158,6 @@ class CategoriesScreenUiTest {
         assertEquals(1, back)
     }
 
-    @Ignore("BUG TODO 0.6: deleting a category is one click with no confirmation, silently uncategorizing its transactions")
     @Test
     fun `deleting a category asks for confirmation first`() {
         runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = "Rent")) }
@@ -168,5 +167,69 @@ class CategoriesScreenUiTest {
         compose.waitForIdle()
 
         assertEquals(listOf("Rent"), names(), "nothing may be deleted before the user confirms")
+    }
+
+    private fun rentWithATransaction(): Pair<Long, Long> = runBlocking {
+        val rent = categories.insertCategory(TestDataFactory.createTestCategory(name = "Rent"))
+        val accountId = AccountRepositoryImpl(database, dispatcher).insertAccount(TestDataFactory.createTestAccount())
+        val txnId = TransactionRepositoryImpl(database, dispatcher).insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, categoryId = rent, amount = -150_000)
+        )
+        rent to txnId
+    }
+
+    @Test
+    fun `the delete confirmation shows how many transactions use the category`() {
+        rentWithATransaction()
+        show()
+
+        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Delete \"Rent\"?").assertExists()
+        compose.onNodeWithText("1 transaction", substring = true).assertExists()
+        compose.onNodeWithText("become uncategorized", substring = true).assertExists()
+    }
+
+    @Test
+    fun `cancelling the delete confirmation keeps the category`() {
+        rentWithATransaction()
+        show()
+
+        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("Rent"), names())
+    }
+
+    @Test
+    fun `confirming the delete leaves its transactions uncategorized`() {
+        val (_, txnId) = rentWithATransaction()
+        show()
+
+        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithText("Delete", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+
+        assertTrue(names().isEmpty())
+        assertNull(runBlocking { TransactionRepositoryImpl(database, dispatcher).getTransactionById(txnId) }?.categoryId)
+    }
+
+    @Test
+    fun `the delete confirmation can move the transactions to another category`() {
+        val (_, txnId) = rentWithATransaction()
+        val housing = runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = "Housing")) }
+        show()
+
+        compose.onAllNodesWithContentDescription("Delete")[1].performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Leave uncategorized").performClick()
+        compose.onNodeWithText("Move to Housing").performClick()
+        compose.onNodeWithText("Delete", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("Housing"), names())
+        assertEquals(housing, runBlocking { TransactionRepositoryImpl(database, dispatcher).getTransactionById(txnId) }?.categoryId)
     }
 }

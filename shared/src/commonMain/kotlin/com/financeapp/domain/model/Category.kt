@@ -14,3 +14,18 @@ data class Category(
     val icon: String? = null,
     val color: String? = null
 )
+
+/** What references a category, shown before it is deleted (TODO 0.6). */
+data class CategoryUsage(
+    val transactions: Int = 0,
+    val splits: Int = 0,
+    val budgets: Int = 0,
+    val schedules: Int = 0,
+    val templates: Int = 0,
+    val payeeDefaults: Int = 0,
+    val subcategories: Int = 0
+) {
+    val isUnused: Boolean
+        get() = transactions == 0 && splits == 0 && budgets == 0 && schedules == 0 &&
+            templates == 0 && payeeDefaults == 0 && subcategories == 0
+}

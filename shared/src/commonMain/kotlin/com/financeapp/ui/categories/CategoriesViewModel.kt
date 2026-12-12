@@ -4,6 +4,7 @@ import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.CategoryUsage
 import com.financeapp.domain.repository.CategoryRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -18,6 +19,12 @@ import kotlinx.coroutines.launch
 data class CategoriesUiState(
     val categories: List<Category> = emptyList(),
     val isLoading: Boolean = true
+)
+
+/** A delete waiting for the user to confirm, with what the category is still used by. */
+data class PendingCategoryDelete(
+    val category: Category,
+    val usage: CategoryUsage
 )
 
 class CategoriesViewModel(
@@ -57,9 +64,32 @@ class CategoriesViewModel(
         }
     }
 
+    private val _pendingDelete = MutableStateFlow<PendingCategoryDelete?>(null)
+    val pendingDelete: StateFlow<PendingCategoryDelete?> = _pendingDelete
+
     fun deleteCategory(id: Long) {
         scope.launch {
             categoryRepository.deleteCategory(id)
+        }
+    }
+
+    /** Opens the delete confirmation with the category's usage counts; nothing is deleted yet. */
+    fun requestDelete(category: Category) {
+        scope.launch {
+            _pendingDelete.value = PendingCategoryDelete(category, categoryRepository.getCategoryUsage(category.id))
+        }
+    }
+
+    fun cancelDelete() {
+        _pendingDelete.value = null
+    }
+
+    /** Deletes the pending category, moving its references to [reassignTo] (null: leave uncategorized). */
+    fun confirmDelete(reassignTo: Long?) {
+        val pending = _pendingDelete.value ?: return
+        _pendingDelete.value = null
+        scope.launch {
+            categoryRepository.deleteCategory(pending.category.id, reassignTo)
         }
     }
 
