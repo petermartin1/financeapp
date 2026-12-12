@@ -49,8 +49,10 @@ class ImportRepositoryIntegrationTest {
     private fun txn(fitId: String, name: String, amount: Long, date: LocalDate = LocalDate(2024, 1, 15)) =
         ImportedTransaction(fitId, date, amount, name, memo = null, checkNumber = null, type = TransactionType.DEBIT)
 
-    private fun ofx(vararg trns: String) = """
-        <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD
+    private fun ofx(vararg trns: String) = ofxIn("USD", *trns)
+
+    private fun ofxIn(currency: String, vararg trns: String) = """
+        <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>$currency
         <BANKACCTFROM><BANKID>1<ACCTID>999<ACCTTYPE>CHECKING</BANKACCTFROM>
         <BANKTRANLIST>${trns.joinToString("")}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
     """.trimIndent()
@@ -59,6 +61,25 @@ class ImportRepositoryIntegrationTest {
         "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>$date<TRNAMT>$amount<FITID>$fitId<NAME>$name</STMTTRN>"
 
     // --- direct (legacy / bank-sync) OFX path ---
+
+    @Test
+    fun `an OFX statement in another currency than the account is refused and stores nothing`() = runTest {
+        val acct = account() // USD
+        val file = ofxIn("EUR", trn("F1", "-10.00", "CAFE"))
+
+        val direct = repo.importOfxFile(file, acct).exceptionOrNull()
+        val unattended = repo.importOfxFileUnattended(file, acct).exceptionOrNull()
+
+        assertIs<ImportError.CurrencyMismatch>(direct)
+        assertIs<ImportError.CurrencyMismatch>(unattended)
+        assertTrue(direct.message.contains("EUR") && direct.message.contains("USD"), direct.message)
+        assertEquals(emptyList(), stack.database.storedTransactions())
+    }
+
+    @Test
+    fun `the OFX preview carries the statement currency`() = runTest {
+        assertEquals("EUR", repo.previewOfxFile(ofxIn("EUR", trn("F1", "-10.00", "CAFE"))).getOrThrow().currency)
+    }
 
     @Test
     fun `importing an OFX file stores each row with exact cents and its bank fitId`() = runTest {

@@ -9,6 +9,7 @@ import com.financeapp.data.fileimport.ImportedTransaction
 import com.financeapp.data.fileimport.ImportSection
 import com.financeapp.data.fileimport.ImportRepository
 import com.financeapp.data.fileimport.ImportSummary
+import com.financeapp.data.fileimport.currencyMismatchMessage
 import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.ImportedInvestmentTransaction
@@ -129,6 +130,7 @@ class ImportViewModel(
                     previewInvestmentTransactions = parsed.investmentTransactions,
                     previewSkippedRows = parsed.skippedRows,
                     previewAccountNumber = parsed.accountNumber,
+                    previewCurrency = parsed.currency,
                     previewSections = parsed.sections,
                     selectedSectionIndex = null
                 )
@@ -150,7 +152,8 @@ class ImportViewModel(
             previewTransactions = section.transactions,
             previewInvestmentTransactions = section.investmentTransactions,
             previewSkippedRows = section.skippedRows,
-            previewAccountNumber = section.accountNumber
+            previewAccountNumber = section.accountNumber,
+            previewCurrency = section.currency
         )
     }
 
@@ -162,6 +165,11 @@ class ImportViewModel(
 
     // Import previewed transactions - initiates payee mapping flow (a brokerage statement has no payees)
     fun confirmImport() {
+        // A statement in another currency is never imported: amounts would be counted as the account's (TODO 5.2).
+        _uiState.value.currencyMismatchError?.let { message ->
+            _uiState.value = _uiState.value.copy(error = message)
+            return
+        }
         if (_uiState.value.previewInvestmentTransactions.isNotEmpty()) importInvestments() else startPayeeMapping()
     }
 
@@ -609,6 +617,8 @@ data class ImportUiState(
     val previewSkippedRows: Int = 0,
     // The previewed file's own account number (OFX ACCTID), checked against the target account.
     val previewAccountNumber: String? = null,
+    // The previewed file's currency (OFX CURDEF), checked against the target account's (TODO 5.2).
+    val previewCurrency: String? = null,
     // Set when the file holds several accounts: the user picks one with selectSection().
     val previewSections: List<ImportSection> = emptyList(),
     val selectedSectionIndex: Int? = null,
@@ -641,6 +651,16 @@ data class ImportUiState(
      * number (compared on the last four letters/digits, since stored numbers are often masked).
      * Null when either number is unknown.
      */
+    /**
+     * Set when the previewed statement is in a different currency than the target account. The app
+     * keeps one currency and has no exchange rates (TODO 5.2), so such a file can't be imported.
+     */
+    val currencyMismatchError: String?
+        get() {
+            val target = accounts.find { it.id == selectedAccountId } ?: return null
+            return currencyMismatchMessage(previewCurrency, target.name, target.currency)
+        }
+
     val accountMismatchWarning: String?
         get() {
             val fileNumber = previewAccountNumber?.filter { it.isLetterOrDigit() }?.ifEmpty { null } ?: return null

@@ -533,8 +533,8 @@ class ImportViewModelTest {
 
     // --- multi-account files (TODO 0.15) ---
 
-    private fun ofxStatement(acctId: String, type: String, vararg rows: Pair<String, String>) =
-        "<STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>1<ACCTID>$acctId<ACCTTYPE>$type</BANKACCTFROM><BANKTRANLIST>" +
+    private fun ofxStatement(acctId: String, type: String, vararg rows: Pair<String, String>, currency: String = "USD") =
+        "<STMTTRNRS><STMTRS><CURDEF>$currency<BANKACCTFROM><BANKID>1<ACCTID>$acctId<ACCTTYPE>$type</BANKACCTFROM><BANKTRANLIST>" +
             rows.joinToString("") { (fitId, amount) ->
                 "<STMTTRN><TRNTYPE>OTHER<DTPOSTED>20240115<TRNAMT>$amount<FITID>$fitId<NAME>ROW $fitId</STMTTRN>"
             } +
@@ -613,5 +613,47 @@ class ImportViewModelTest {
         assertNull(state.accountMismatchWarning)
         vm.selectSection(1)
         assertTrue(state.accountMismatchWarning?.contains("9876") == true)
+    }
+
+    @Test
+    fun `a statement in another currency than the target account is refused, not imported as dollars`() = runTest(dispatcher) {
+        open() // the test account is USD
+        preview("<OFX>" + ofxStatement("5555001234", "CHECKING", "X1" to "-1.00", currency = "EUR") + "</OFX>", ImportFormat.OFX_QFX)
+
+        val error = state.currencyMismatchError
+        assertTrue(error != null && error.contains("EUR") && error.contains("USD"), error)
+
+        vm.confirmImport()
+        advanceUntilIdle()
+        assertEquals(PayeeMappingStep.None, state.payeeMappingStep)
+        assertEquals(error, state.error)
+        assertEquals(emptyList(), stack.database.storedTransactions())
+    }
+
+    @Test
+    fun `a statement in the account's own currency, or with no currency, is not flagged`() = runTest(dispatcher) {
+        open()
+        preview("<OFX>" + ofxStatement("5555001234", "CHECKING", "X1" to "-1.00", currency = "usd") + "</OFX>", ImportFormat.OFX_QFX)
+        assertNull(state.currencyMismatchError)
+
+        // QIF and CSV files carry no currency, so they are never flagged.
+        preview("!Type:Bank\nD01/15/2024\nT-4.50\nPCoffee\n^\n")
+        assertNull(state.currencyMismatchError)
+    }
+
+    @Test
+    fun `picking a foreign-currency section of a multi-account file flags only that section`() = runTest(dispatcher) {
+        open()
+        preview(
+            "<OFX><BANKMSGSRSV1>" +
+                ofxStatement("CHK-1234", "CHECKING", "C1" to "-10.00") +
+                ofxStatement("EUR-5678", "SAVINGS", "E1" to "5.00", currency = "EUR") +
+                "</BANKMSGSRSV1></OFX>",
+            ImportFormat.OFX_QFX
+        )
+        vm.selectSection(0)
+        assertNull(state.currencyMismatchError)
+        vm.selectSection(1)
+        assertTrue(state.currencyMismatchError?.contains("EUR") == true)
     }
 }

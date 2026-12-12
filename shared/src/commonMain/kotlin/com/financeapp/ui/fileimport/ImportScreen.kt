@@ -175,6 +175,10 @@ fun ImportScreen(
                 }
             }
 
+            uiState.currencyMismatchError?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+
             uiState.accountMismatchWarning?.let { warning ->
                 Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
@@ -218,7 +222,7 @@ fun ImportScreen(
                     }
                     Button(
                         onClick = { viewModel.confirmImport() },
-                        enabled = !uiState.isImporting,
+                        enabled = !uiState.isImporting && uiState.currencyMismatchError == null,
                         modifier = Modifier.weight(1f)
                     ) {
                         if (uiState.isImporting) {

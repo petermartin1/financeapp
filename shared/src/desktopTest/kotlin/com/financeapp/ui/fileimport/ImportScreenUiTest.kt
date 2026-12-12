@@ -144,6 +144,22 @@ class ImportScreenUiTest {
     }
 
     @Test
+    fun `a statement in another currency is explained and cannot be imported`() {
+        open()
+        chooseAccount() // OFX/QFX is the default format
+
+        pickFile(
+            "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>EUR<BANKACCTFROM><BANKID>1<ACCTID>5551234<ACCTTYPE>CHECKING" +
+                "</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240115<TRNAMT>-9.50<FITID>E1<NAME>CAFE" +
+                "</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+        )
+        waitForText("Import 1")
+
+        compose.onNodeWithText(vm.uiState.value.currencyMismatchError!!).assertIsDisplayed()
+        compose.onNodeWithText("Import 1").assertIsNotEnabled()
+    }
+
+    @Test
     fun `unreadable rows are announced before importing`() {
         open()
         chooseAccount()
