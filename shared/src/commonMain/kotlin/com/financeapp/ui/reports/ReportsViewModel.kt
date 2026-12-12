@@ -8,6 +8,9 @@ import com.financeapp.domain.reporting.rootCategoryId
 import com.financeapp.domain.reporting.buildTaxSummary
 import com.financeapp.domain.reporting.taxSummaryCsv
 import com.financeapp.domain.reporting.taxSummaryFileName
+import com.financeapp.domain.reporting.buildCapitalGainsReport
+import com.financeapp.domain.reporting.capitalGainsCsv
+import com.financeapp.domain.reporting.capitalGainsFileName
 import com.financeapp.SaveOutcome
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -67,10 +70,20 @@ class ReportsViewModel(
         scope.launch {
             categoryRepository.getAllCategories().drop(1).collect { loadReport() }
         }
+        // A sale recorded elsewhere changes the open capital-gains report (TODO 3.2); a sale that
+        // deposits its proceeds is also caught by transactionChanges above.
+        investmentRepository?.let { investments ->
+            scope.launch {
+                investments.observeChanges().drop(1).collect {
+                    if (_uiState.value.selectedType == ReportType.CAPITAL_GAINS) loadReport()
+                }
+            }
+        }
     }
 
     fun setReportType(type: ReportType) {
-        _uiState.value = _uiState.value.copy(selectedType = type, selectedSpendingCategoryId = null)
+        // An export result belongs to the tab it was made on.
+        _uiState.value = _uiState.value.copy(selectedType = type, selectedSpendingCategoryId = null, exportMessage = null)
         loadReport()
     }
 
@@ -135,6 +148,13 @@ class ReportsViewModel(
                         val report = loadTaxSummary(ReportDateRange(startDate, endDate))
                         _uiState.value = _uiState.value.copy(
                             taxSummaryReport = report,
+                            isLoading = false
+                        )
+                    }
+                    ReportType.CAPITAL_GAINS -> {
+                        val report = loadCapitalGains(ReportDateRange(startDate, endDate))
+                        _uiState.value = _uiState.value.copy(
+                            capitalGainsReport = report,
                             isLoading = false
                         )
                     }
@@ -275,6 +295,39 @@ class ReportsViewModel(
         )
     }
 
+    private suspend fun loadCapitalGains(range: ReportDateRange): CapitalGainsReport {
+        val sales = investmentRepository?.getAllSales().orEmpty()
+        if (sales.isEmpty()) return CapitalGainsReport(range = range)
+        // By id rather than getAllAccounts(), whose cached list can still be empty right after start-up.
+        val accountNames = sales.map { it.accountId }.distinct()
+            .associateWith { accountRepository.getAccountById(it)?.name.orEmpty() }
+        return buildCapitalGainsReport(range, sales, accountNames)
+    }
+
+    /**
+     * Saves the shown capital-gains report as CSV through [save] (which asks where), and sets
+     * [ReportsUiState.exportMessage] to what happened; a cancelled save clears it (TODO 3.2).
+     */
+    fun exportCapitalGains(save: (content: String, filename: String) -> SaveOutcome) {
+        val report = _uiState.value.capitalGainsReport
+        val range = report.range ?: return
+        val filename = capitalGainsFileName(range)
+        val outcome = try {
+            save(capitalGainsCsv(report), filename)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SaveOutcome.FAILED
+        }
+        _uiState.value = _uiState.value.copy(
+            exportMessage = when (outcome) {
+                SaveOutcome.SAVED -> "Saved $filename"
+                SaveOutcome.FAILED -> "Couldn't save the capital gains report."
+                SaveOutcome.CANCELLED -> null
+            }
+        )
+    }
+
     fun selectSpendingCategory(categoryKey: Long) {
         val current = _uiState.value.selectedSpendingCategoryId
         _uiState.value = _uiState.value.copy(
@@ -392,7 +445,8 @@ data class ReportsUiState(
     val incomeExpenseReport: IncomeExpenseReport = IncomeExpenseReport(emptyList(), 0, 0),
     val netWorthReport: NetWorthReport = NetWorthReport(emptyList(), 0),
     val taxSummaryReport: TaxSummaryReport = TaxSummaryReport(),
-    /** The result of the last tax summary export, shown under its button; null = nothing to say. */
+    val capitalGainsReport: CapitalGainsReport = CapitalGainsReport(),
+    /** The result of the last export on the current tab, shown under its button; null = nothing to say. */
     val exportMessage: String? = null,
     val isLoading: Boolean = true,
     /** Drill-down selection: key into detailLinesByCategory (0L = Uncategorized); null = none. */

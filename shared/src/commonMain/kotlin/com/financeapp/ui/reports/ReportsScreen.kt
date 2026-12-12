@@ -148,6 +148,11 @@ fun ReportsScreen(
                         exportMessage = uiState.exportMessage,
                         onExport = { viewModel.exportTaxSummary(onSaveFile) }
                     )
+                    ReportType.CAPITAL_GAINS -> CapitalGainsReportView(
+                        report = uiState.capitalGainsReport,
+                        exportMessage = uiState.exportMessage,
+                        onExport = { viewModel.exportCapitalGains(onSaveFile) }
+                    )
                 }
             }
         }
@@ -753,6 +758,103 @@ private fun TaxSummaryReportView(
                     // Shown as money in (income) or money spent (expenses), like the totals above.
                     val shown = if (category.type == CategoryType.INCOME) category.totalCents else -category.totalCents
                     Text(formatCurrency(shown), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Realized gains and losses from recorded sales, by tax year, split into short- and long-term,
+ * with a CSV export (TODO 3.2).
+ */
+@Composable
+private fun CapitalGainsReportView(
+    report: CapitalGainsReport,
+    exportMessage: String?,
+    onExport: () -> Unit
+) {
+    if (report.years.isEmpty()) {
+        EmptyReportMessage(
+            "No sales in this period.\n" +
+                "Record a sale from a holding on the Investments screen."
+        )
+        return
+    }
+
+    @Composable
+    fun TotalRow(label: String, cents: Long, bold: Boolean = true) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label)
+            Text(formatCurrency(cents), fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    report.range?.let {
+                        Text("Sold ${it.start} to ${it.end}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TotalRow("Short-term gain or loss", report.shortTermGain)
+                    TotalRow("Long-term gain or loss", report.longTermGain)
+                    TotalRow("Net realized gain or loss", report.totalGain)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(onClick = onExport) { Text("Export CSV") }
+                        exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+        report.years.forEach { year ->
+            item(key = "year-${year.year}") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Tax year ${year.year}", style = MaterialTheme.typography.titleMedium)
+                        TotalRow("Short-term", year.shortTermGain, bold = false)
+                        TotalRow("Long-term", year.longTermGain, bold = false)
+                    }
+                }
+            }
+            items(year.sales, key = { "sale-${it.sale.id}" }) { gain ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "${gain.sale.symbol} · ${com.financeapp.ui.investments.formatHoldingShares(gain.sale.shares)} shares",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                "Bought ${gain.acquired} · Sold ${gain.sold} · ${gain.term.label}" +
+                                    gain.accountName.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "Proceeds ${formatCurrency(gain.sale.proceeds)} · Cost ${formatCurrency(gain.sale.costBasis)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(formatCurrency(gain.gainLoss, showSign = true), fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

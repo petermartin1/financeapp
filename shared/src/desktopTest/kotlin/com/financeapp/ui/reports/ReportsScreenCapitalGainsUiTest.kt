@@ -1,0 +1,118 @@
+package com.financeapp.ui.reports
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.financeapp.SaveOutcome
+import com.financeapp.data.repository.AccountRepositoryImpl
+import com.financeapp.data.repository.CategoryRepositoryImpl
+import com.financeapp.data.repository.InvestmentRepositoryImpl
+import com.financeapp.data.repository.TagRepositoryImpl
+import com.financeapp.data.repository.TransactionRepositoryImpl
+import com.financeapp.domain.time.toStoredMillis
+import com.financeapp.test.TestDataFactory
+import com.financeapp.test.clearAllTables
+import com.financeapp.test.createTestDatabase
+import com.financeapp.test.resetTestMain
+import com.financeapp.test.setTestMain
+import com.financeapp.ui.UI_WAIT_MS
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.datetime.LocalDate
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** TODO 3.2: the Capital Gains tab of ReportsScreen over the real view model and an in-memory database. */
+class ReportsScreenCapitalGainsUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private lateinit var database: Database
+    private lateinit var transactions: TransactionRepositoryImpl
+    private lateinit var categories: CategoryRepositoryImpl
+    private lateinit var accounts: AccountRepositoryImpl
+    private lateinit var tags: TagRepositoryImpl
+    private lateinit var investments: InvestmentRepositoryImpl
+    private var viewModel: ReportsViewModel? = null
+    private val today = LocalDate(2026, 6, 10)
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    @Before
+    fun setup() {
+        Dispatchers.setTestMain(dispatcher)
+        database = createTestDatabase()
+        transactions = TransactionRepositoryImpl(database, dispatcher)
+        categories = CategoryRepositoryImpl(database, dispatcher)
+        accounts = AccountRepositoryImpl(database, dispatcher)
+        tags = TagRepositoryImpl(database, dispatcher)
+        investments = InvestmentRepositoryImpl(database, dispatcher)
+    }
+
+    @After
+    fun teardown() {
+        viewModel?.cleanup()
+        database.clearAllTables()
+        Dispatchers.resetTestMain()
+    }
+
+    private fun waitForText(text: String, substring: Boolean = false) {
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun `the capital gains tab shows short- and long-term gains per sale and exports them as CSV`() {
+        runBlocking {
+            val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+            val holding = investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 1_000_00, LocalDate(2024, 1, 2).toStoredMillis(), null, null
+            )
+            investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 2_500_00, LocalDate(2026, 1, 5).toStoredMillis(), null, null
+            )
+            // 15 shares for $3,000 (proceeds split by shares): all of the 2024 lot (long-term,
+            // 2,000 - 1,000) and half of the 2026 lot (short-term, 1,000 - 1,250).
+            investments.sellShares(holding, 15.0, 3_000_00, LocalDate(2026, 6, 1).toStoredMillis())
+        }
+        var saved: Pair<String, String>? = null
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent {
+            MaterialTheme {
+                ReportsScreen(viewModel = vm, onBack = {}, onSaveFile = { content, name ->
+                    saved = content to name
+                    SaveOutcome.SAVED
+                })
+            }
+        }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("Net realized gain or loss")
+        compose.onNodeWithText("Tax year 2026").assertExists()
+        assertTrue(compose.onAllNodesWithText("$1,000.00").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithText("-$250.00").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithText("$750.00").fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("Bought 2024-01-02 · Sold 2026-06-01 · Long-term · Brokerage").assertExists()
+        compose.onNodeWithText("Bought 2026-01-05 · Sold 2026-06-01 · Short-term · Brokerage").assertExists()
+
+        compose.onNodeWithText("Export CSV").performClick()
+        waitForText("Saved capital-gains-", substring = true)
+        assertEquals("capital-gains-2026-05-10-to-2026-06-10.csv", saved?.second)
+        assertTrue(saved!!.first.contains("2026,Long-term,VTI,Brokerage,10,2024-01-02,2026-06-01,2000.00,1000.00,1000.00"))
+    }
+
+    @Test
+    fun `the capital gains tab explains how to record a sale when there are none`() {
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("No sales in this period", substring = true)
+    }
+}
