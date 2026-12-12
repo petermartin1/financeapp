@@ -208,6 +208,7 @@ class ImportScreenUiTest {
         waitForText("Import Complete")
 
         compose.onNodeWithText("0 imported, 0 duplicates skipped, 1 matched to scheduled entries").assertIsDisplayed()
+        compose.onNodeWithText("Kroger: scheduled -$87.65 on Jan 14, 2024, bank -$87.65 on Jan 15, 2024").assertIsDisplayed()
         assertEquals(1, stack.database.storedTransactions().size)
     }
 

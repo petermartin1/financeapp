@@ -76,6 +76,11 @@ class ImportScheduledMatchTest {
         assertEquals("BANK1", row.importId, "the bank's fitId is recorded so a re-import is a duplicate")
         assertEquals(rent, row.categoryId, "the user's category from the schedule is kept")
         assertEquals(1, summary.matchedScheduled)
+        assertEquals(
+            listOf(ScheduledMerge(posted, "LANDLORD", LocalDate(2024, 1, 1), -4_000_00, LocalDate(2024, 1, 5), -4_000_00)),
+            summary.merges,
+            "the summary says which entry the bank row was merged into"
+        )
         assertEquals(0, summary.imported)
         assertEquals(LocalDate(2024, 1, 5), stack.transactionRepository.getTransactionById(posted)!!.date,
             "the bank's posting date wins")
@@ -91,9 +96,12 @@ class ImportScheduledMatchTest {
         val power = stack.payeeRepository.insertPayee(Payee(name = "POWER CO"))
         schedulePosted(acct, power, -100_00, LocalDate(2024, 1, 10))
 
-        repo.importOfxFile(ofx(trn("B1", "-110.00", "POWER CO", "20240112")), acct).getOrThrow()
+        val summary = repo.importOfxFile(ofx(trn("B1", "-110.00", "POWER CO", "20240112")), acct).getOrThrow()
 
         assertEquals(listOf(-110_00L), stack.database.storedTransactions().map { it.amount })
+        val merge = summary.merges.single()
+        assertEquals(-100_00L to -110_00L, merge.scheduledAmount to merge.bankAmount)
+        assertEquals(LocalDate(2024, 1, 10) to LocalDate(2024, 1, 12), merge.scheduledDate to merge.bankDate)
     }
 
     @Test
@@ -113,6 +121,7 @@ class ImportScheduledMatchTest {
         assertEquals(listOf(posted), rows.map { it.id })
         assertEquals("BANK1", rows.single().importId)
         assertEquals(1, summary.matchedScheduled)
+        assertEquals(listOf("Landlord"), summary.merges.map { it.payeeName })
     }
 
     @Test

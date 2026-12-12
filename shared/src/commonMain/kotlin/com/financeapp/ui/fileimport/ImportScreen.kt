@@ -246,6 +246,15 @@ fun ImportScreen(
                                     if (summary.matchedScheduled > 0) ", ${summary.matchedScheduled} matched to scheduled entries" else "",
                                 style = MaterialTheme.typography.bodyMedium
                             )
+                            // Each merge into an entry "Enter due" had posted, so none happens unseen (TODO 0.3).
+                            for (merge in summary.merges) {
+                                Text(
+                                    "${merge.payeeName ?: "No payee"}: scheduled ${formatCurrency(merge.scheduledAmount)} " +
+                                        "on ${formatMergeDate(merge.scheduledDate)}, bank ${formatCurrency(merge.bankAmount)} " +
+                                        "on ${formatMergeDate(merge.bankDate)}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             if (summary.errors > 0) {
                                 Text(
                                     "${summary.errors} errors",
@@ -537,3 +546,7 @@ private fun CsvMappingOptions(
     }
 }
 
+private fun formatMergeDate(date: kotlinx.datetime.LocalDate): String {
+    val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    return "${months[date.month.ordinal]} ${date.day}, ${date.year}"
+}
