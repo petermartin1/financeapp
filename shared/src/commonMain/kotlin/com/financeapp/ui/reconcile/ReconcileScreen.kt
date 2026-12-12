@@ -18,6 +18,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.financeapp.ui.components.parseDecimalToCents
+import com.financeapp.ui.components.forms.DatePickerField
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -221,15 +222,20 @@ private fun ReconcileTransactionItem(
     }
 }
 
+/**
+ * Asks for the statement date and ending balance. For a credit card ([isCreditCard]) the user
+ * types the amount owed as the bank prints it (positive), while the ledger keeps card debt
+ * negative, so the entered amount is negated before it reaches [onStart] (TODO 0.42).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReconcileStartDialog(
     onDismiss: () -> Unit,
-    onStart: (LocalDate, Long) -> Unit
+    onStart: (LocalDate, Long) -> Unit,
+    isCreditCard: Boolean = false
 ) {
-    var statementDate by remember { mutableStateOf(
-        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-    ) }
+    val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+    var statementDate by remember { mutableStateOf(today) }
     var balanceText by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -237,27 +243,27 @@ fun ReconcileStartDialog(
         title = { Text("Start Reconciliation") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                OutlinedTextField(
-                    value = statementDate.toString(),
-                    onValueChange = { },
-                    label = { Text("Statement Date") },
-                    readOnly = true,
-                    trailingIcon = {
-                        Icon(Icons.Default.DateRange, null)
-                    }
+                DatePickerField(
+                    selectedDate = statementDate,
+                    onDateSelected = { statementDate = it },
+                    label = "Statement Date",
+                    maxDate = today
                 )
 
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { balanceText = it },
-                    label = { Text("Statement Ending Balance") },
+                    label = { Text(if (isCreditCard) "Statement Balance Owed" else "Statement Ending Balance") },
                     placeholder = { Text("0.00") },
                     prefix = { Text("$") },
                     singleLine = true
                 )
 
                 Text(
-                    "Enter the ending balance from your bank statement.",
+                    if (isCreditCard)
+                        "Enter the balance owed as printed on your card statement (a credit balance as a negative amount)."
+                    else
+                        "Enter the ending balance from your bank statement.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -266,8 +272,8 @@ fun ReconcileStartDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val balance = parseDecimalToCents(balanceText) ?: return@Button
-                    onStart(statementDate, balance)
+                    val entered = parseDecimalToCents(balanceText) ?: return@Button
+                    onStart(statementDate, if (isCreditCard) -entered else entered)
                 },
                 enabled = balanceText.isNotBlank() && parseDecimalToCents(balanceText) != null
             ) {

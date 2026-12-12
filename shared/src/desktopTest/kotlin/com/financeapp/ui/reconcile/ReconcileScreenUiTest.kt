@@ -9,7 +9,9 @@ import com.financeapp.test.TestDataFactory
 import com.financeapp.test.createTestDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.coroutines.Dispatchers
@@ -175,6 +177,45 @@ class ReconcileScreenUiTest {
         balanceField().performTextInput("-50.05")
         start().performClick()
         assertEquals(-5_005L, started?.second)
+    }
+
+    @Test
+    fun `the statement date can be picked instead of always being today`() {
+        showStartDialog()
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val lastMonth = today.minus(1, DateTimeUnit.MONTH)
+        compose.onNodeWithContentDescription("Select date").performClick()
+        compose.onNodeWithText("<").performClick()
+        compose.onNodeWithText("15").performClick()
+        compose.onNodeWithText("OK").performClick()
+        balanceField().performTextInput("10.00")
+        start().performClick()
+        assertEquals(LocalDate(lastMonth.year, lastMonth.month, 15) to 1_000L, started)
+    }
+
+    @Test
+    fun `a credit card asks for the amount owed and records it as a negative balance`() {
+        compose.setContent {
+            MaterialTheme {
+                ReconcileStartDialog(onDismiss = {}, onStart = { d, b -> started = d to b }, isCreditCard = true)
+            }
+        }
+        val owed = compose.onNode(hasSetTextAction() and hasText("Statement Balance Owed"))
+        owed.performTextInput("250.00")
+        start().performClick()
+        assertEquals(-25_000L, started?.second, "a card's positive statement balance is money owed")
+    }
+
+    @Test
+    fun `a credit card statement showing a credit is recorded as a positive balance`() {
+        compose.setContent {
+            MaterialTheme {
+                ReconcileStartDialog(onDismiss = {}, onStart = { d, b -> started = d to b }, isCreditCard = true)
+            }
+        }
+        compose.onNode(hasSetTextAction() and hasText("Statement Balance Owed")).performTextInput("-12.34")
+        start().performClick()
+        assertEquals(1_234L, started?.second)
     }
 
     @Test
