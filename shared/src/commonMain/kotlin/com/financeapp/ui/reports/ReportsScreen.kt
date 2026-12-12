@@ -31,6 +31,7 @@ import com.financeapp.ui.components.charts.*
 import com.financeapp.ui.components.forms.DatePickerField
 import com.financeapp.ui.transactions.EditTransactionDialog
 import kotlinx.coroutines.launch
+import kotlinx.datetime.YearMonth
 import com.financeapp.SaveOutcome
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,7 +153,9 @@ fun ReportsScreen(
                     )
                     ReportType.INCOME_VS_EXPENSES -> IncomeVsExpensesReport(
                         report = uiState.incomeExpenseReport,
-                        monthNames = monthNames
+                        monthNames = monthNames,
+                        selectedMonth = uiState.selectedIncomeExpenseMonth,
+                        viewModel = viewModel
                     )
                     ReportType.NET_WORTH -> NetWorthReportView(
                         report = uiState.netWorthReport,
@@ -294,22 +297,32 @@ private fun SpendingByCategoryReport(
         }
     }
 
-    // Edit transaction dialog (same reuse pattern as GlobalSearchDialog)
     transactionToEdit?.let { txn ->
-        EditTransactionDialog(
-            transaction = txn,
-            onDismiss = { transactionToEdit = null },
-            onSave = { categoryId, memo, date, isCleared, tagIds, splits ->
-                viewModel.editTransaction(txn.transaction, categoryId, memo, date, isCleared, tagIds, splits)
-                transactionToEdit = null
-            },
-            onDelete = {
-                viewModel.deleteTransaction(txn.transaction.id)
-                transactionToEdit = null
-            },
-            initialTagIds = editTagIds
-        )
+        ReportTransactionEditDialog(txn, editTagIds, viewModel, onDone = { transactionToEdit = null })
     }
+}
+
+/** Edits a drill-down line's transaction (same reuse pattern as GlobalSearchDialog). */
+@Composable
+private fun ReportTransactionEditDialog(
+    txn: TransactionWithDetails,
+    tagIds: List<Long>,
+    viewModel: ReportsViewModel,
+    onDone: () -> Unit
+) {
+    EditTransactionDialog(
+        transaction = txn,
+        onDismiss = onDone,
+        onSave = { categoryId, memo, date, isCleared, newTagIds, splits ->
+            viewModel.editTransaction(txn.transaction, categoryId, memo, date, isCleared, newTagIds, splits)
+            onDone()
+        },
+        onDelete = {
+            viewModel.deleteTransaction(txn.transaction.id)
+            onDone()
+        },
+        initialTagIds = tagIds
+    )
 }
 
 @Composable
@@ -369,7 +382,9 @@ private fun DrillDownHeader(
 private fun SpendingDetailRow(
     line: SpendingDetailLine,
     subcategoryName: String?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    /** The amount shown; spending shows money out as positive. */
+    amountCents: Long = kotlin.math.abs(line.lineAmountCents)
 ) {
     val txn = line.source.transaction
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
@@ -403,7 +418,7 @@ private fun SpendingDetailRow(
             Spacer(modifier = Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    formatCurrency(kotlin.math.abs(line.lineAmountCents)),
+                    formatCurrency(amountCents),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -473,11 +488,24 @@ private fun CategorySpendingItem(
 @Composable
 private fun IncomeVsExpensesReport(
     report: IncomeExpenseReport,
-    monthNames: List<String>
+    monthNames: List<String>,
+    selectedMonth: YearMonth?,
+    viewModel: ReportsViewModel
 ) {
     if (report.monthlyTrends.isEmpty()) {
         EmptyReportMessage("No transaction data for this period")
         return
+    }
+
+    var transactionToEdit by remember { mutableStateOf<TransactionWithDetails?>(null) }
+    var editTagIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+    val coroutineScope = rememberCoroutineScope()
+    val openEditor = { line: SpendingDetailLine ->
+        coroutineScope.launch {
+            editTagIds = viewModel.getTagsForTransaction(line.source.transaction.id)
+            transactionToEdit = line.source
+        }
+        Unit
     }
 
     LazyColumn(
@@ -557,10 +585,46 @@ private fun IncomeVsExpensesReport(
             }
         }
 
-        // Monthly details
-        items(report.monthlyTrends.reversed()) { trend ->
-            MonthlyTrendItem(trend, monthNames)
+        // Monthly details; clicking a month lists the lines behind its bars (TODO 2.7).
+        report.monthlyTrends.reversed().forEach { trend ->
+            val month = YearMonth(trend.year, trend.month)
+            val selected = month == selectedMonth
+            item(key = "month-$month") {
+                MonthlyTrendItem(trend, monthNames, selected, onClick = { viewModel.selectIncomeExpenseMonth(month) })
+            }
+            val detail = report.detailByMonth[month]
+            if (selected && detail != null) {
+                listOf(
+                    Triple("Income", detail.income, detail.incomeTotal),
+                    Triple("Expenses", detail.expenses, detail.expenseTotal)
+                ).forEach { (title, lines, total) ->
+                    if (lines.isNotEmpty()) {
+                        item {
+                            Text(
+                                "$title · ${drillDownSummary(total, lines)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 8.dp, top = 4.dp)
+                            )
+                        }
+                        // Positional identity, as in the spending drill-down (splits can share ids).
+                        items(lines) { line ->
+                            SpendingDetailRow(
+                                line = line,
+                                subcategoryName = line.categoryId?.let { report.categoryNames[it] } ?: "Uncategorized",
+                                onClick = { openEditor(line) },
+                                // Income keeps its sign; expenses show money spent (a refund negative).
+                                amountCents = if (title == "Income") line.lineAmountCents else -line.lineAmountCents
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    transactionToEdit?.let { txn ->
+        ReportTransactionEditDialog(txn, editTagIds, viewModel, onDone = { transactionToEdit = null })
     }
 }
 
@@ -610,9 +674,15 @@ private fun MonthlyTrendsChart(
 @Composable
 private fun MonthlyTrendItem(
     trend: MonthlyTrend,
-    monthNames: List<String>
+    monthNames: List<String>,
+    selected: Boolean,
+    onClick: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        colors = if (selected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            else CardDefaults.cardColors()
+    ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 "${monthNames.getOrElse(trend.month - 1) { "?" }} ${trend.year}",

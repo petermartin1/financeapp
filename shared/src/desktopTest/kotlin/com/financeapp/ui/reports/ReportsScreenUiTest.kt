@@ -273,6 +273,36 @@ class ReportsScreenUiTest {
     }
 
     @Test
+    fun `clicking a month in income vs expenses lists its income and expense lines`() {
+        val salary = category("Salary", CategoryType.INCOME)
+        val food = category("Food")
+        txn(+2_000_00, 15, salary, month = 5, payee = "ACME PAYROLL")
+        txn(-30_00, 20, food, month = 5, payee = "CORNER SHOP")
+        txn(-99_00, 1, food, payee = "JUNE STORE")
+        show()
+        compose.onNodeWithText("Income vs Expenses").performClick()
+        waitForText("Total Income:")
+
+        scrollTo("May 2026")
+        clickableRow("May 2026").performClick()
+        scrollTo("ACME PAYROLL")
+        compose.onNodeWithText("5/15/2026 · Checking · Salary").assertExists()
+        scrollTo("CORNER SHOP")
+        compose.onNodeWithText("5/20/2026 · Checking · Food").assertExists()
+        compose.onNodeWithText("JUNE STORE").assertDoesNotExist()
+
+        clickableRow("CORNER SHOP").performClick()
+        waitForText("Edit Transaction")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+
+        scrollTo("May 2026")
+        clickableRow("May 2026").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("CORNER SHOP").assertDoesNotExist()
+    }
+
+    @Test
     fun `income vs expenses with no transactions says so`() {
         show()
         compose.onNodeWithText("Income vs Expenses").performClick()

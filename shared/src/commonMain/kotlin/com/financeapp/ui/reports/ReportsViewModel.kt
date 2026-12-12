@@ -29,6 +29,7 @@ import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.repository.PerformanceRepository
 import com.financeapp.domain.reporting.computeNetWorth
 import com.financeapp.domain.reporting.incomeExpenseByMonth
+import com.financeapp.domain.reporting.incomeExpenseDetailByMonth
 import com.financeapp.ui.launchReporting
 import com.financeapp.ui.error.AppErrorBus
 import kotlinx.coroutines.CancellationException
@@ -46,6 +47,7 @@ import kotlin.time.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
@@ -92,7 +94,9 @@ class ReportsViewModel(
 
     fun setReportType(type: ReportType) {
         // An export result belongs to the tab it was made on.
-        _uiState.value = _uiState.value.copy(selectedType = type, selectedSpendingCategoryId = null, exportMessage = null)
+        _uiState.value = _uiState.value.copy(
+            selectedType = type, selectedSpendingCategoryId = null, selectedIncomeExpenseMonth = null, exportMessage = null
+        )
         loadReport()
     }
 
@@ -105,7 +109,8 @@ class ReportsViewModel(
             state.customRange
         }
         _uiState.value = state.copy(
-            selectedPeriod = period, customRange = customRange, selectedSpendingCategoryId = null, exportMessage = null
+            selectedPeriod = period, customRange = customRange, selectedSpendingCategoryId = null,
+            selectedIncomeExpenseMonth = null, exportMessage = null
         )
         loadReport()
     }
@@ -116,6 +121,7 @@ class ReportsViewModel(
             selectedPeriod = ReportPeriod.CUSTOM,
             customRange = ReportDateRange(minOf(start, end), maxOf(start, end)),
             selectedSpendingCategoryId = null,
+            selectedIncomeExpenseMonth = null,
             exportMessage = null
         )
         loadReport()
@@ -158,6 +164,8 @@ class ReportsViewModel(
                         _uiState.value = _uiState.value.copy(
                             incomeExpenseReport = report,
                             reportRange = exportRange(monthStart),
+                            selectedIncomeExpenseMonth = _uiState.value.selectedIncomeExpenseMonth
+                                ?.takeIf { report.detailByMonth.containsKey(it) },
                             isLoading = false
                         )
                     }
@@ -271,9 +279,11 @@ class ReportsViewModel(
     }
 
     private suspend fun loadIncomeExpenseReport(startDate: LocalDate, endDate: LocalDate): IncomeExpenseReport {
-        val transactions = transactionRepository.getTransactionsByDateRange(startDate, endDate).first()
+        val detailed = transactionRepository.getTransactionsWithDetailsByDateRange(startDate, endDate).first()
+        val transactions = detailed.map { it.transaction }
         val splitsByTransactionId = transactionRepository.getSplitsByTransactionIds(transactions.map { it.id })
-        val categoryTypes = categoryRepository.getAllCategories().first().associate { it.id to it.type }
+        val categories = categoryRepository.getAllCategories().first()
+        val categoryTypes = categories.associate { it.id to it.type }
 
         // Classified by category type with splits expanded, so transfer-categorized movements
         // (e.g. unlinked credit-card payments) and refunds don't inflate income/expenses (H9).
@@ -285,7 +295,9 @@ class ReportsViewModel(
         return IncomeExpenseReport(
             monthlyTrends = monthlyTrends,
             totalIncome = totalIncome,
-            totalExpenses = totalExpenses
+            totalExpenses = totalExpenses,
+            detailByMonth = incomeExpenseDetailByMonth(detailed, splitsByTransactionId, categoryTypes),
+            categoryNames = categories.associate { it.id to it.name }
         )
     }
 
@@ -413,6 +425,16 @@ class ReportsViewModel(
         _uiState.value = _uiState.value.copy(selectedSpendingCategoryId = null)
     }
 
+    /** Opens [month]'s income and expense lines in the Income vs Expenses report, or closes it if open (TODO 2.7). */
+    fun selectIncomeExpenseMonth(month: YearMonth) {
+        val current = _uiState.value.selectedIncomeExpenseMonth
+        _uiState.value = _uiState.value.copy(selectedIncomeExpenseMonth = if (current == month) null else month)
+    }
+
+    fun clearIncomeExpenseSelection() {
+        _uiState.value = _uiState.value.copy(selectedIncomeExpenseMonth = null)
+    }
+
     /** Saves an edit from the drill-down panel, then rebuilds the report (same path as search). */
     fun editTransaction(
         txn: Transaction,
@@ -527,5 +549,7 @@ data class ReportsUiState(
     val reportRange: ReportDateRange? = null,
     val isLoading: Boolean = true,
     /** Drill-down selection: key into detailLinesByCategory (0L = Uncategorized); null = none. */
-    val selectedSpendingCategoryId: Long? = null
+    val selectedSpendingCategoryId: Long? = null,
+    /** The Income vs Expenses month whose lines are shown (key into detailByMonth); null = none. */
+    val selectedIncomeExpenseMonth: YearMonth? = null
 )

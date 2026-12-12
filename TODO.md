@@ -80,8 +80,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **2.5 Low — PDF export of reports.** CSV export is done (Export CSV in the Reports top bar for
       spending, income/expense and net worth; the tax summary has its own). PDF takes much more work for
       little extra benefit.
-- [ ] **2.7 Low — More drill-down.** Drill into Income vs Expenses (most useful of these),
-      clickable legend entries, compare two categories.
+- [ ] **2.7 Low — More drill-down (remaining).** Income vs Expenses drill-down is done (click a month
+      row to list its income and expense lines; a line opens the edit dialog). Not done: clicking a bar in
+      the chart itself (GroupedBarChart has no tap handling), clickable legend entries, and comparing two
+      categories side by side.
 - [ ] **2.8 Low — Dashboard and Budget screen visuals.** Mini-charts in widgets, a goals tile, a
       subscriptions card, better budget charts.
 
