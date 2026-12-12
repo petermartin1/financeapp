@@ -116,8 +116,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **0.60 Low — Bulk "Mark Uncleared" is unreachable.** `BulkActionToolbarExtended` takes
       `onMarkUncleared` but renders no control (`BulkActionToolbarUiTest`). The screen-side reconciled
       confirm (0.33) is already wired, so only the toolbar button is missing.
-- [ ] **0.61 Med — PayeePicker's "Create" never fires with no matching payee.** Pressing it moves
-      focus off the field, the list hides, and `onNewPayee` is never called (`PayeePickerUiTest`).
 - [ ] **0.62 Med — AmountFieldCents fights the user's typing.** It resets its text to the formatted
       value whenever the parent feeds the cents back, so "1" becomes "1.00" and a typed "." is refused
       (`ComponentsUiTest`).
