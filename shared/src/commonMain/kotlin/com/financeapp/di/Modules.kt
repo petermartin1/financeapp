@@ -147,7 +147,9 @@ val sharedModule = module {
     single { SubscriptionScanService(get(), get()) }
     // args: database, accountRepository
     single<GoalRepository> { GoalRepositoryImpl(get(), get()) }
-    single { ImportRepository(get(), get(), get(), get(), get(), get(), get()) }
+    single {
+        ImportRepository(get(), get(), get(), get(), get(), get(), get(), categoryPredictionService = get())
+    }
     single { OfxClient() }
     single { SecureCredentialStore() }
     single { OfxRepository(get(), get(), get(), get()) }

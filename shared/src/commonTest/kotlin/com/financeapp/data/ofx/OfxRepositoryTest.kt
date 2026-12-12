@@ -1,6 +1,8 @@
 package com.financeapp.data.ofx
 
 import com.financeapp.db.schema.BankConnections
+import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeAlias
 import com.financeapp.domain.model.MatchType
@@ -287,7 +289,6 @@ class OfxRepositoryTest {
         assertEquals("Bank configuration not found", result.exceptionOrNull()?.message)
     }
 
-    @Ignore // BUG TODO 0.17: bank sync ignores remembered payee aliases and creates a payee per raw bank string
     @Test
     fun `a synced row whose name has a remembered alias is assigned that payee`() = runTest {
         val id = connected()
@@ -302,6 +303,42 @@ class OfxRepositoryTest {
         repo.syncConnection(id, LocalDate(2024, 1, 1), LocalDate(2024, 1, 31)).getOrThrow()
 
         assertEquals("Starbucks", stack.database.storedTransactions().single().payeeName)
+    }
+
+    @Test
+    fun `a synced row takes its alias's preferred category, or else its payee's default category`() = runTest {
+        val id = connected()
+        repo.linkAccount(id, localAccount("Checking"), "CHK-1", OfxAccountType.CHECKING)
+        val coffee = stack.categoryRepository.insertCategory(Category(name = "Coffee", type = CategoryType.EXPENSE))
+        val groceries = stack.categoryRepository.insertCategory(Category(name = "Groceries", type = CategoryType.EXPENSE))
+        val starbucks = stack.payeeRepository.insertPayee(Payee(name = "Starbucks"))
+        val safeway = stack.payeeRepository.insertPayee(Payee(name = "Safeway", defaultCategoryId = groceries))
+        stack.payeeMatchingRepository.batchInsertAliases(listOf(
+            PayeeAlias(aliasName = "STARBUCKS STORE 00123", canonicalPayeeId = starbucks, matchType = MatchType.MANUAL,
+                confidence = null, preferredCategoryId = coffee, createdAt = kotlin.time.Instant.fromEpochMilliseconds(0)),
+            PayeeAlias(aliasName = "SAFEWAY #42", canonicalPayeeId = safeway, matchType = MatchType.MANUAL,
+                confidence = null, createdAt = kotlin.time.Instant.fromEpochMilliseconds(0))
+        ))
+        bank = { statement("CHK-1", trn("C1", "-5.75", "STARBUCKS STORE 00123"), trn("C2", "-40.00", "SAFEWAY #42")) }
+
+        repo.syncConnection(id, LocalDate(2024, 1, 1), LocalDate(2024, 1, 31)).getOrThrow()
+
+        val rows = stack.database.storedTransactions()
+        assertEquals(listOf("Starbucks" to coffee, "Safeway" to groceries), rows.map { it.payeeName to it.categoryId })
+        assertEquals(listOf(-575L, -4000L), rows.map { it.amount })
+    }
+
+    @Test
+    fun `a synced name with no alias becomes one payee named as the bank wrote it`() = runTest {
+        val id = connected()
+        repo.linkAccount(id, localAccount("Checking"), "CHK-1", OfxAccountType.CHECKING)
+        bank = { statement("CHK-1", trn("C1", "-3.00", "CORNER DELI"), trn("C2", "-4.00", "CORNER DELI")) }
+
+        val summary = repo.syncConnection(id, LocalDate(2024, 1, 1), LocalDate(2024, 1, 31)).getOrThrow()
+
+        assertEquals(2, summary.imported)
+        assertEquals(listOf("CORNER DELI", "CORNER DELI"), stack.database.storedTransactions().map { it.payeeName })
+        assertEquals(listOf("CORNER DELI"), stack.payeeRepository.getAllPayees().first().map { it.name })
     }
 
     // --- deleteConnection ---

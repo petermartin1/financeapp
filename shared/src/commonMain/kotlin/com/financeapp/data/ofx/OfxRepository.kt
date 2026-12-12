@@ -189,7 +189,7 @@ class OfxRepository internal constructor(
 
                     // A bank error status or a failed import counts as a failed account rather
                     // than a silent zero-transaction "success".
-                    when (val outcome = syncStatementForAccount(result) { importRepository.importOfxFile(it, localAccountId) }) {
+                    when (val outcome = syncStatementForAccount(result) { importRepository.importOfxFileUnattended(it, localAccountId) }) {
                         is AccountSyncOutcome.Imported -> {
                             totalImported += outcome.summary.imported
                             totalDuplicates += outcome.summary.duplicates

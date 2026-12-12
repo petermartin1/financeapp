@@ -39,10 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.17 Med — Bank sync ignores payee aliases and categories.** Sync goes through the legacy
-      `ImportRepository.importTransactions` path (`:330-366`), creating a payee per raw bank string with no
-      category. Route it through the alias/predictor logic `importWithMappings` uses, and do its payee,
-      transaction and split writes in one DB transaction (today they are three, `:333-381`).
 - [ ] **0.18 Med — Duplicate check isn't atomic and has no DB backstop.** Existing import ids are read
       outside the write transaction and there's no unique index on `(accountId, importId)`
       (`ImportRepository.kt:166/314`, `db/schema/Tables.kt:61`). A file import racing a sync can double-insert.

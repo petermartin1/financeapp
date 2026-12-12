@@ -8,6 +8,8 @@ import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
+import com.financeapp.domain.categorize.CategoryPredictionService
+import com.financeapp.domain.categorize.PredictionInput
 import com.financeapp.domain.matching.PayeeMatcher
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
@@ -58,7 +60,8 @@ class ImportRepository(
     private val ofxParser: OfxParser = OfxParser(),
     private val csvParser: CsvParser = CsvParser(),
     private val qifParser: QifParser = QifParser(),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val categoryPredictionService: CategoryPredictionService? = null
 ) {
 
     // Preview functions - parse without importing
@@ -134,6 +137,76 @@ class ImportRepository(
         importTransactions(importResult.transactions, accountId, skippedRows = importResult.skippedTransactions)
     }
 
+    /**
+     * Imports a statement with no user in the loop (bank sync). Payees resolve the way a reviewed
+     * file import does: a remembered alias picks its payee and preferred category, then the payee's
+     * default category, then a confident prediction; unknown names become new payees. All writes
+     * happen in one DB transaction via [importWithMappings]. (TODO 0.17)
+     */
+    suspend fun importOfxFileUnattended(
+        content: String,
+        accountId: Long
+    ): Result<ImportSummary> = withContext(ioDispatcher) {
+        val parsed = ofxParser.parse(content).getOrElse { return@withContext Result.failure(it) }
+        val mappings = unattendedMappings(parsed.transactions).getOrElse { return@withContext Result.failure(it) }
+        importWithMappings(parsed.transactions, accountId, mappings, skippedRows = parsed.skippedTransactions)
+    }
+
+    private suspend fun unattendedMappings(
+        transactions: List<ImportedTransaction>
+    ): Result<Map<String, PayeeMapping>> = runCatching {
+        if (transactions.none { !it.isCheck }) return@runCatching emptyMap()
+        val resolution = analyzeImportPayees(transactions).getOrThrow()
+        val payeesById = payeeRepository.getAllPayees().first().associateBy { it.id }
+        // The predictor must never break a sync, so any failure just means no predicted category.
+        val predictor = categoryPredictionService?.let { service ->
+            runCatching {
+                val categories = transaction(database) { loadCategoriesForSplits() }
+                service.newBatch(categories)
+            }.getOrNull()
+        }
+        val repByName = transactions.filterNot { it.isCheck }.associateBy { it.name }
+        fun confidentPrediction(name: String): Long? {
+            val rep = repByName[name] ?: return null
+            val prediction = runCatching {
+                predictor?.predict(PredictionInput(rep.name, rep.sic, rep.amount))
+            }.getOrNull()
+            val fill = categoryPredictionService?.fillFor(prediction, allowSuggestions = false) ?: return null
+            return fill.categoryId.takeIf { fill.applyCategory }
+        }
+
+        val resolved = resolution.autoResolved.mapValues { (name, alias) ->
+            val categoryId = alias.preferredCategoryId
+                ?: payeesById[alias.payeeId]?.defaultCategoryId
+                ?: confidentPrediction(name)
+            PayeeMapping(
+                importedName = name,
+                resolvedPayeeId = alias.payeeId,
+                createNew = false,
+                categoryId = categoryId,
+                applyCategory = categoryId != null,
+                rememberMapping = false
+            )
+        }
+        // Names with no alias: no one is here to confirm a fuzzy match, so they keep the bank's
+        // name (reusing a payee of that exact name), as before.
+        val existingByName = payeesById.values.associateBy { it.name.lowercase() }
+        val unresolved = resolution.needsReview.associate { unresolvedPayee ->
+            val name = unresolvedPayee.importedName
+            val categoryId = existingByName[name.lowercase()]?.defaultCategoryId ?: confidentPrediction(name)
+            name to PayeeMapping(
+                importedName = name,
+                resolvedPayeeId = null,
+                createNew = true,
+                newPayeeName = name,
+                categoryId = categoryId,
+                applyCategory = categoryId != null,
+                rememberMapping = false
+            )
+        }
+        resolved + unresolved
+    }
+
     suspend fun importCsvFile(
         content: String,
         accountId: Long,
@@ -190,10 +263,11 @@ class ImportRepository(
     suspend fun importWithMappings(
         transactions: List<ImportedTransaction>,
         accountId: Long,
-        payeeMappings: Map<String, PayeeMapping>
+        payeeMappings: Map<String, PayeeMapping>,
+        skippedRows: Int = 0
     ): Result<ImportSummary> = withContext(ioDispatcher) {
         if (transactions.isEmpty()) {
-            return@withContext Result.success(ImportSummary(0, 0, 0, 0))
+            return@withContext Result.success(ImportSummary(skippedRows, 0, 0, skippedRows))
         }
 
         try {
@@ -207,10 +281,10 @@ class ImportRepository(
 
             if (newTransactions.isEmpty()) {
                 return@withContext Result.success(ImportSummary(
-                    totalInFile = transactions.size,
+                    totalInFile = transactions.size + skippedRows,
                     imported = 0,
                     duplicates = duplicates,
-                    errors = 0
+                    errors = skippedRows
                 ))
             }
 
@@ -332,10 +406,10 @@ class ImportRepository(
             subscriptionScanService.scanAfterImport()
 
             return@withContext Result.success(ImportSummary(
-                totalInFile = transactions.size,
+                totalInFile = transactions.size + skippedRows,
                 imported = newTransactions.size - merges.size,
                 duplicates = duplicates,
-                errors = 0,
+                errors = skippedRows,
                 merges = merges
             ))
         } catch (e: Exception) {
