@@ -46,6 +46,7 @@ fun createTestDatabase(): Database {
             DividendEvents,
             DetectedSubscriptions,
             SavingsGoals,
+            LoanTermsTable,
             SchemaMigrations   // as in production (DatabaseDriverFactory)
         )
     }
@@ -63,6 +64,7 @@ fun Database.clearAllTables() {
     transaction(this) {
         // Drop tables in reverse order to handle foreign key constraints
         SchemaUtils.drop(
+            LoanTermsTable,
             SavingsGoals,
             DetectedSubscriptions,
             DividendEvents,
@@ -110,7 +112,8 @@ fun Database.clearAllTables() {
             HoldingSnapshots,
             DividendEvents,
             DetectedSubscriptions,
-            SavingsGoals
+            SavingsGoals,
+            LoanTermsTable
         )
     }
 }

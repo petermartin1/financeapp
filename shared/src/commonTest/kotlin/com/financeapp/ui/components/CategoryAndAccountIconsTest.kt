@@ -48,7 +48,8 @@ class CategoryAndAccountIconsTest {
             AccountType.SAVINGS to ("Savings" to "SAV"),
             AccountType.CREDIT_CARD to ("Credit Card" to "CC"),
             AccountType.CASH to ("Cash" to "CASH"),
-            AccountType.INVESTMENT to ("Investment" to "INV")
+            AccountType.INVESTMENT to ("Investment" to "INV"),
+            AccountType.LOAN to ("Loan / Mortgage" to "LOAN")
         )
         assertEquals(expected, AccountType.entries.associateWith { AccountTypeIcons.getLabel(it) to AccountTypeIcons.getShortLabel(it) })
     }

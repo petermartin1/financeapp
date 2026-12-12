@@ -71,6 +71,7 @@ actual class DatabaseDriverFactory(
                 DividendEvents,
                 DetectedSubscriptions,
                 SavingsGoals,
+                LoanTermsTable,
                 SchemaMigrations
             )
         }
