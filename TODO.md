@@ -45,9 +45,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       `selectedCategoryId` is never changed, payee is hard-coded null, start = today, end = null
       (`ui/scheduled/ScheduledScreen.kt:141,242,248,350-351`). Every posted entry is uncategorized (invisible
       to budgets), and H12's already-imported protection never applies without a payee.
-- [ ] **0.36 Med — Cancelling "Analyzing…" doesn't stop the import.** `cancelMapping()` resets state but
-      not the running job, which may go on to `importWithMappings` (`ui/fileimport/ImportViewModel.kt:155-206`).
-      Keep and cancel the `Job`.
 - [ ] **0.37 Med — Performance tab is stale for the whole session.** *(test ready)* `PerformanceTabViewModel` loads only
       in `init` and is a Koin `single` (`PerformanceTabViewModel.kt:50`, `di/Modules.kt:168`). Reload on tab
       select or on holdings/price changes.

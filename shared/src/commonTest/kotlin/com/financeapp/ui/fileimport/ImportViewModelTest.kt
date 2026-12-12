@@ -462,7 +462,6 @@ class ImportViewModelTest {
         assertEquals(emptyMap(), state.payeeMappings)
     }
 
-    @Ignore // BUG TODO 0.36: cancelMapping() does not cancel the running analysis job, which goes on to import
     @Test
     fun `cancelling while names are being analysed stops the import`() = runTest(dispatcher) {
         val kroger = stack.payeeRepository.insertPayee(Payee(name = "Kroger"))
