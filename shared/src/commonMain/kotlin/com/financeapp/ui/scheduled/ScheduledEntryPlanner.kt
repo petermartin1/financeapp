@@ -4,6 +4,7 @@ import com.financeapp.domain.model.ScheduledTransaction
 import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.model.TransactionFrequency
 import com.financeapp.domain.recurrence.nextRecurrenceDate
+import com.financeapp.domain.recurrence.previousRecurrenceDate
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -90,7 +91,9 @@ internal const val MATCH_AMOUNT_TOLERANCE = 0.15
  * charge that was also imported from the bank (e.g. a schedule created from a detected
  * subscription — H12). A real transaction records an occurrence when it is in the same account,
  * for the same payee, in the same direction with an amount within [MATCH_AMOUNT_TOLERANCE], and
- * dated within [MATCH_WINDOW_DAYS] days. Each real transaction records at most one occurrence, and
+ * dated within [MATCH_WINDOW_DAYS] days. A charge only ever records the occurrence of the schedule it
+ * is nearest (ties go to the later one), so a charge that belongs to an occurrence handled in an
+ * earlier run can't also suppress the next one (TODO 0.27). Each real transaction records at most one occurrence, and
  * entries posted by schedules themselves never count. Schedules without a payee can't be matched
  * reliably, so they are never skipped.
  */
@@ -107,10 +110,17 @@ internal fun occurrencesNotYetRecorded(
             (txn.amount < 0) == (scheduled.amount < 0) &&
             abs(abs(txn.amount) - abs(scheduled.amount)) <= abs(scheduled.amount) * MATCH_AMOUNT_TOLERANCE
     }.toMutableList()
+    val anchorDay = scheduled.dayOfMonth ?: scheduled.nextDate.dayOfMonth
 
     return occurrences.filter { occurrence ->
+        val previous = previousRecurrenceDate(occurrence.date, scheduled.frequency, anchorDay)
+        val next = nextScheduledDate(occurrence.date, scheduled.frequency, anchorDay)
+        fun distance(a: LocalDate, b: LocalDate) = abs(a.toEpochDays() - b.toEpochDays())
         val match = candidates
-            .filter { abs(it.date.toEpochDays() - occurrence.date.toEpochDays()) <= MATCH_WINDOW_DAYS }
+            .filter {
+                val d = distance(it.date, occurrence.date)
+                d <= MATCH_WINDOW_DAYS && d < distance(it.date, previous) && d <= distance(it.date, next)
+            }
             .minByOrNull { abs(it.date.toEpochDays() - occurrence.date.toEpochDays()) }
         if (match != null) candidates.remove(match)
         match == null

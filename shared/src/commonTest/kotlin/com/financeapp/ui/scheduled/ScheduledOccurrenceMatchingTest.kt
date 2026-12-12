@@ -70,6 +70,37 @@ class ScheduledOccurrenceMatchingTest {
     }
 
     @Test
+    fun `a charge closer to the previous occurrence does not record a later run's occurrence`() {
+        // TODO 0.27: a run on Dec 1 already handled the weekly Dec 1 occurrence; the Dec 3 bank charge
+        // was imported afterwards. On the Dec 8 run that Dec 3 charge belongs to Dec 1, not Dec 8.
+        val weekly = netflix.copy(frequency = TransactionFrequency.WEEKLY, nextDate = LocalDate(2026, 12, 8))
+        val occurrences = listOf(occurrence(LocalDate(2026, 12, 8)))
+
+        val toPost = occurrencesNotYetRecorded(weekly, occurrences, listOf(real(LocalDate(2026, 12, 3))))
+
+        assertEquals(listOf(LocalDate(2026, 12, 8)), toPost.map { it.date })
+    }
+
+    @Test
+    fun `a charge a few days early still records the occurrence it is nearest`() {
+        val weekly = netflix.copy(frequency = TransactionFrequency.WEEKLY, nextDate = LocalDate(2026, 12, 8))
+        val occurrences = listOf(occurrence(LocalDate(2026, 12, 8)))
+
+        val toPost = occurrencesNotYetRecorded(weekly, occurrences, listOf(real(LocalDate(2026, 12, 5))))
+
+        assertEquals(emptyList(), toPost.map { it.date })
+    }
+
+    @Test
+    fun `a daily schedule only matches a same-day charge`() {
+        val daily = netflix.copy(frequency = TransactionFrequency.DAILY, nextDate = LocalDate(2026, 12, 8))
+        val occurrences = listOf(occurrence(LocalDate(2026, 12, 8)))
+
+        assertEquals(1, occurrencesNotYetRecorded(daily, occurrences, listOf(real(LocalDate(2026, 12, 7)))).size)
+        assertEquals(0, occurrencesNotYetRecorded(daily, occurrences, listOf(real(LocalDate(2026, 12, 8)))).size)
+    }
+
+    @Test
     fun `a schedule without a payee is never matched`() {
         val occurrences = listOf(occurrence(LocalDate(2026, 8, 15)))
 

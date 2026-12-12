@@ -24,6 +24,23 @@ fun nextRecurrenceDate(
         TransactionFrequency.YEARLY -> current.plus(1, DateTimeUnit.YEAR).withClampedDay(anchorDay)
     }
 
+/**
+ * Steps [current] back by one period: the inverse of [nextRecurrenceDate], anchored and clamped
+ * on [anchorDay] the same way for MONTHLY/YEARLY.
+ */
+fun previousRecurrenceDate(
+    current: LocalDate,
+    frequency: TransactionFrequency,
+    anchorDay: Int = current.dayOfMonth
+): LocalDate =
+    when (frequency) {
+        TransactionFrequency.DAILY -> current.minus(1, DateTimeUnit.DAY)
+        TransactionFrequency.WEEKLY -> current.minus(7, DateTimeUnit.DAY)
+        TransactionFrequency.BIWEEKLY -> current.minus(14, DateTimeUnit.DAY)
+        TransactionFrequency.MONTHLY -> current.minus(1, DateTimeUnit.MONTH).withClampedDay(anchorDay)
+        TransactionFrequency.YEARLY -> current.minus(1, DateTimeUnit.YEAR).withClampedDay(anchorDay)
+    }
+
 /** Returns this date with its day replaced by [day], clamped to the number of days in its month. */
 private fun LocalDate.withClampedDay(day: Int): LocalDate {
     val daysInMonth = LocalDate(year, month, 1)
