@@ -39,10 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.21 Med — Income vs Expenses draws partial months as full ones.** *(test ready)* The window is rolling (today −
-      N months) but bars are calendar months (`ReportsViewModel.kt:120`, `IncomeExpense.kt:26`), so "1M" on
-      Dec 6 shows "Nov" = Nov 6–30. Align to month starts (fits with 2.1). Bars also lack the year
-      ("Dec" twice in 1Y) and negative-expense months draw downward over labels (`BarChart.kt:150,203`).
 - [ ] **0.22 Med — Goals linked to an investment account ignore its holdings.** `GoalRepositoryImpl.kt:55-63`
       uses cash balance only; a $50k brokerage with $49k in stock shows ~2%. Add holdings value as net
       worth does, or hide investment accounts from the picker.

@@ -205,7 +205,6 @@ class ReportsViewModelPeriodTest {
         assertFalse(vm.uiState.value.isLoading)
     }
 
-    @Ignore("BUG 0.21: the 1M window is rolling (Nov 6 - Dec 6) but the bar is labeled as the whole of November")
     @Test
     fun `a month shown as a bar covers the whole calendar month`() = runTest(dispatcher, timeout = 10.seconds) {
         checking = accounts.insertAccount(TestDataFactory.createTestAccount())
@@ -217,8 +216,27 @@ class ReportsViewModelPeriodTest {
         vm.setReportType(ReportType.INCOME_VS_EXPENSES)
         settle()
 
-        val november = vm.uiState.value.incomeExpenseReport.monthlyTrends.firstOrNull { it.month == 11 }
-        if (november != null) assertEquals(3_000_00L, november.income, "a November bar must include all of November")
+        val november = vm.uiState.value.incomeExpenseReport.monthlyTrends.single { it.month == 11 }
+        assertEquals(3_000_00L, november.income, "a November bar must include all of November")
+        assertEquals(3_000_00L, vm.uiState.value.incomeExpenseReport.totalIncome)
+    }
+
+    @Test
+    fun `one-year income vs expenses starts on the 1st so its first month is whole`() = runTest(dispatcher, timeout = 10.seconds) {
+        checking = accounts.insertAccount(TestDataFactory.createTestAccount())
+        val salary = categories.insertCategory(TestDataFactory.createTestCategory(name = "Salary", type = CategoryType.INCOME))
+        spend(+100_00, LocalDate(2025, 11, 30), salary) // before the first month: outside
+        spend(+400_00, LocalDate(2025, 12, 1), salary)
+        spend(+500_00, LocalDate(2025, 12, 5), salary)
+
+        val vm = newViewModel(LocalDate(2026, 12, 6))
+        vm.setPeriod(ReportPeriod.ONE_YEAR)
+        vm.setReportType(ReportType.INCOME_VS_EXPENSES)
+        settle()
+
+        val report = vm.uiState.value.incomeExpenseReport
+        assertEquals(9_00_00L, report.monthlyTrends.single { it.year == 2025 && it.month == 12 }.income)
+        assertEquals(9_00_00L, report.totalIncome)
     }
 
     @Test

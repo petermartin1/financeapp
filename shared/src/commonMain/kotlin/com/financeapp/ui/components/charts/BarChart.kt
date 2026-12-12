@@ -129,6 +129,15 @@ fun BarChart(
 }
 
 /**
+ * The value at the top of a grouped bar chart: 10% above the largest bar, and always positive so
+ * all-zero or all-negative data never divides by zero or flips the bars.
+ */
+internal fun groupedBarChartMax(data: List<GroupedBarData>): Float {
+    val largest = data.flatMap { it.values }.maxOfOrNull { it.value } ?: 0f
+    return if (largest > 0f) largest * 1.1f else 1f
+}
+
+/**
  * Grouped bar chart (multiple bars per category)
  */
 @Composable
@@ -147,7 +156,7 @@ fun GroupedBarChart(
         return
     }
 
-    val chartMax = data.flatMap { it.values }.maxOf { it.value } * 1.1f
+    val chartMax = groupedBarChartMax(data)
     val textMeasurer = rememberTextMeasurer()
 
     Column(modifier = modifier) {
@@ -200,7 +209,9 @@ fun GroupedBarChart(
 
                 group.values.forEachIndexed { barIndex, barValue ->
                     val x = groupX + barWidth * (barIndex - barsPerGroup / 2f)
-                    val barHeight = (barValue.value / chartMax) * chartHeight
+                    // A negative value (e.g. a month whose refunds exceed its spending) draws no bar
+                    // rather than a bar hanging down over the labels (0.21).
+                    val barHeight = (barValue.value.coerceAtLeast(0f) / chartMax) * chartHeight
 
                     // Bar
                     drawRect(

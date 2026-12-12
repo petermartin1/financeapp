@@ -91,7 +91,10 @@ class ReportsViewModel(
                         )
                     }
                     ReportType.INCOME_VS_EXPENSES -> {
-                        val report = loadIncomeExpenseReport(startDate, endDate)
+                        // Bars are calendar months, so the window starts on the 1st of its first
+                        // month: a rolling start (e.g. Nov 6) would draw a part-month as "Nov" (0.21).
+                        val monthStart = LocalDate(startDate.year, startDate.month, 1)
+                        val report = loadIncomeExpenseReport(monthStart, endDate)
                         _uiState.value = _uiState.value.copy(
                             incomeExpenseReport = report,
                             isLoading = false

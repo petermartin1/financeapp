@@ -505,6 +505,16 @@ private fun IncomeVsExpensesReport(
     }
 }
 
+/**
+ * Bar label for one month. Adds a short year ("Dec '25") when the bars span more than one year,
+ * so e.g. a 1-year window doesn't show two bars both labeled "Dec" (0.21).
+ */
+internal fun monthlyTrendBarLabel(trend: MonthlyTrend, trends: List<MonthlyTrend>, monthNames: List<String>): String {
+    val month = monthNames.getOrElse(trend.month - 1) { "?" }
+    val spansYears = trends.any { it.year != trend.year }
+    return if (spansYears) "$month '${(trend.year % 100).toString().padStart(2, '0')}" else month
+}
+
 @Composable
 private fun MonthlyTrendsChart(
     trends: List<MonthlyTrend>,
@@ -513,7 +523,7 @@ private fun MonthlyTrendsChart(
 ) {
     val chartData = trends.map { trend ->
         GroupedBarData(
-            label = monthNames[trend.month - 1],
+            label = monthlyTrendBarLabel(trend, trends, monthNames),
             values = listOf(
                 BarValue(
                     value = trend.income.toFloat() / 100f,
