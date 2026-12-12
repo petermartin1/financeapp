@@ -3,6 +3,7 @@ package com.financeapp.test
 import com.financeapp.data.fileimport.ImportRepository
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.CategoryRepositoryImpl
+import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.PayeeMatchingRepositoryImpl
 import com.financeapp.data.repository.PayeeRepositoryImpl
 import com.financeapp.data.repository.PreferencesRepositoryImpl
@@ -37,6 +38,7 @@ class ImportTestStack(val database: Database, dispatcher: CoroutineDispatcher) {
     val categoryRepository = CategoryRepositoryImpl(database, dispatcher)
     val tagRepository = TagRepositoryImpl(database, dispatcher)
     val payeeMatcher = PayeeMatcher()
+    val investmentRepository = InvestmentRepositoryImpl(database, dispatcher)
     val payeeMatchingRepository = PayeeMatchingRepositoryImpl(database, payeeMatcher, dispatcher)
     val subscriptionRepository = SubscriptionRepositoryImpl(
         database,
@@ -57,7 +59,8 @@ class ImportTestStack(val database: Database, dispatcher: CoroutineDispatcher) {
             PreferencesRepositoryImpl(InMemoryPreferencesStore())
         ),
         payeeMatcher = payeeMatcher,
-        ioDispatcher = dispatcher
+        ioDispatcher = dispatcher,
+        investmentRepository = investmentRepository
     )
 }
 

@@ -1,6 +1,15 @@
 package com.financeapp.data.fileimport
 
+import com.financeapp.domain.model.ImportedInvestmentTransaction
+import com.financeapp.domain.model.InvestmentAction
 import kotlinx.datetime.LocalDate
+
+/** One brokerage account's statement (OFX INVSTMTRS), with how many rows couldn't be read or aren't supported. */
+data class InvestmentStatement(
+    val account: ImportedAccount,
+    val transactions: List<ImportedInvestmentTransaction>,
+    val skippedTransactions: Int = 0
+)
 
 class OfxParser {
 
@@ -39,6 +48,104 @@ class OfxParser {
         }
     }
 
+    /** True when the file has bank or credit-card statements (STMTRS / CCSTMTRS), not just brokerage ones. */
+    fun hasBankStatements(content: String): Boolean =
+        Regex("<(CC)?STMTRS>", RegexOption.IGNORE_CASE).containsMatchIn(content)
+
+    /**
+     * Parses every brokerage statement (INVSTMTRS) in the file (TODO 3.3): buys, sells, income,
+     * reinvestments and cash rows, with securities named by the ticker from the file's SECLIST
+     * (the CUSIP when it has none). Other activity (transfers in kind, splits, options) is counted
+     * as skipped. A file with no brokerage statement yields an empty list.
+     */
+    fun parseInvestmentStatements(content: String): Result<List<InvestmentStatement>> {
+        if (!content.contains("<INVSTMTRS>", ignoreCase = true)) return Result.success(emptyList())
+        return try {
+            val normalized = normalizeOfx(content)
+            val securities = parseSecurities(normalized)
+            val statementRegex = Regex("<INVSTMTRS>(.*?)</INVSTMTRS>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+            Result.success(statementRegex.findAll(normalized).map { parseInvestmentStatement(it.groupValues[1], securities) }.toList())
+        } catch (e: Exception) {
+            Result.failure(ImportError.ParseError("Failed to parse OFX: ${e.message}"))
+        }
+    }
+
+    private data class Security(val ticker: String?, val name: String?)
+
+    /** SECLIST: unique id (CUSIP) -> ticker and name. */
+    private fun parseSecurities(content: String): Map<String, Security> =
+        Regex("<SECINFO>(.*?)</SECINFO>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+            .findAll(content)
+            .mapNotNull { match ->
+                val block = match.groupValues[1]
+                val id = extractTag(block, "UNIQUEID")?.ifEmpty { null } ?: return@mapNotNull null
+                id to Security(extractTag(block, "TICKER")?.ifEmpty { null }, extractTag(block, "SECNAME")?.ifEmpty { null })
+            }
+            .toMap()
+
+    private fun parseInvestmentStatement(block: String, securities: Map<String, Security>): InvestmentStatement {
+        val account = ImportedAccount(
+            bankId = extractTag(block, "BROKERID"),
+            accountId = extractTag(block, "ACCTID") ?: throw ImportError.ParseError("No account ID found"),
+            accountType = ImportedAccountType.INVESTMENT,
+            currency = extractTag(block, "CURDEF") ?: "USD"
+        )
+        val rows = mutableListOf<ImportedInvestmentTransaction>()
+        var skipped = 0
+        val rowRegex = Regex(
+            "<(BUY(?:STOCK|MF|OTHER|DEBT|OPT)|SELL(?:STOCK|MF|OTHER|DEBT|OPT)|INCOME|REINVEST|INVBANKTRAN|TRANSFER|SPLIT|RETOFCAP|INVEXPENSE|MARGININTEREST|JRNLFUND|JRNLSEC|CLOSUREOPT)>(.*?)</\\1>",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        )
+        for (match in rowRegex.findAll(block)) {
+            val row = runCatching { parseInvestmentRow(match.groupValues[1].uppercase(), match.groupValues[2], securities) }.getOrNull()
+            if (row == null) skipped++ else rows += row
+        }
+        return InvestmentStatement(account, rows, skipped)
+    }
+
+    /** One INVTRANLIST row, or null when it is unsupported or missing what it needs. */
+    private fun parseInvestmentRow(kind: String, block: String, securities: Map<String, Security>): ImportedInvestmentTransaction? {
+        if (kind == "INVBANKTRAN") {
+            val fitId = extractTag(block, "FITID")?.ifEmpty { null } ?: return null
+            val date = parseOfxDate(extractTag(block, "DTPOSTED") ?: return null)
+            val amount = parseAmount(extractTag(block, "TRNAMT") ?: return null) ?: return null
+            val name = extractTag(block, "NAME")?.ifEmpty { null } ?: extractTag(block, "MEMO")?.ifEmpty { null }
+            return ImportedInvestmentTransaction(fitId, date, InvestmentAction.CASH, null, null, 0.0, amount, memo = name)
+        }
+        val action = when {
+            kind.startsWith("BUY") -> InvestmentAction.BUY
+            kind.startsWith("SELL") -> InvestmentAction.SELL
+            kind == "INCOME" -> InvestmentAction.INCOME
+            kind == "REINVEST" -> InvestmentAction.REINVEST
+            else -> return null
+        }
+        val fitId = extractTag(block, "FITID")?.ifEmpty { null } ?: return null
+        val date = parseOfxDate(extractTag(block, "DTTRADE") ?: return null)
+        val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
+        val securityId = extractTag(block, "UNIQUEID")?.ifEmpty { null }
+        val security = securityId?.let { securities[it] }
+        val symbol = security?.ticker ?: securityId
+        val needsShares = action != InvestmentAction.INCOME
+        val shares = if (needsShares) {
+            val units = extractTag(block, "UNITS")?.toDoubleOrNull()?.let { kotlin.math.abs(it) } ?: return null
+            if (units <= 0.0 || symbol == null) return null
+            units
+        } else 0.0
+        // Buys and reinvestments carry a negative TOTAL (cash out); the row keeps the money involved.
+        val amount = if (action == InvestmentAction.INCOME) total else kotlin.math.abs(total)
+        return ImportedInvestmentTransaction(
+            fitId = fitId,
+            date = date,
+            action = action,
+            symbol = symbol,
+            securityName = security?.name,
+            shares = shares,
+            amount = amount,
+            incomeType = extractTag(block, "INCOMETYPE")?.ifEmpty { null },
+            memo = extractTag(block, "MEMO")?.ifEmpty { null }
+        )
+    }
+
     private fun parseStatement(block: String, isCreditCard: Boolean): ImportResult {
         val account = if (isCreditCard || block.contains("<CCACCTFROM>", ignoreCase = true)) {
             parseCreditCardAccount(block)
@@ -73,7 +180,11 @@ class OfxParser {
             "DTSERVER", "LANGUAGE", "DTSTART", "DTEND", "DTPOSTED", "DTUSER",
             "TRNAMT", "FITID", "NAME", "MEMO", "CHECKNUM", "TRNTYPE", "SIC",
             "BANKID", "ACCTID", "ACCTTYPE", "CURDEF", "BALAMT", "DTASOF",
-            "ACCTID", "SEVERITY", "CODE", "MESSAGE"
+            "ACCTID", "SEVERITY", "CODE", "MESSAGE",
+            // Brokerage statements (INVSTMTRS) and their security list (TODO 3.3)
+            "BROKERID", "DTTRADE", "DTSETTLE", "UNIQUEID", "UNIQUEIDTYPE", "TICKER", "SECNAME", "UNITS",
+            "UNITPRICE", "COMMISSION", "FEES", "TAXES", "LOAD", "TOTAL", "INCOMETYPE", "SUBACCTSEC",
+            "SUBACCTFUND", "BUYTYPE", "SELLTYPE", "TFERACTION", "POSTYPE", "MARKUP", "MARKDOWN", "WITHHOLDING"
         )
 
         for (tag in tagsToClose) {

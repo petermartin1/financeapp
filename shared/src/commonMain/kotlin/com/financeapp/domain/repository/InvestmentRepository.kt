@@ -3,6 +3,8 @@ package com.financeapp.domain.repository
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
+import com.financeapp.domain.model.ImportedInvestmentTransaction
+import com.financeapp.domain.model.InvestmentImportResult
 import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.SecurityPrice
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +65,17 @@ interface InvestmentRepository {
     ): List<LotSale>
     /** Sales recorded for the holding's account and symbol, newest first; re-emits after a sale. */
     fun getSales(holdingId: Long): Flow<List<LotSale>>
+    /**
+     * Applies brokerage statement rows to [accountId] in one DB transaction (TODO 3.3), in date
+     * order with a day's sales after its buys: buys add lots and debit the cash, sales draw lots
+     * down FIFO and credit the proceeds, income credits the cash (dividends also go on the
+     * holding's dividend list), reinvestments do both, and cash rows are stored as they are. Each
+     * row's FITID is kept as the cash row's import id, so rows already imported are skipped.
+     */
+    suspend fun importInvestmentTransactions(
+        accountId: Long,
+        rows: List<ImportedInvestmentTransaction>
+    ): InvestmentImportResult
     /** Every recorded sale, oldest first (for the realized-gains report). */
     suspend fun getAllSales(): List<LotSale>
     suspend fun getLatestPrice(symbol: String): SecurityPrice?

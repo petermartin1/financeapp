@@ -1,5 +1,7 @@
 package com.financeapp.domain.model
 
+import kotlinx.datetime.LocalDate
+
 data class Holding(
     val id: Long = 0,
     val accountId: Long,
@@ -86,4 +88,48 @@ data class AssetAllocation(
     val name: String?,
     val marketValue: Long,
     val percentage: Double
+)
+
+/** What one row of a brokerage statement did (TODO 3.3). */
+enum class InvestmentAction {
+    /** Shares bought with the account's cash. */
+    BUY,
+    /** Shares sold into the account's cash. */
+    SELL,
+    /** Dividend, interest or capital-gain distribution paid into the cash. */
+    INCOME,
+    /** Income used straight away to buy more of the security. */
+    REINVEST,
+    /** Plain cash movement: deposit, withdrawal, fee. */
+    CASH
+}
+
+/**
+ * One row of an imported brokerage statement (OFX INVSTMTRS). [amount] is in cents: for BUY the
+ * total cost paid (positive, fees included), for SELL the net proceeds (positive), for INCOME and
+ * REINVEST the income, and for CASH the signed change to the cash. [symbol] is the ticker, or the
+ * CUSIP when the file gives no ticker; null for rows with no security.
+ */
+data class ImportedInvestmentTransaction(
+    val fitId: String,
+    val date: LocalDate,
+    val action: InvestmentAction,
+    val symbol: String?,
+    val securityName: String?,
+    val shares: Double,
+    val amount: Long,
+    /** OFX INCOMETYPE (DIV, INTEREST, CGLONG, CGSHORT, MISC) for INCOME and REINVEST rows. */
+    val incomeType: String? = null,
+    val memo: String? = null
+)
+
+/**
+ * What importing brokerage rows did. [notApplied] explains each row that couldn't be applied (such
+ * as a sale of more shares than were held); those rows wrote nothing, so importing the statement
+ * again once the earlier history is entered applies them.
+ */
+data class InvestmentImportResult(
+    val imported: Int,
+    val duplicates: Int,
+    val notApplied: List<String> = emptyList()
 )

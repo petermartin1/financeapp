@@ -28,6 +28,8 @@ import com.financeapp.domain.model.MatchType
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeAlias
 import com.financeapp.test.ImportTestStack
+import com.financeapp.test.InvestmentOfxSamples
+import kotlinx.coroutines.flow.first
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.createTestDatabase
 import com.financeapp.test.storedTransactions
@@ -362,5 +364,29 @@ class ImportScreenUiTest {
         waitForText("Preview (2 transactions)")
         compose.onNodeWithText("Interest").assertIsDisplayed()
         assertEquals(emptyList(), compose.onAllNodes(hasText("Coffee")).fetchSemanticsNodes())
+    }
+
+    @Test
+    fun `a brokerage statement previews its trades and imports them into holdings`() {
+        open()
+        chooseAccount()
+
+        pickFile(InvestmentOfxSamples.statement(
+            InvestmentOfxSamples.buy("B1", "20240105", InvestmentOfxSamples.AAPL, "10", "150.00", "-1501.00") +
+                InvestmentOfxSamples.income("I1", "20240315", InvestmentOfxSamples.AAPL, "DIV", "12.34")
+        ))
+        waitForText("Preview (2 transactions)")
+
+        compose.onNodeWithText("Buy 10 AAPL").assertIsDisplayed()
+        compose.onNodeWithText("-$1,501.00").assertIsDisplayed()
+        compose.onNodeWithText("Dividend AAPL").assertIsDisplayed()
+
+        compose.onNodeWithText("Import 2").performClick()
+        waitForText("Import Complete")
+
+        compose.onNodeWithText("2 imported, 0 duplicates skipped").assertIsDisplayed()
+        val holding = runBlocking { stack.investmentRepository.getHoldingsByAccount(accountId).first() }.single()
+        assertEquals("AAPL", holding.symbol)
+        assertEquals(10.0, holding.shares)
     }
 }
