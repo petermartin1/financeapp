@@ -6,6 +6,7 @@ import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.PerformanceRepositoryImpl
 import com.financeapp.data.repository.QuoteRepositoryImpl
+import com.financeapp.data.repository.TargetAllocationRepositoryImpl
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.repository.PerformanceRepository
 import com.financeapp.domain.service.PriceRefreshService
@@ -64,7 +65,8 @@ class InvestmentUiTestEnv {
         investments.insertHolding(Holding(accountId = accountId, symbol = symbol, name = null, shares = shares, costBasis = cost))
     }
 
-    fun investmentViewModel() = InvestmentViewModel(investments, AccountRepositoryImpl(database), refreshService)
+    val targets = TargetAllocationRepositoryImpl(database)
+    fun investmentViewModel() = InvestmentViewModel(investments, AccountRepositoryImpl(database), refreshService, targets)
     fun performanceViewModel(repo: PerformanceRepository = performance) = PerformanceTabViewModel(repo, refreshService)
     fun holdingDetailViewModel(holdingId: Long, repo: PerformanceRepository = performance) =
         HoldingDetailViewModel(holdingId, investments, repo, refreshService)

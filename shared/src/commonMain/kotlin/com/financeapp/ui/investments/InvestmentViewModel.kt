@@ -13,6 +13,9 @@ import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.PortfolioSummary
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.InvestmentRepository
+import com.financeapp.domain.repository.TargetAllocationRepository
+import com.financeapp.domain.investments.RebalancePlan
+import com.financeapp.domain.investments.Rebalancing
 import com.financeapp.domain.service.PriceRefreshService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,13 +41,16 @@ data class InvestmentUiState(
     val assetAllocation: List<AssetAllocation> = emptyList(),
     val investmentAccounts: List<Pair<Long, String>> = emptyList(),
     val isLoading: Boolean = true,
-    val selectedTab: Int = 0  // 0 = Holdings, 1 = Allocation
+    val selectedTab: Int = 0,  // 0 = Holdings, 1 = Allocation
+    /** Targets and suggested trades for the Allocation tab (TODO 3.4). */
+    val rebalance: RebalancePlan = RebalancePlan()
 )
 
 class InvestmentViewModel(
     private val investmentRepository: InvestmentRepository,
     private val accountRepository: AccountRepository,
-    private val priceRefreshService: PriceRefreshService
+    private val priceRefreshService: PriceRefreshService,
+    private val targetAllocationRepository: TargetAllocationRepository
 ) {
     private val scope = supervisedViewModelScope()
     private val _uiState = MutableStateFlow(InvestmentUiState())
@@ -61,8 +67,9 @@ class InvestmentViewModel(
         scope.launch {
             combine(
                 accountRepository.getAllAccounts(),
-                investmentRepository.getPortfolio()
-            ) { accounts, holdings ->
+                investmentRepository.getPortfolio(),
+                targetAllocationRepository.observeTargets()
+            ) { accounts, holdings, targets ->
                 val investmentAccounts = accounts
                     .filter { it.type == AccountType.INVESTMENT }
                     .map { it.id to it.name }
@@ -100,12 +107,20 @@ class InvestmentViewModel(
                 _uiState.value.copy(
                     portfolio = portfolio,
                     assetAllocation = allocation,
+                    rebalance = Rebalancing.plan(allocation, targets),
                     investmentAccounts = investmentAccounts,
                     isLoading = false
                 )
             }.collect { state ->
                 _uiState.value = state
             }
+        }
+    }
+
+    /** Sets [symbol]'s target share in basis points (60% = 6000), or clears it when null (TODO 3.4). */
+    fun setTarget(symbol: String, basisPoints: Int?) {
+        scope.launchReporting("save the target") {
+            targetAllocationRepository.setTarget(symbol, basisPoints)
         }
     }
 

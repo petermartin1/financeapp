@@ -73,6 +73,7 @@ actual class DatabaseDriverFactory(
                 DetectedSubscriptions,
                 SavingsGoals,
                 LoanTermsTable,
+                TargetAllocations,
                 SchemaMigrations
             )
         }

@@ -7,6 +7,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -349,6 +352,45 @@ class InvestmentScreenUiTest {
         waitForText("75.0%")
         compose.onNodeWithText("25.0%").assertExists()
         compose.onNodeWithText("$3,000.00").assertExists()
+    }
+
+    @Test
+    fun settingTargetsOnTheAllocationTabSuggestsRebalancingTrades() {
+        val account = env.account()
+        env.purchase(account, "SMALL", shares = 1.0, cost = 1L, price = 1_000_00L)
+        env.purchase(account, "BIG", shares = 3.0, cost = 1L, price = 1_000_00L)
+        show()
+        waitForText("BIG")
+        compose.onNodeWithText("Allocation").performClick()
+        setTarget("BIG", "60")
+        scrollTo(hasText("Targets add up to 60.00%. Make them total 100% to see trades."))
+
+        setTarget("SMALL", "40")
+
+        scrollTo(hasText("Sell $600.00"))
+        compose.onNodeWithText("Sell $600.00").assertExists()
+        scrollTo(hasText("Buy $600.00"))
+        compose.onNodeWithText("Buy $600.00").assertExists()
+        assertEquals(mapOf("BIG" to 6_000, "SMALL" to 4_000), runBlocking { env.targets.observeTargets().first() })
+
+        // Clearing a target takes the plan back to incomplete.
+        scrollTo(hasContentDescription("Set target for SMALL"))
+        compose.onNodeWithContentDescription("Set target for SMALL").performClick()
+        compose.onNodeWithText("Clear Target").performClick()
+        waitFor { env.targets.observeTargets().first() == mapOf("BIG" to 6_000) }
+    }
+
+    private fun scrollTo(matcher: androidx.compose.ui.test.SemanticsMatcher) {
+        compose.waitUntil(UI_WAIT_MS) {
+            runCatching { compose.onNodeWithTag(ALLOCATION_LIST_TAG).performScrollToNode(matcher) }.isSuccess
+        }
+    }
+
+    private fun setTarget(symbol: String, percent: String) {
+        scrollTo(hasContentDescription("Set target for $symbol"))
+        compose.onNodeWithContentDescription("Set target for $symbol").performClick()
+        compose.onNodeWithText("Target %").performTextInput(percent)
+        compose.onNodeWithText("Save").performClick()
     }
 
     @Test

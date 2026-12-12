@@ -21,6 +21,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.AssetAllocation
+import com.financeapp.domain.investments.RebalancePlan
+import com.financeapp.domain.investments.RebalanceRow
+import com.financeapp.domain.investments.Rebalancing
+import com.financeapp.ui.components.PercentageField
+import com.financeapp.ui.components.parseDecimalToCents
+import androidx.compose.ui.platform.testTag
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
 import com.financeapp.domain.model.LotAnalytics
@@ -173,7 +179,7 @@ fun InvestmentScreen(
                             showPriceDialog = true
                         }
                     )
-                    1 -> AllocationChart(uiState.assetAllocation)
+                    1 -> AllocationChart(uiState.assetAllocation, uiState.rebalance, viewModel::setTarget)
                     2 -> PerformanceTabContent(performanceViewModel)
                 }
             }
@@ -366,7 +372,11 @@ private fun HoldingItem(
 }
 
 @Composable
-private fun AllocationChart(allocation: List<AssetAllocation>) {
+private fun AllocationChart(
+    allocation: List<AssetAllocation>,
+    plan: RebalancePlan,
+    onSetTarget: (symbol: String, basisPoints: Int?) -> Unit
+) {
     if (allocation.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -382,76 +392,186 @@ private fun AllocationChart(allocation: List<AssetAllocation>) {
         Color(0xFFFF5722), Color(0xFF9C27B0), Color(0xFF00BCD4),
         Color(0xFF795548), Color(0xFF607D8B)
     )
+    var editingTarget by remember { mutableStateOf<RebalanceRow?>(null) }
 
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp)
+            .testTag(ALLOCATION_LIST_TAG)
     ) {
         // Pie chart
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.size(180.dp)) {
-                var startAngle = -90f
-                allocation.forEachIndexed { index, item ->
-                    val sweep = (item.percentage / 100 * 360).toFloat()
-                    drawArc(
-                        color = colors[index % colors.size],
-                        startAngle = startAngle,
-                        sweepAngle = sweep,
-                        useCenter = true,
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, size.height)
-                    )
-                    startAngle += sweep
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(200.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(180.dp)) {
+                    var startAngle = -90f
+                    allocation.forEachIndexed { index, item ->
+                        val sweep = (item.percentage / 100 * 360).toFloat()
+                        drawArc(
+                            color = colors[index % colors.size],
+                            startAngle = startAngle,
+                            sweepAngle = sweep,
+                            useCenter = true,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, size.height)
+                        )
+                        startAngle += sweep
+                    }
                 }
             }
+            Spacer(modifier = Modifier.height(16.dp))
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
 
         // Legend
-        LazyColumn {
-            items(allocation.size) { index ->
-                val item = allocation[index]
-                Row(
+        items(allocation.size) { index ->
+            val item = allocation[index]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(12.dp)
+                        .padding(end = 8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .padding(end = 8.dp)
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawRect(colors[index % colors.size])
-                        }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(colors[index % colors.size])
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = item.symbol,
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "${String.format(Locale.ROOT, "%.1f", item.percentage)}%",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Text(
+                    text = formatCurrency(item.marketValue),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        // Targets and rebalancing (TODO 3.4)
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider()
+            Text(
+                text = "Targets & Rebalancing",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+            )
+            val hint = when {
+                !plan.hasTargets -> "Set a target % for each holding to see the trades that rebalance the portfolio."
+                !plan.isComplete -> "Targets add up to ${formatBasisPoints(plan.targetTotalBasisPoints)}. " +
+                    "Make them total 100% to see trades."
+                else -> null
+            }
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        items(plan.rows, key = { it.symbol }) { row ->
+            RebalanceRowItem(row, onEdit = { editingTarget = row })
+        }
+    }
+
+    editingTarget?.let { row ->
+        TargetDialog(
+            row = row,
+            onDismiss = { editingTarget = null },
+            onSave = { basisPoints ->
+                onSetTarget(row.symbol, basisPoints)
+                editingTarget = null
+            }
+        )
+    }
+}
+
+internal const val ALLOCATION_LIST_TAG = "allocationList"
+
+private fun formatBasisPoints(basisPoints: Int): String =
+    "${String.format(Locale.ROOT, "%.2f", basisPoints / 100.0)}%"
+
+@Composable
+private fun RebalanceRowItem(row: RebalanceRow, onEdit: () -> Unit) {
+    val now = "Now ${String.format(Locale.ROOT, "%.1f", row.currentPercent)}%"
+    val target = row.targetBasisPoints?.let { "Target ${formatBasisPoints(it)}" } ?: "No target"
+    val drift = row.driftPercent?.let { " · Drift ${String.format(Locale.ROOT, "%+.1f", it)} pts" } ?: ""
+    ListItem(
+        headlineContent = { Text(row.symbol, fontWeight = FontWeight.Medium) },
+        supportingContent = { Text("$now · $target$drift", style = MaterialTheme.typography.bodySmall) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val trade = row.tradeCents
+                if (trade != null) {
                     Text(
-                        text = item.symbol,
-                        modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.Medium
+                        text = when {
+                            trade > 0 -> "Buy ${formatCurrency(trade)}"
+                            trade < 0 -> "Sell ${formatCurrency(-trade)}"
+                            else -> "On target"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            trade > 0 -> Color(0xFF4CAF50)
+                            trade < 0 -> Color(0xFFF44336)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
-                    Text(
-                        text = "${String.format(Locale.ROOT, "%.1f", item.percentage)}%",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text(
-                        text = formatCurrency(item.marketValue),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = "Set target for ${row.symbol}")
                 }
             }
         }
+    )
+}
+
+@Composable
+private fun TargetDialog(row: RebalanceRow, onDismiss: () -> Unit, onSave: (Int?) -> Unit) {
+    var text by remember {
+        mutableStateOf(row.targetBasisPoints?.let { formatCentsToDecimal(it.toLong()) } ?: "")
     }
+    // Two-decimal percentages map onto basis points exactly as dollars map onto cents.
+    val basisPoints = parseDecimalToCents(text)?.takeIf { it in 0..Rebalancing.FULL_BASIS_POINTS.toLong() }?.toInt()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Target for ${row.symbol}") },
+        text = {
+            PercentageField(
+                value = text,
+                onValueChange = { text = it },
+                label = "Target %",
+                allowNegative = false
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(basisPoints) }, enabled = basisPoints != null) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (row.targetBasisPoints != null) {
+                    TextButton(onClick = { onSave(null) }) { Text("Clear Target") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

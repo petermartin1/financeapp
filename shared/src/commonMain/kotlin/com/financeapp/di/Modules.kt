@@ -103,6 +103,9 @@ val sharedModule = module {
         })
     }
     single<TagRepository> { TagRepositoryImpl(get()) }
+    single<com.financeapp.domain.repository.TargetAllocationRepository> {
+        com.financeapp.data.repository.TargetAllocationRepositoryImpl(get())
+    }
     single<com.financeapp.domain.repository.LoanRepository> {
         com.financeapp.data.repository.LoanRepositoryImpl(get(), onChanged = {
             get<TransactionRepository>().notifyTransactionsChanged()
@@ -185,7 +188,7 @@ val sharedModule = module {
     single { ReportsViewModel(get<TransactionRepository>(), get<AccountRepository>(), get<CategoryRepository>(), get<TagRepository>(), get<InvestmentRepository>(), get<PerformanceRepository>()) }
     single { BackupViewModel(get(), getOrNull()) }
     factory { PayeeManagementViewModel(get(), get(), get(), get(), get()) }
-    single { InvestmentViewModel(get(), get(), get()) }
+    single { InvestmentViewModel(get(), get(), get(), get()) }
     single { PerformanceTabViewModel(get(), get()) }
     single { TagsViewModel(get()) }
     single { com.financeapp.ui.subscriptions.SubscriptionViewModel(get(), get()) }
