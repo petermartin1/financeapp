@@ -25,7 +25,11 @@ import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.TagRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -41,7 +45,9 @@ class ImportViewModel(
     private val categoryRepository: CategoryRepository,
     private val tagRepository: TagRepository,
     private val payeeMatcher: PayeeMatcher,
-    private val categoryPredictionService: CategoryPredictionService
+    private val categoryPredictionService: CategoryPredictionService,
+    // Where dropped files are read; tests pass their own dispatcher.
+    private val fileDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -140,6 +146,46 @@ class ImportViewModel(
                     error = result.exceptionOrNull()?.message ?: "Preview failed"
                 )
             }
+        }
+    }
+
+    /**
+     * Previews a file dropped onto the window (TODO 5.3) in the format its extension names, like
+     * choosing the format and then the file. One file at a time, into the account already selected,
+     * and never while another import is under way.
+     */
+    fun previewDroppedFiles(files: List<File>) {
+        val state = _uiState.value
+        val file = files.singleOrNull()
+        val format = file?.let { importFormatForFileName(it.name, state.selectedFormat) }
+        val rejection = when {
+            state.isImporting || state.payeeMappingStep != PayeeMappingStep.None ->
+                "Finish the current import before dropping another file."
+            file == null -> "Drop one file at a time."
+            format == null -> "Can't import ${file.name}: drop an $IMPORT_FILE_TYPES file."
+            state.selectedAccountId == null -> "Choose the account to import into, then drop the file again."
+            else -> null
+        }
+        if (rejection != null || file == null || format == null) {
+            _uiState.value = state.copy(error = rejection)
+            return
+        }
+
+        _uiState.value = state.copy(isImporting = true, error = null)
+        scope.launch {
+            val content = withContext(fileDispatcher) { runCatching { readImportFile(file) } }
+            content.fold(
+                onSuccess = {
+                    selectFormat(format)
+                    previewFile(it)
+                },
+                onFailure = {
+                    _uiState.value = _uiState.value.copy(
+                        isImporting = false,
+                        error = "Couldn't read ${file.name}: ${it.message ?: it::class.simpleName}"
+                    )
+                }
+            )
         }
     }
 
