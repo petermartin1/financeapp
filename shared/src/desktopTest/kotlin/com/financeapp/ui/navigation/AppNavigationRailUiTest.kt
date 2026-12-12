@@ -12,7 +12,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.performScrollTo
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -26,7 +25,7 @@ class AppNavigationRailUiTest {
     @Test
     fun `every destination navigates to its own route`() {
         val routes = mutableListOf<String>()
-        // Half density so the whole rail fits the 768px test window (see the ignored test below).
+        // Half density so the whole rail fits the 768px test window without scrolling.
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(0.5f)) {
                 MaterialTheme { AppNavigationRail(currentRoute = "dashboard", onNavigate = { routes += it }) }
@@ -42,13 +41,22 @@ class AppNavigationRailUiTest {
         )
     }
 
-    @Ignore("BUG NEW: the navigation rail doesn't scroll; in a 768px-tall window Investments, Import, Connections, Backup and Settings are clipped off and can't be clicked")
     @Test
     fun `every destination is reachable in a 768px-tall window`() {
         val routes = mutableListOf<String>()
         compose.setContent { MaterialTheme { AppNavigationRail(currentRoute = "dashboard", onNavigate = { routes += it }) } }
         val settings = compose.onNodeWithText("Settings")
         runCatching { settings.performScrollTo() } // a scrollable rail is one possible fix
+        settings.performClick()
+        assertEquals(listOf("settings"), routes)
+    }
+
+    @Test
+    fun `every compact-rail destination is reachable in a 768px-tall window`() {
+        val routes = mutableListOf<String>()
+        compose.setContent { MaterialTheme { CompactAppNavigationRail(currentRoute = "dashboard", onNavigate = { routes += it }) } }
+        val settings = compose.onNodeWithContentDescription("Settings")
+        runCatching { settings.performScrollTo() }
         settings.performClick()
         assertEquals(listOf("settings"), routes)
     }

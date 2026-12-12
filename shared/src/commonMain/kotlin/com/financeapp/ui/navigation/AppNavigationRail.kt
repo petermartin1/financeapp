@@ -1,6 +1,8 @@
 package com.financeapp.ui.navigation
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
@@ -206,6 +208,7 @@ fun AppNavigationRail(
             }
         }
     ) {
+      ScrollableRailContent {
         Spacer(modifier = Modifier.height(8.dp))
 
         // Main section
@@ -290,6 +293,7 @@ fun AppNavigationRail(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+      }
     }
 }
 
@@ -306,6 +310,7 @@ fun CompactAppNavigationRail(
         modifier = modifier.fillMaxHeight(),
         containerColor = MaterialTheme.colorScheme.surfaceVariant
     ) {
+      ScrollableRailContent {
         Spacer(modifier = Modifier.height(16.dp))
 
         AppDestinations.allDestinations.forEach { destination ->
@@ -320,5 +325,25 @@ fun CompactAppNavigationRail(
                 }
             )
         }
+      }
+    }
+}
+
+/**
+ * The rail's items, scrolling when the window is too short to show them all. At least as tall as
+ * the rail, so a `weight` spacer still pushes the last section to the bottom when everything fits.
+ */
+@Composable
+private fun ColumnScope.ScrollableRailContent(content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content
+        )
     }
 }
