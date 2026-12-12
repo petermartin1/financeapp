@@ -14,7 +14,8 @@ import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Category
 
 /**
- * Editable split lines (M20): each line has a category, a positive amount and an optional memo.
+ * Editable split lines (M20): each line has a category, an amount and an optional memo. Amounts
+ * go the transaction's way; a leading minus makes a line go the other way (0.31).
  * [check] is the caller's [checkSplitDraft] result; its problem (or "fully assigned") is shown
  * under the lines so the user can see what's left before saving.
  */
@@ -95,7 +96,7 @@ private fun SplitLineRow(
         OutlinedTextField(
             value = line.amountText,
             onValueChange = { value ->
-                if (value.isEmpty() || value.matches(Regex("^\\d*\\.?\\d{0,2}$"))) onChange(line.copy(amountText = value))
+                if (value.isEmpty() || value.matches(Regex("^-?\\d*\\.?\\d{0,2}$"))) onChange(line.copy(amountText = value))
             },
             label = { Text("Amount") },
             prefix = { Text("$") },

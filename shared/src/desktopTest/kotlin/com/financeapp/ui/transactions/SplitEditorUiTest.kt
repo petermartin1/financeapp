@@ -80,6 +80,15 @@ class SplitEditorUiTest {
     }
 
     @Test
+    fun aMinusSignCanBeTypedForAnOppositeSignLine() {
+        show(listOf(SplitLineDraft(), SplitLineDraft()))
+
+        compose.onAllNodesWithText("Amount")[1].performTextInput("-400.5")
+
+        assertEquals("-400.5", lines[1].amountText)
+    }
+
+    @Test
     fun aThirdDecimalDigitIsRejected() {
         show(listOf(SplitLineDraft(), SplitLineDraft()))
 

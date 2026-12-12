@@ -84,7 +84,6 @@ class SplitDraftEdgeTest {
         assertEquals(stored.map { it.categoryId to it.amount }, check.splits!!.map { it.categoryId to it.amount })
     }
 
-    @Ignore("BUG 0.31: mixed-sign (QIF) splits can't round-trip through the editor; Save stays disabled")
     @Test
     fun `imported mixed-sign split lines load back and still validate`() {
         // Paycheck: +$2,000 salary, -$400 tax withheld = +$1,600 deposit.
@@ -95,5 +94,37 @@ class SplitDraftEdgeTest {
 
         assertNull(check.problem)
         assertEquals(listOf(200_000L, -40_000L), assertNotNull(check.splits).map { it.amount })
+    }
+
+    @Test
+    fun `mixed-sign lines show the opposite-sign line as negative`() {
+        val stored = listOf(SplitItem(transactionId = 8, categoryId = 1, amount = 200_000),
+            SplitItem(transactionId = 8, categoryId = 2, amount = -40_000))
+
+        assertEquals(listOf("2000.00", "-400.00"), splitDraftsFrom(stored).map { it.amountText })
+    }
+
+    @Test
+    fun `a negative line in an expense is a refund that offsets the other lines`() {
+        // -$50.00 purchase: $60.00 groceries and a $10.00 return.
+        val check = checkSplitDraft(-5_000, listOf(SplitLineDraft(1, "60"), SplitLineDraft(2, "-10")))
+
+        assertNull(check.problem)
+        assertEquals(listOf(-6_000L, 1_000L), check.splits!!.map { it.amount })
+        assertEquals(listOf("60.00", "-10.00"), splitDraftsFrom(check.splits!!).map { it.amountText })
+    }
+
+    @Test
+    fun `signed lines must still sum exactly to the transaction`() {
+        val check = checkSplitDraft(160_000, listOf(SplitLineDraft(1, "2000"), SplitLineDraft(2, "-300")))
+
+        assertEquals("$100.00 over the transaction amount", check.problem)
+        assertNull(check.splits)
+    }
+
+    @Test
+    fun `a negative zero line is still rejected`() {
+        assertEquals("Enter an amount on every line",
+            checkSplitDraft(-1_000, listOf(SplitLineDraft(1, "-0"), SplitLineDraft(2, "10"))).problem)
     }
 }

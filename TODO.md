@@ -22,10 +22,9 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.31: uneditable signed splits (waiting on a design decision)
-2. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
-3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
-4. 1.1 Confirm the Chase CSV sign with one real export
+1. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
+2. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
+3. 1.1 Confirm the Chase CSV sign with one real export
 
 ---
 
@@ -42,11 +41,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Data integrity and broken flows
 
-- [ ] **0.31 High — Imported mixed-sign splits can't be edited, and the escape deletes them.** *(test ready)* The split
-      editor only takes positive amounts and one sign (`ui/transactions/SplitDraft.kt:33-57`), but QIF
-      splits are signed (salary +2000 / taxes −400). Save stays disabled, even for a memo change, unless
-      the user turns Split off, which silently deletes the splits. Support signed lines, or keep
-      mixed-sign splits read-only and pass `splits = null`.
 - [ ] **0.32 Med — Transaction edits and adds aren't atomic.** *(test ready)* Update, tags and splits are three DB
       transactions (`TransactionsViewModel.kt:219-227,282-296`, `SearchViewModel.kt:113-125`,
       `ReportsViewModel.kt:217-228`). A split failure leaves a half-applied edit. One repository method,

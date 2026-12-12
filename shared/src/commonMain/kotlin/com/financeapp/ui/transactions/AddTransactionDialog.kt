@@ -460,6 +460,7 @@ fun EditTransactionDialog(
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedDate by remember { mutableStateOf(txn.date) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+    var showRemoveSplitConfirmation by remember { mutableStateOf(false) }
 
     // Existing split lines, loaded once; the split switch appears after they load so saving can
     // never clobber splits it hasn't seen.
@@ -470,7 +471,7 @@ fun EditTransactionDialog(
     LaunchedEffect(txn.id) {
         val loaded = transactionRepository.getSplitsByTransactionIds(listOf(txn.id))[txn.id].orEmpty()
         if (loaded.isNotEmpty()) {
-            splitLines = splitDraftsFrom(loaded)
+            splitLines = splitDraftsFrom(loaded, txn.amount)
             isSplit = true
         }
         initialSplits = loaded
@@ -528,10 +529,15 @@ fun EditTransactionDialog(
                     SplitToggle(
                         isSplit = isSplit,
                         onToggle = {
-                            if (!isSplit && initialSplits.isNullOrEmpty()) {
-                                splitLines = listOf(SplitLineDraft(categoryId = selectedCategory?.id), SplitLineDraft())
+                            if (isSplit && !initialSplits.isNullOrEmpty()) {
+                                // Turning off saved splits deletes them on Save: ask first (0.31).
+                                showRemoveSplitConfirmation = true
+                            } else {
+                                if (!isSplit && initialSplits.isNullOrEmpty()) {
+                                    splitLines = listOf(SplitLineDraft(categoryId = selectedCategory?.id), SplitLineDraft())
+                                }
+                                isSplit = !isSplit
                             }
-                            isSplit = !isSplit
                         }
                     )
                 }
@@ -689,6 +695,25 @@ fun EditTransactionDialog(
             }
         }
     )
+
+    if (showRemoveSplitConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showRemoveSplitConfirmation = false },
+            title = { Text("Remove the split?") },
+            text = {
+                Text("This transaction's ${initialSplits?.size ?: 0} split lines will be deleted when you save, " +
+                    "and the whole amount will go to a single category.")
+            },
+            confirmButton = {
+                TextButton(onClick = { isSplit = false; showRemoveSplitConfirmation = false }) {
+                    Text("Remove split")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemoveSplitConfirmation = false }) { Text("Keep split") }
+            }
+        )
+    }
 
     // Date picker dialog
     if (showDatePicker) {

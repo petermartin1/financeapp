@@ -201,9 +201,29 @@ class EditTransactionDialogUiTest {
         show(txn)
         waitForText("Fully assigned")
         compose.onNodeWithText("Split across categories").performClick()
+        compose.onNodeWithText("Remove split").performClick()
         save().performClick()
 
         assertEquals(emptyList(), saved.single().splits)
+    }
+
+    @Test
+    fun turningOffAnExistingSplitAsksFirstAndKeepingItLeavesTheSplitInPlace() {
+        val txn = insert(amount = -1_000)
+        env.db {
+            env.tags.setSplitsForTransaction(txn.transaction.id, listOf(
+                SplitItem(transactionId = txn.transaction.id, categoryId = null, amount = -500),
+                SplitItem(transactionId = txn.transaction.id, categoryId = null, amount = -500)
+            ))
+        }
+        show(txn)
+        waitForText("Fully assigned")
+        compose.onNodeWithText("Split across categories").performClick()
+        compose.onNodeWithText("Remove the split?").assertExists()
+        compose.onNodeWithText("Keep split").performClick()
+        save().performClick()
+
+        assertEquals(listOf(-500L, -500L), saved.single().splits!!.map { it.amount })
     }
 
     @Test
@@ -287,7 +307,6 @@ class EditTransactionDialogUiTest {
         assertTrue(saved.isEmpty())
     }
 
-    @Ignore("BUG 0.31: a memo-only edit can't be saved on a transaction with imported mixed-sign splits")
     @Test
     fun aMemoEditCanBeSavedOnATransactionWithMixedSignSplits() {
         // Paycheck +$1,600 = +$2,000 salary and -$400 tax withheld, as imported from QIF.
@@ -300,9 +319,15 @@ class EditTransactionDialogUiTest {
         }
         show(txn)
         compose.waitUntil(5_000) { compose.onAllNodesWithText("2000.00").fetchSemanticsNodes().isNotEmpty() }
-        memoField().performTextInput(" (bonus)")
+        compose.onNodeWithText("-400.00").assertExists()
+        memoField().performTextClearance()
+        memoField().performTextInput("bonus")
 
-        save().assertIsEnabled()
+        save().assertIsEnabled().performClick()
+
+        assertEquals("bonus", saved.single().memo)
+        assertEquals(listOf(200_000L, -40_000L), saved.single().splits!!.map { it.amount })
+        assertEquals(listOf(salary, null), saved.single().splits!!.map { it.categoryId })
     }
 
     @Ignore("BUG 0.33: unchecking Cleared in the edit dialog silently un-reconciles a reconciled transaction")
