@@ -2,11 +2,18 @@ package com.financeapp.domain.repository
 
 import com.financeapp.domain.model.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Repository for investment performance tracking and analysis
  */
 interface PerformanceRepository {
+
+    /**
+     * Emits once on collection and again whenever the underlying holdings, lots or prices change,
+     * i.e. whenever performance figures may differ. Defaults to a single emission.
+     */
+    fun observeChanges(): Flow<Unit> = flowOf(Unit)
 
     // Portfolio Snapshots
     /**

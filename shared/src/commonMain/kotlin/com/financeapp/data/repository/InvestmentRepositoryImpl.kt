@@ -54,6 +54,10 @@ class InvestmentRepositoryImpl(
         lotsRefreshTrigger.value += 1
     }
 
+    // Lot edits always also bump the holdings trigger, so holdings + prices covers every change.
+    override fun observeChanges(): Flow<Unit> =
+        combine(holdingsRefreshTrigger, pricesRefreshTrigger) { _, _ -> Unit }
+
     override fun getPortfolio(): Flow<List<HoldingWithPrice>> =
         combine(holdingsRefreshTrigger, pricesRefreshTrigger) { _, _ -> Unit }
             .map { _ ->
