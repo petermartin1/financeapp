@@ -145,6 +145,16 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: Add is_possible to DetectedSubscription for the near-miss tier (TODO 4.4).
+                // Existing rows all met the full detection bar, so they start as not possible.
+                exec("ALTER TABLE ${DetectedSubscriptions.tableName} ADD COLUMN IF NOT EXISTS is_possible BOOLEAN DEFAULT FALSE NOT NULL")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 

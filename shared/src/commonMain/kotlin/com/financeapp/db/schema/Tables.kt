@@ -277,6 +277,7 @@ object DetectedSubscriptions : IntIdTable("DetectedSubscription") {
     val confidence = integer("confidence")            // 0-100
     val isActive = bool("is_active").default(true)
     val origin = varchar("origin", 20).default("DETECTED")   // DETECTED, MANUAL
+    val isPossible = bool("is_possible").default(false)      // near-miss tier (TODO 4.4)
     val scheduledTransactionId =                        // set by the action bridge; null otherwise
         reference("scheduled_transaction_id", ScheduledTransactions).nullable()
     val createdAt = long("created_at")

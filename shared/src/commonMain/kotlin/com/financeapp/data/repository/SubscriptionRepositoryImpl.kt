@@ -53,7 +53,8 @@ class SubscriptionRepositoryImpl(
         override val importedName: String?,
         override val amountCents: Long,
         override val date: LocalDate,
-        override val transferId: Long?
+        override val transferId: Long?,
+        override val sic: String? = null
     ) : SubscriptionSource
 
     override fun getSubscriptions(): Flow<List<DetectedSubscription>> =
@@ -92,7 +93,7 @@ class SubscriptionRepositoryImpl(
                     // MANUAL rows are user-asserted, so they are never auto-deactivated.
                     val manual = row[DetectedSubscriptions.origin] == SubscriptionOrigin.MANUAL.name
                     DetectedSubscriptions.update({ DetectedSubscriptions.matchKey eq c.matchKey }) {
-                        it.applyStats(if (manual) c.copy(isActive = true) else c, now, isNew = false)
+                        it.applyStats(if (manual) c.copy(isActive = true, isPossible = false) else c, now, isNew = false)
                     }
                 }
             }
@@ -127,8 +128,9 @@ class SubscriptionRepositoryImpl(
         val matchKey = "payee:$payeeId"
         val sources = loadSources().filter { it.payeeId == payeeId }
         // Prefer real detector stats if the payee qualifies; otherwise a MONTHLY best-guess.
-        val stats = detector.detect(sources).firstOrNull { it.matchKey == matchKey }
-            ?: manualStats(matchKey, payeeId, sources)
+        // A user-asserted subscription is never a "possible" near-miss.
+        val stats = (detector.detect(sources).firstOrNull { it.matchKey == matchKey }
+            ?: manualStats(matchKey, payeeId, sources)).copy(isPossible = false)
         val now = now()
         transaction(database) {
             val exists = DetectedSubscriptions
@@ -206,7 +208,8 @@ class SubscriptionRepositoryImpl(
                 importedName = it.payeeName ?: it.transaction.importedName,
                 amountCents = it.transaction.amount,
                 date = it.transaction.date,
-                transferId = it.transaction.transferId
+                transferId = it.transaction.transferId,
+                sic = it.transaction.sic
             )
         }
 
@@ -248,6 +251,7 @@ class SubscriptionRepositoryImpl(
         this[DetectedSubscriptions.nextExpectedDate] = c.nextExpectedDate.toMillis()
         this[DetectedSubscriptions.confidence] = c.confidence
         this[DetectedSubscriptions.isActive] = c.isActive
+        this[DetectedSubscriptions.isPossible] = c.isPossible
         this[DetectedSubscriptions.updatedAt] = now
         if (isNew) {
             this[DetectedSubscriptions.matchKey] = c.matchKey
@@ -278,7 +282,8 @@ class SubscriptionRepositoryImpl(
             confidence = this[DetectedSubscriptions.confidence],
             isActive = this[DetectedSubscriptions.isActive],
             origin = SubscriptionOrigin.valueOf(this[DetectedSubscriptions.origin]),
-            scheduledTransactionId = this[DetectedSubscriptions.scheduledTransactionId]?.value?.toLong()
+            scheduledTransactionId = this[DetectedSubscriptions.scheduledTransactionId]?.value?.toLong(),
+            isPossible = this[DetectedSubscriptions.isPossible]
         )
     }
 

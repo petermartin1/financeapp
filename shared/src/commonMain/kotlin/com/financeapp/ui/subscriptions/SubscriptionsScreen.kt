@@ -46,7 +46,7 @@ fun SubscriptionsScreen(
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (state.subscriptions.isEmpty()) {
+            if (state.subscriptions.isEmpty() && state.possible.isEmpty()) {
                 EmptyState(
                     icon = Icons.Default.Autorenew,
                     title = "No subscriptions detected yet",
@@ -73,6 +73,17 @@ fun SubscriptionsScreen(
                             onDismiss = { viewModel.dismiss(sub.id) }
                         )
                         HorizontalDivider()
+                    }
+                    if (state.possible.isNotEmpty()) {
+                        item(key = "possible-header") { PossibleHeader() }
+                        items(state.possible, key = { it.id }) { sub ->
+                            SubscriptionRow(
+                                sub = sub,
+                                onConfirm = { viewModel.confirm(sub.id) },
+                                onDismiss = { viewModel.dismiss(sub.id) }
+                            )
+                            HorizontalDivider()
+                        }
                     }
                 }
             }
@@ -126,6 +137,19 @@ private fun PayeePickerDialog(
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/** Heads the near-miss tier (TODO 4.4). */
+@Composable
+private fun PossibleHeader() {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)) {
+        Text("Possible subscriptions", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Only two charges so far, or a less regular schedule. Confirm to count them in the total.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Composable

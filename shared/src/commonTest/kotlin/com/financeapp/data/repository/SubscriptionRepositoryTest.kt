@@ -123,6 +123,51 @@ class SubscriptionRepositoryTest {
         assertTrue(after.isActive, "manual row must not be auto-deactivated")
     }
 
+    // TODO 4.4: near-misses are stored as "possible" candidates.
+    @Test
+    fun `rescan stores two steady charges as a possible candidate`() = runTest {
+        insertMonthly(null, "Gym", -3000, listOf(3, 4))
+        subscriptions.rescan()
+        val row = subscriptions.getSubscriptions().first().single()
+        assertTrue(row.isPossible)
+        assertEquals(SubscriptionStatus.CANDIDATE, row.status)
+    }
+
+    @Test
+    fun `a possible candidate becomes a regular one once a third charge arrives`() = runTest {
+        insertMonthly(null, "Gym", -3000, listOf(2, 3))
+        subscriptions.rescan()
+        assertTrue(subscriptions.getSubscriptions().first().single().isPossible)
+
+        insertMonthly(null, "Gym", -3000, listOf(4))
+        subscriptions.rescan()
+        assertFalse(subscriptions.getSubscriptions().first().single().isPossible)
+    }
+
+    @Test
+    fun `a manually marked payee is never possible even with two charges`() = runTest {
+        val payeeId = runBlocking { payees.insertPayee(Payee(id = 0, name = "Gym", defaultCategoryId = null)) }
+        insertMonthly(payeeId, "Gym", -3000, listOf(3, 4))
+        subscriptions.markPayeeAsSubscription(payeeId)
+        assertFalse(subscriptions.getSubscriptions().first().single().isPossible)
+        subscriptions.rescan()
+        assertFalse(subscriptions.getSubscriptions().first().single().isPossible)
+    }
+
+    // TODO 4.5: the transaction's stored merchant code reaches the detector.
+    @Test
+    fun `rescan boosts confidence for charges with a subscription merchant code`() = runTest {
+        listOf(1, 2, 3).forEach { m ->
+            transactions.insertTransaction(TestDataFactory.createTestTransaction(
+                accountId = accountId, amount = -1599, date = LocalDate(2026, m, 12), importedName = "Plain"))
+            transactions.insertTransaction(TestDataFactory.createTestTransaction(
+                accountId = accountId, amount = -1599, date = LocalDate(2026, m, 12), importedName = "Stream", sic = "4899"))
+        }
+        subscriptions.rescan()
+        val byName = subscriptions.getSubscriptions().first().associateBy { it.displayName }
+        assertEquals(byName.getValue("plain").confidence + 15, byName.getValue("stream").confidence)
+    }
+
     @Test
     fun `markPayeeAsSubscription is idempotent`() = runTest {
         val payeeId = runBlocking { payees.insertPayee(Payee(id = 0, name = "Gym", defaultCategoryId = null)) }
