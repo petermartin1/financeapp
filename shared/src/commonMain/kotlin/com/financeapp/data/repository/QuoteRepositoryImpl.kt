@@ -39,7 +39,7 @@ class QuoteRepositoryImpl(
         val now = Clock.System.now().toEpochMilliseconds()
         quotes.forEach { (symbol, result) ->
             result.onSuccess { quote ->
-                investmentRepository.updatePrice(symbol, quote.price, now)
+                investmentRepository.updatePrice(symbol, quote.price, now, quote.previousClose)
             }
         }
 
@@ -56,7 +56,7 @@ class QuoteRepositoryImpl(
 
         result.onSuccess { quote ->
             val now = Clock.System.now().toEpochMilliseconds()
-            investmentRepository.updatePrice(symbol, quote.price, now)
+            investmentRepository.updatePrice(symbol, quote.price, now, quote.previousClose)
         }
 
         result

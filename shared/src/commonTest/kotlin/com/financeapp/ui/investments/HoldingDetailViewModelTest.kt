@@ -146,7 +146,7 @@ class HoldingDetailViewModelTest {
         override suspend fun updateHolding(holding: Holding) {}
         override suspend fun deleteHolding(id: Long) {}
         override suspend fun getLatestPrice(symbol: String): SecurityPrice? = null
-        override suspend fun updatePrice(symbol: String, price: Long, date: Long) {}
+        override suspend fun updatePrice(symbol: String, price: Long, date: Long, previousClose: Long?) {}
         override suspend fun getPriceHistory(symbol: String, limit: Int): List<SecurityPrice> = emptyList()
         override fun notifyHoldingsChanged() {}
         override fun notifyPricesChanged() {}

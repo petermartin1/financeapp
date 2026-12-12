@@ -8,6 +8,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** YahooFinanceClient against a Ktor MockEngine: request shape, decoding, cents conversion, errors. */
@@ -22,6 +23,27 @@ class YahooFinanceClientHttpTest {
 
         assertEquals(18_729L, quote.price)
         assertEquals("AAPL", quote.symbol)
+    }
+
+    @Test
+    fun `getQuote reports Yahoo's previous close in cents (TODO 0_23)`() = runTest {
+        val (client, _) = mockYahooClient { respondJson(yahooChartJson(price = "187.29", previousClose = "185.07")) }
+
+        assertEquals(18_507L, client.getQuote("AAPL").getOrThrow().previousClose)
+    }
+
+    @Test
+    fun `getQuote falls back to chartPreviousClose when previousClose is absent (TODO 0_23)`() = runTest {
+        val (client, _) = mockYahooClient { respondJson(yahooChartJson(price = "10", chartPreviousClose = "9.5")) }
+
+        assertEquals(9_50L, client.getQuote("X").getOrThrow().previousClose)
+    }
+
+    @Test
+    fun `getQuote has no previous close when Yahoo sends none (TODO 0_23)`() = runTest {
+        val (client, _) = mockYahooClient { respondJson(yahooChartJson(price = "10")) }
+
+        assertNull(client.getQuote("X").getOrThrow().previousClose)
     }
 
     @Test

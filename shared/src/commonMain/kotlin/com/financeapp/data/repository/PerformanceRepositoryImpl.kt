@@ -17,6 +17,9 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.math.pow
 import kotlin.math.sqrt
 
+/** Longest gap between two stored prices that can still be consecutive sessions (Fri to Tue after a holiday). */
+private const val MAX_PREVIOUS_SESSION_GAP_MS = 4 * 24 * 60 * 60 * 1000L
+
 /**
  * Implementation of PerformanceRepository using Exposed ORM
  */
@@ -335,12 +338,23 @@ class PerformanceRepositoryImpl(
         }
     }
 
+    /**
+     * The price "today's change" is measured against: the quote source's previous close when
+     * stored. Otherwise (a manual price) the prior stored day's price, but only if it is recent
+     * enough to plausibly be the previous session (covers a weekend plus a holiday); a week-old
+     * price would report a week's move as today's. Null means no change can be shown.
+     */
+    private suspend fun previousCloseFor(symbol: String, latest: SecurityPrice?): Long? {
+        latest ?: return null
+        latest.previousClose?.let { return it }
+        val prior = investmentRepository.getPriceHistory(symbol, 2).getOrNull(1) ?: return null
+        return prior.price.takeIf { latest.date - prior.date <= MAX_PREVIOUS_SESSION_GAP_MS }
+    }
+
     private suspend fun calculateHoldingPerformance(holding: Holding, totalPortfolioValue: Long): HoldingPerformance {
         val quote = investmentRepository.getLatestPrice(holding.symbol)
         val currentPrice = quote?.price ?: 0L
-        // Get previous price from history (we don't have previousClose in SecurityPrice model)
-        val priceHistory = investmentRepository.getPriceHistory(holding.symbol, 2)
-        val previousPrice = if (priceHistory.size > 1) priceHistory[1].price else currentPrice
+        val previousPrice = previousCloseFor(holding.symbol, quote) ?: currentPrice
 
         val currentValue = kotlin.math.round(holding.shares * currentPrice).toLong()
         val costBasisTotal = holding.costBasis

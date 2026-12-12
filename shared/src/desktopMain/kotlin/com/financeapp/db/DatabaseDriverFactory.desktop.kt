@@ -113,6 +113,16 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: Add previous_close to SecurityPrice so "today's change" is measured
+                // against the quote's previous close, not whatever stored price came before (TODO 0.23).
+                exec("ALTER TABLE ${SecurityPrices.tableName} ADD COLUMN IF NOT EXISTS previous_close BIGINT")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 

@@ -42,7 +42,9 @@ class YahooFinanceClient(
                     symbol = symbol,
                     price = (meta.regularMarketPrice * 100).roundToLong(), // Convert to cents with rounding
                     timestamp = Clock.System.now().toEpochMilliseconds(),
-                    currency = meta.currency
+                    currency = meta.currency,
+                    // The prior session's close: what "today's change" is measured against.
+                    previousClose = (meta.previousClose ?: meta.chartPreviousClose)?.let { (it * 100).roundToLong() }
                 )
                 Result.success(quote)
             } else {
@@ -125,7 +127,8 @@ data class StockQuote(
     val symbol: String,
     val price: Long, // in cents
     val timestamp: Long,
-    val currency: String = "USD"
+    val currency: String = "USD",
+    val previousClose: Long? = null // in cents; null when Yahoo didn't report one
 )
 
 /**
@@ -159,7 +162,9 @@ private data class YahooChartResult(
 private data class YahooMeta(
     @SerialName("regularMarketPrice")
     val regularMarketPrice: Double,
-    val currency: String
+    val currency: String,
+    val previousClose: Double? = null,
+    val chartPreviousClose: Double? = null
 )
 
 @Serializable

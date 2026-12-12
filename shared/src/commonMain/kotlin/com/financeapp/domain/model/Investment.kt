@@ -30,7 +30,8 @@ data class SecurityPrice(
     val id: Long = 0,
     val symbol: String,
     val date: Long,  // timestamp
-    val price: Long  // in cents
+    val price: Long,  // in cents
+    val previousClose: Long? = null  // in cents: the prior session's close, when the quote source gave one
 )
 
 data class HoldingWithPrice(

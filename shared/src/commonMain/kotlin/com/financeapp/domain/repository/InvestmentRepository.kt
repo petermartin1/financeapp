@@ -40,7 +40,11 @@ interface InvestmentRepository {
     suspend fun updateHoldingLot(lot: HoldingLot)
     suspend fun deleteHoldingLot(id: Long)
     suspend fun getLatestPrice(symbol: String): SecurityPrice?
-    suspend fun updatePrice(symbol: String, price: Long, date: Long)
+    /**
+     * Stores [price] as the symbol's price for [date]'s local day. [previousClose] is the prior
+     * session's close from the quote source; null (a manual price) keeps any already stored for that day.
+     */
+    suspend fun updatePrice(symbol: String, price: Long, date: Long, previousClose: Long? = null)
     suspend fun getPriceHistory(symbol: String, limit: Int): List<SecurityPrice>
 
     // Notification methods for reactive updates

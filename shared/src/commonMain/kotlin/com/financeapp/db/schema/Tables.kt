@@ -137,6 +137,8 @@ object SecurityPrices : IntIdTable("SecurityPrice") {
     val symbol = varchar("symbol", 20)
     val date = long("date")
     val price = long("price") // in cents
+    // The quote source's previous-session close (cents), for "today's change". Null for manual prices.
+    val previousClose = long("previous_close").nullable()
 
     init {
         uniqueIndex(symbol, date)

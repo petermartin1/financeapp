@@ -323,6 +323,71 @@ class PerformanceRepositoryTest {
     }
 
     @Test
+    fun `day change uses the quote's previous close, not a week-old stored price (TODO 0_23)`() = runTest {
+        val accountId = insertInvestmentAccount()
+        val holdingId = investmentRepository.insertHolding(
+            Holding(accountId = accountId, symbol = "VOO", name = null, shares = 10.0, costBasis = 100_000)
+        )
+        val now = Clock.System.now().toEpochMilliseconds()
+        investmentRepository.updatePrice("VOO", price = 90_00, date = now - 7 * DAY_MS)
+        investmentRepository.updatePrice("VOO", price = 102_00, date = now, previousClose = 101_00)
+
+        val perf = requireNotNull(performanceRepository.getHoldingPerformance(holdingId))
+
+        assertEquals(10 * 1_00L, perf.dayChange, "vs Yahoo's previous close, not last week's stored price")
+        assertEquals(100.0 / 101.0, perf.dayChangePercent, 1e-9)
+    }
+
+    @Test
+    fun `day change uses the previous close even when the prior row is an intraday price (TODO 0_23)`() = runTest {
+        val accountId = insertInvestmentAccount()
+        val holdingId = investmentRepository.insertHolding(
+            Holding(accountId = accountId, symbol = "VOO", name = null, shares = 10.0, costBasis = 100_000)
+        )
+        val now = Clock.System.now().toEpochMilliseconds()
+        // Yesterday's row is a mid-session price (app closed before the close).
+        investmentRepository.updatePrice("VOO", price = 98_00, date = now - DAY_MS, previousClose = 97_00)
+        investmentRepository.updatePrice("VOO", price = 102_00, date = now, previousClose = 100_00)
+
+        val perf = requireNotNull(performanceRepository.getHoldingPerformance(holdingId))
+
+        assertEquals(10 * 2_00L, perf.dayChange)
+    }
+
+    @Test
+    fun `a manual price entry later the same day keeps the refreshed previous close (TODO 0_23)`() = runTest {
+        val accountId = insertInvestmentAccount()
+        val holdingId = investmentRepository.insertHolding(
+            Holding(accountId = accountId, symbol = "VOO", name = null, shares = 10.0, costBasis = 100_000)
+        )
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        val startOfToday = Clock.System.now().toLocalDateTime(tz).date.atStartOfDayIn(tz).toEpochMilliseconds()
+        investmentRepository.updatePrice("VOO", price = 102_00, date = startOfToday + 60_000, previousClose = 100_00)
+        investmentRepository.updatePrice("VOO", price = 103_00, date = startOfToday + 120_000)
+
+        val perf = requireNotNull(performanceRepository.getHoldingPerformance(holdingId))
+
+        assertEquals(100_00L, investmentRepository.getLatestPrice("VOO")!!.previousClose)
+        assertEquals(10 * 3_00L, perf.dayChange)
+    }
+
+    @Test
+    fun `without a previous close a week-old stored price is not reported as today's change (TODO 0_23)`() = runTest {
+        val accountId = insertInvestmentAccount()
+        val holdingId = investmentRepository.insertHolding(
+            Holding(accountId = accountId, symbol = "VOO", name = null, shares = 10.0, costBasis = 100_000)
+        )
+        val now = Clock.System.now().toEpochMilliseconds()
+        investmentRepository.updatePrice("VOO", price = 90_00, date = now - 7 * DAY_MS)
+        investmentRepository.updatePrice("VOO", price = 102_00, date = now)
+
+        val perf = requireNotNull(performanceRepository.getHoldingPerformance(holdingId))
+
+        assertEquals(0L, perf.dayChange)
+        assertEquals(0.0, perf.dayChangePercent, 0.0)
+    }
+
+    @Test
     fun `repeated price refreshes on one day keep a single row per day`() = runTest {
         val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
         val startOfToday = Clock.System.now().toLocalDateTime(tz).date.atStartOfDayIn(tz).toEpochMilliseconds()
@@ -332,6 +397,10 @@ class PerformanceRepositoryTest {
 
         assertEquals(1, history.size)
         assertEquals(100_03L, history.single().price)
+    }
+
+    private companion object {
+        const val DAY_MS = 24 * 60 * 60 * 1000L
     }
 
     private fun insertInvestmentAccount(): Long = transaction(database) {

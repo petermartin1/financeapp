@@ -109,6 +109,19 @@ class QuoteRepositoryImplTest {
     }
 
     @Test
+    fun `refreshing stores Yahoo's previous close alongside the price (TODO 0_23)`() = runTest {
+        hold(database.insertAccountRow(), "VTI")
+        val (client, _) = mockYahooClient { respondJson(yahooChartJson(price = "250.10", previousClose = "248.00")) }
+        val repo = QuoteRepositoryImpl(client, investments, prefs)
+
+        repo.refreshAllPrices()
+        assertEquals(24_800L, investments.getLatestPrice("VTI")!!.previousClose)
+
+        repo.refreshPrice("AAPL")
+        assertEquals(24_800L, investments.getLatestPrice("AAPL")!!.previousClose)
+    }
+
+    @Test
     fun `a failed refreshPrice writes nothing`() = runTest {
         val result = repository.refreshPrice("AAPL")
 

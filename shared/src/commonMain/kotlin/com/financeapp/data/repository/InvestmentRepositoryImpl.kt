@@ -272,7 +272,7 @@ class InvestmentRepositoryImpl(
         }
     }
 
-    override suspend fun updatePrice(symbol: String, price: Long, date: Long): Unit = withContext(ioDispatcher) {
+    override suspend fun updatePrice(symbol: String, price: Long, date: Long, previousClose: Long?): Unit = withContext(ioDispatcher) {
         // One row per symbol per local day: the 15-minute auto-refresh overwrites today's price
         // instead of adding ~96 rows/day, and the previous row is then the prior day's close,
         // which is what "day change" compares against (H10).
@@ -289,12 +289,14 @@ class InvestmentRepositoryImpl(
                     (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq dayStart)
                 }) {
                     it[SecurityPrices.price] = price
+                    if (previousClose != null) it[SecurityPrices.previousClose] = previousClose
                 }
             } else {
                 SecurityPrices.insert {
                     it[SecurityPrices.symbol] = symbol
                     it[SecurityPrices.date] = dayStart
                     it[SecurityPrices.price] = price
+                    it[SecurityPrices.previousClose] = previousClose
                 }
             }
         }
@@ -339,7 +341,8 @@ class InvestmentRepositoryImpl(
             id = this[SecurityPrices.id].value.toLong(),
             symbol = this[SecurityPrices.symbol],
             date = this[SecurityPrices.date],
-            price = this[SecurityPrices.price]
+            price = this[SecurityPrices.price],
+            previousClose = this[SecurityPrices.previousClose]
         )
     }
 

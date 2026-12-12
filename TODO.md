@@ -39,9 +39,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-- [ ] **0.23 Med — "Today's Change" compares against whatever price row came before.** `priceHistory[1]`
-      (`PerformanceRepositoryImpl.kt:314-315`) can be a week old, or an intraday price. Store and use
-      Yahoo's `previousClose`.
 - [ ] **0.26 Low — "Net Worth Trend" is a single point.** *(test ready)* `ReportsViewModel.kt:247-268` builds only the
       current month. Rebuild month-end history from transactions + snapshots, or rename it.
 - [ ] **0.27 Low — Schedule's "already imported" check can reuse an old real charge.** Across runs a Dec 3

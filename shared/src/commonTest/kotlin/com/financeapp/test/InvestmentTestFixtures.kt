@@ -51,11 +51,15 @@ fun yahooChartJson(
     price: String,
     currency: String = "USD",
     timestamps: List<Long>? = null,
-    closes: List<String?>? = null
+    closes: List<String?>? = null,
+    previousClose: String? = null,
+    chartPreviousClose: String? = null
 ): String {
+    val prev = (previousClose?.let { ",\"previousClose\":$it" } ?: "") +
+        (chartPreviousClose?.let { ",\"chartPreviousClose\":$it" } ?: "")
     val ts = timestamps?.let { ",\"timestamp\":[" + it.joinToString(",") + "]" } ?: ""
     val ind = closes?.let { ",\"indicators\":{\"quote\":[{\"close\":[" + it.joinToString(",") { c -> c ?: "null" } + "]}]}" } ?: ""
-    return "{\"chart\":{\"result\":[{\"meta\":{\"regularMarketPrice\":$price,\"currency\":\"$currency\",\"symbol\":\"X\"}$ts$ind}],\"error\":null}}"
+    return "{\"chart\":{\"result\":[{\"meta\":{\"regularMarketPrice\":$price,\"currency\":\"$currency\",\"symbol\":\"X\"$prev}$ts$ind}],\"error\":null}}"
 }
 
 /** Responds with a JSON body and the given status. */
