@@ -7,6 +7,8 @@ import com.financeapp.security.SecurityAuditLogger
 import com.financeapp.security.vault.*
 import com.financeapp.ui.error.CrashLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -56,6 +58,7 @@ class VaultViewModelTest {
         LegacyKeyMigration(keyVault, legacyKeyProvider = { legacyKey }, onMigrated = onMigrated),
         lock,
         idleTimeoutMs = idleTimeoutMs,
+        workDispatcher = Dispatchers.Unconfined,
         now = { t }
     )
 
@@ -70,6 +73,7 @@ class VaultViewModelTest {
             keyVault,
             LegacyKeyMigration(keyVault, legacyKeyProvider, onMigrated = {}, databaseExists = databaseExists),
             lock,
+            workDispatcher = Dispatchers.Unconfined,
             now = { t }
         )
     }
@@ -346,5 +350,72 @@ class VaultViewModelTest {
         vm.setUp(password.toCharArray())
         assertEquals(VaultGate.Unlocked, vm.gate.value)
         assertNull(vm.error.value)
+    }
+
+    // --- TODO 0.52: key derivation off the UI thread, and no double submit ---
+
+    private class RecordingStore(private val gate: java.util.concurrent.CountDownLatch? = null) : VaultStore {
+        private val inner = InMemoryVaultStore()
+        val writeThreads = java.util.Collections.synchronizedList(mutableListOf<String>())
+        override suspend fun read() = inner.read()
+        override suspend fun write(vault: VaultFile) {
+            gate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            writeThreads += Thread.currentThread().name
+            inner.write(vault)
+        }
+        override suspend fun deleteVault() = inner.deleteVault()
+    }
+
+    private fun workerVm(store: VaultStore, worker: kotlinx.coroutines.CoroutineDispatcher): VaultViewModel {
+        val kv = KeyVault(store, cheap)
+        return VaultViewModel(
+            kv, LegacyKeyMigration(kv, legacyKeyProvider = { null }, onMigrated = {}), lock,
+            workDispatcher = worker, now = { t }
+        )
+    }
+
+    private fun awaitGate(vm: VaultViewModel, gate: VaultGate) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (vm.gate.value != gate && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        assertEquals(gate, vm.gate.value)
+    }
+
+    @Test
+    fun `creating a vault derives the key off the UI thread`() {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "vault-worker") }
+        val worker = executor.asCoroutineDispatcher()
+        try {
+            val store = RecordingStore()
+            val vm = workerVm(store, worker)
+            awaitGate(vm, VaultGate.Setup)
+            vm.setUp(password.toCharArray())
+            awaitGate(vm, VaultGate.Unlocked)
+            assertEquals(1, store.writeThreads.size)
+            assertTrue(store.writeThreads.single().startsWith("vault-worker"), store.writeThreads.single())
+        } finally {
+            worker.close()
+        }
+    }
+
+    @Test
+    fun `pressing Create twice sets up the vault only once`() {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "vault-worker") }
+        val worker = executor.asCoroutineDispatcher()
+        try {
+            val release = java.util.concurrent.CountDownLatch(1)
+            val store = RecordingStore(release)
+            val vm = workerVm(store, worker)
+            awaitGate(vm, VaultGate.Setup)
+            vm.setUp(password.toCharArray())
+            vm.setUp(password.toCharArray())
+            release.countDown()
+            awaitGate(vm, VaultGate.Unlocked)
+            Thread.sleep(100)   // give a second (wrong) setup time to land
+            assertEquals(1, store.writeThreads.size, "a second vault would replace the shown recovery key")
+            val shown = assertNotNull(vm.recoveryToShow.value)
+            assertNotNull(runBlocking { KeyVault(store, cheap).unlockWithRecovery(shown.display) })
+        } finally {
+            worker.close()
+        }
     }
 }

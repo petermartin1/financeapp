@@ -41,6 +41,28 @@ class CategoryRepositoryImpl(
         categoryRefreshTrigger.value += 1
     }
 
+    // Recorded in the SchemaMigration table so it travels with the database (and its backups).
+    override suspend fun defaultsSeeded(): Boolean = withContext(ioDispatcher) {
+        transaction(database) {
+            com.financeapp.db.schema.SchemaMigrations.selectAll()
+                .where { com.financeapp.db.schema.SchemaMigrations.name eq DEFAULTS_SEEDED }
+                .any()
+        }
+    }
+
+    override suspend fun markDefaultsSeeded() = withContext(ioDispatcher) {
+        transaction(database) {
+            val m = com.financeapp.db.schema.SchemaMigrations
+            if (m.selectAll().where { m.name eq DEFAULTS_SEEDED }.empty()) {
+                m.insert {
+                    it[m.name] = DEFAULTS_SEEDED
+                    it[m.appliedAt] = Clock.System.now().toEpochMilliseconds()
+                }
+            }
+        }
+        Unit
+    }
+
     override fun getAllCategories(): Flow<List<Category>> =
         categoryRefreshTrigger.map { _ ->
             withContext(ioDispatcher) {
@@ -172,5 +194,10 @@ class CategoryRepositoryImpl(
             icon = this[Categories.icon],
             color = this[Categories.color]
         )
+    }
+
+    private companion object {
+        /** Marks that the default categories were seeded (TODO 0.52). */
+        const val DEFAULTS_SEEDED = "default-categories-seeded"
     }
 }

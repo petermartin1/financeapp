@@ -308,10 +308,26 @@ class ExportRepositoryFormatTest {
         assertFalse(content.contains("<CREDITCARDMSGSRSV1>"))
     }
 
-    @Ignore("BUG 0.52: exported OFX 1.02 lacks the required SIGNONMSGSRSV1 sign-on response")
     @Test
     fun `the OFX export includes the sign-on response that OFX 1-02 requires`() {
         txn(account(), -100)
         assertTrue(ofx().first.contains("<SIGNONMSGSRSV1>"))
+    }
+
+    @Test
+    fun `the OFX header declares the UTF-8 the file is written in`() {
+        txn(account(), -100)
+        val content = ofx().first
+        assertTrue(content.contains("ENCODING:UTF-8"), content.take(200))
+        assertFalse(content.contains("CHARSET:1252"))
+    }
+
+    @Test
+    fun `each OFX statement response carries the transaction id and status OFX 1-02 requires`() {
+        txn(account(), -100)
+        val content = ofx().first
+        val stmt = content.substringAfter("<STMTTRNRS>")
+        assertTrue(stmt.trimStart().startsWith("<TRNUID>"), stmt.take(120))
+        assertTrue(stmt.substringBefore("<STMTRS>").contains("<CODE>0</CODE>"))
     }
 }

@@ -28,4 +28,22 @@ class PasswordStrengthTest {
     fun `rejects a common password`() {
         assertFalse(PasswordStrength.evaluate("password1234".toCharArray()).acceptable)
     }
+
+    // --- TODO 0.52 ---
+
+    @Test
+    fun `rejects a passphrase that repeats one word`() {
+        assertFalse(PasswordStrength.evaluate("abc abc abc abc".toCharArray()).acceptable)
+    }
+
+    @Test
+    fun `rejects a short chunk repeated to length`() {
+        assertFalse(PasswordStrength.evaluate("abc1abc1abc1abc1".toCharArray()).acceptable)
+    }
+
+    @Test
+    fun `a passphrase needs four different words`() {
+        assertFalse(PasswordStrength.evaluate("cat dog cat dog".toCharArray()).acceptable)
+        assertTrue(PasswordStrength.evaluate("cat dog owl elk".toCharArray()).acceptable)
+    }
 }

@@ -16,14 +16,13 @@ class DatabaseSeeder(
      * Returns true if seeding was performed, false if data already existed.
      */
     suspend fun seedIfEmpty(): Boolean {
+        // Seed only once per database: a user who deletes every category keeps it that way (TODO 0.52).
+        if (categoryRepository.defaultsSeeded()) return false
+
         val existingCategories = categoryRepository.getAllCategories().first()
-
-        if (existingCategories.isNotEmpty()) {
-            return false
-        }
-
-        seedDefaultCategories()
-        return true
+        if (existingCategories.isEmpty()) seedDefaultCategories()
+        categoryRepository.markDefaultsSeeded()
+        return existingCategories.isEmpty()
     }
 
     /**

@@ -56,10 +56,16 @@ class SecureCredentialStoreBackendsTest {
 
     private class Keychain {
         val items = mutableMapOf<String, String>()
-        val runner = FakeRunner { cmd, _ ->
+        val runner = FakeRunner { command, stdin ->
+            // Writes go through `security -i` with the command on stdin.
+            val cmd = if (command == listOf("security", "-i")) listOf("security") + stdin!!.trim().split(" ") else command
             val account = cmd[cmd.indexOf("-a") + 1]
             when (cmd[1]) {
-                "add-generic-password" -> { items[account] = cmd[cmd.indexOf("-w") + 1]; ok("") }
+                "add-generic-password" -> {
+                    val hex = cmd[cmd.indexOf("-X") + 1]
+                    items[account] = String(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), Charsets.UTF_8)
+                    ok("")
+                }
                 "find-generic-password" -> items[account]?.let { ok(it) } ?: fail(44)
                 "delete-generic-password" -> if (items.remove(account) != null) ok("") else fail(44)
                 else -> fail(127)
@@ -74,8 +80,8 @@ class SecureCredentialStoreBackendsTest {
 
         assertTrue(creds.store("bank_connection_1", "hunter2"))
         assertEquals("hunter2", creds.retrieve("bank_connection_1"))
-        val add = keychain.runner.calls.first()
-        assertEquals(listOf("security", "add-generic-password", "-s", "com.financeapp.credentials", "-a", "bank_connection_1"), add.take(6))
+        assertEquals(listOf("security", "-i"), keychain.runner.calls.first())
+        assertTrue(keychain.runner.stdins.first().startsWith("add-generic-password -U -s com.financeapp.credentials -a bank_connection_1 -X "))
 
         assertTrue(creds.delete("bank_connection_1"))
         assertNull(creds.retrieve("bank_connection_1"))
@@ -105,7 +111,6 @@ class SecureCredentialStoreBackendsTest {
         assertTrue(keychain.runner.calls.isEmpty())
     }
 
-    @Ignore("BUG 0.52: bank passwords are passed to 'security ... -w <value>', visible to other users in ps")
     @Test
     fun `on macOS the password is never put on the command line`() {
         val keychain = Keychain()

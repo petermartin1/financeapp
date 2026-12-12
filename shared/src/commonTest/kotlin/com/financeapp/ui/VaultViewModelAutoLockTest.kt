@@ -128,7 +128,8 @@ class VaultViewModelAutoLockTest {
         val recovery = requireNotNull(KeyVault(store, cheap).setUp(password.toCharArray()).recoveryKey)
         var t = 0L
         val lock = AppLockRepositoryImpl(MapPrefs()) { t }
-        val vm = VaultViewModel(KeyVault(store, cheap), noMigration(store, cheap), lock, idleTimeoutMs = 1000L, now = { t })
+        val vm = VaultViewModel(KeyVault(store, cheap), noMigration(store, cheap), lock, idleTimeoutMs = 1000L,
+            workDispatcher = kotlinx.coroutines.Dispatchers.Unconfined, now = { t })
         assertFalse(vm.attemptUnlock("wrong password".toCharArray()))
 
         // Long after the view model last saw activity, the user recovers with their key.

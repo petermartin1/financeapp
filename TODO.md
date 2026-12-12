@@ -85,13 +85,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       Prefix `= + - @ \t \r` text values with `'`.
 - [ ] **0.51 Med — "Exported N transactions" shows even if the save was cancelled or failed**
       (`ui/backup/BackupViewModel.kt:54-63`, `App.kt:368-370`).
-- [ ] **0.52 Low — Security odds and ends.** *(test ready)* Argon2 runs on the UI thread (`KeyVault.kt` via
-      `VaultViewModel`); bank passwords are passed to `security … -w <value>`, visible in `ps`
-      (`SecureCredentialStore.desktop.kt:99-107`); `.fabackup` is written 0644 and a failed one leaves
-      `.partial` behind (`FullBackupService.kt:59-81`); Setup has no double-submit guard; default categories
-      are re-seeded after the user deletes them all (`DatabaseSeeder.kt:18-27`); the passphrase strength
-      check accepts "abc abc abc abc"; exported OFX lacks required 1.02 elements and claims CP1252 while
-      writing UTF-8.
 
 ### Found by the 2026-12 coverage tests
 

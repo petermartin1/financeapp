@@ -26,6 +26,12 @@ interface CategoryRepository {
         deleteCategory(id)
     }
 
+    /** Whether the default categories were ever seeded here; survives the user deleting them all. */
+    suspend fun defaultsSeeded(): Boolean = false
+
+    /** Records that the defaults were seeded (or weren't needed), so they are never seeded again. */
+    suspend fun markDefaultsSeeded() {}
+
     /**
      * Notify that categories have changed, triggering UI refresh
      */

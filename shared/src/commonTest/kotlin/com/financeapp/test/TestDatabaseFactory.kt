@@ -45,7 +45,8 @@ fun createTestDatabase(): Database {
             HoldingSnapshots,
             DividendEvents,
             DetectedSubscriptions,
-            SavingsGoals
+            SavingsGoals,
+            SchemaMigrations   // as in production (DatabaseDriverFactory)
         )
     }
 
