@@ -3,6 +3,7 @@ package com.financeapp.domain.repository
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
+import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.SecurityPrice
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -41,6 +42,29 @@ interface InvestmentRepository {
     suspend fun insertHoldingLot(lot: HoldingLot, paidFromCash: Boolean = false): Long
     suspend fun updateHoldingLot(lot: HoldingLot)
     suspend fun deleteHoldingLot(id: Long)
+
+    /**
+     * Records a sale of [shares] of the holding for [proceeds] cents (net of fees) on [saleDate].
+     * Shares come from the lots bought on or before [saleDate], oldest first (FIFO), or only from
+     * [lotId] when given. Each lot drawn on yields a [LotSale] with its share of the cost and
+     * proceeds; used-up lots are removed and the rest reduced. Atomic: on failure (more shares than
+     * were held, a lot bought after the sale) nothing changes and [IllegalArgumentException] is thrown.
+     *
+     * When [depositToCash], the same DB transaction credits the account's cash with the proceeds
+     * (a "Sell SYMBOL" transaction), mirroring the Buy debit of [addHoldingPurchase] (TODO 3.1).
+     */
+    suspend fun sellShares(
+        holdingId: Long,
+        shares: Double,
+        proceeds: Long,
+        saleDate: Long,
+        lotId: Long? = null,
+        depositToCash: Boolean = false
+    ): List<LotSale>
+    /** Sales recorded for the holding's account and symbol, newest first; re-emits after a sale. */
+    fun getSales(holdingId: Long): Flow<List<LotSale>>
+    /** Every recorded sale, oldest first (for the realized-gains report). */
+    suspend fun getAllSales(): List<LotSale>
     suspend fun getLatestPrice(symbol: String): SecurityPrice?
     /**
      * Stores [price] as the symbol's price for [date]'s local day. [previousClose] is the prior

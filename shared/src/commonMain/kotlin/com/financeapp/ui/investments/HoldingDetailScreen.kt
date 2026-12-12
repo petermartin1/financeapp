@@ -41,6 +41,7 @@ fun HoldingDetailScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val error by viewModel.error.collectAsState()
+    val sales by viewModel.sales.collectAsState()
     val lots by viewModel.lots.collectAsState()
     val holding by viewModel.holding.collectAsState()
     val lotAnalytics by viewModel.lotAnalytics.collectAsState()
@@ -264,6 +265,10 @@ fun HoldingDetailScreen(
             },
             onDeleteLot = { lotId ->
                 viewModel.deleteLot(lotId)
+            },
+            sales = sales,
+            onSell = { sale ->
+                viewModel.sellShares(sale.date, sale.shares, sale.proceeds, sale.lotId, sale.depositToCash)
             }
         )
     }

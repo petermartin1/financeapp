@@ -222,6 +222,24 @@ class HoldingDetailViewModelIntegrationTest {
     }
 
     @Test
+    fun `selling from a chosen lot through the detail view records the sale, TODO 3-1`() = runTest {
+        val id = purchase("VTI", shares = 4.0, cost = 400_00L, price = 150_00L)
+        val vm = viewModel(id)
+        awaitValue(vm.lots) { it.size == 1 }
+        vm.addLot(LocalDate(2025, 6, 1), "Second", 2.0, 300_00L, null)
+        val second = awaitValue(vm.lots) { it.size == 2 }.single { it.purpose == "Second" }
+
+        vm.sellShares(LocalDate(2025, 7, 1), 1.0, 160_00L, lotId = second.id, depositToCash = false)
+
+        val sale = awaitValue(vm.sales) { it.isNotEmpty() }.single()
+        assertEquals(150_00L, sale.costBasis)
+        assertEquals(10_00L, sale.gainLoss)
+        assertEquals("Second", sale.lotPurpose)
+        awaitValue(vm.lots) { l -> l.any { it.purpose == "Second" && it.shares == 1.0 } }
+        assertEquals(5.0, investments.getHoldingById(id)!!.shares, 1e-9)
+    }
+
+    @Test
     fun `adding a lot updates the holding's performance figures`() = runTest {
         val id = purchase("VTI", shares = 1.0, cost = 100_00L, price = 100_00L)
         val vm = viewModel(id)

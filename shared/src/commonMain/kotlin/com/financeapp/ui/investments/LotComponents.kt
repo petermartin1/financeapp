@@ -22,6 +22,11 @@ import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.LotAnalytics
+import com.financeapp.domain.model.LotSale
+import com.financeapp.ui.components.parseDecimalToCents
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import com.financeapp.ui.components.forms.DatePickerField
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -41,10 +46,15 @@ fun ManageLotsDialog(
     onDismiss: () -> Unit,
     onAddLot: (LocalDate, String?, Double, Long, String?, Boolean) -> Unit,
     onUpdateLot: (HoldingLot, LocalDate, String?, Double, Long, String?) -> Unit,
-    onDeleteLot: (Long) -> Unit
+    onDeleteLot: (Long) -> Unit,
+    // Recorded sales of this holding, newest first, and the sell action (TODO 3.1). The Sell
+    // button shows only when [onSell] is given.
+    sales: List<LotSale> = emptyList(),
+    onSell: ((SaleInput) -> Unit)? = null
 ) {
     val lots = analytics.map { it.lot }
     var showEditor by remember { mutableStateOf(false) }
+    var showSell by remember { mutableStateOf(false) }
     var editingLot by remember { mutableStateOf<HoldingLot?>(null) }
 
     AlertDialog(
@@ -78,18 +88,48 @@ fun ManageLotsDialog(
                                 onDelete = { onDeleteLot(analytic.lot.id) }
                             )
                         }
+                        if (sales.isNotEmpty()) {
+                            item {
+                                Text(
+                                    "Sales",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
+                            items(sales) { sale -> SaleRow(sale) }
+                        }
                     }
                 }
-                OutlinedButton(
-                    onClick = {
-                        editingLot = null
-                        showEditor = true
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add Lot")
+                if (analytics.isEmpty() && sales.isNotEmpty()) {
+                    Text("Sales", style = MaterialTheme.typography.titleSmall)
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        items(sales) { sale -> SaleRow(sale) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            editingLot = null
+                            showEditor = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add Lot")
+                    }
+                    if (onSell != null) {
+                        OutlinedButton(
+                            onClick = { showSell = true },
+                            enabled = lots.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Sell Shares")
+                        }
+                    }
                 }
             }
         },
@@ -99,6 +139,19 @@ fun ManageLotsDialog(
             }
         }
     )
+
+    if (showSell && onSell != null) {
+        SellSharesDialog(
+            symbol = holding.symbol,
+            lots = lots,
+            initialDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date,
+            onDismiss = { showSell = false },
+            onConfirm = {
+                onSell(it)
+                showSell = false
+            }
+        )
+    }
 
     if (showEditor) {
         val initialDate = editingLot?.acquiredDate?.toLocalDate()
@@ -321,6 +374,162 @@ fun LotEditorDialog(
             }
         }
     )
+}
+
+/** What the Sell Shares dialog collects (TODO 3.1). [lotId] null means oldest lots first (FIFO). */
+data class SaleInput(
+    val date: LocalDate,
+    val shares: Double,
+    val proceeds: Long,
+    val lotId: Long?,
+    val depositToCash: Boolean
+)
+
+/**
+ * Records a sale: date, shares, total proceeds after fees, which lot to sell from (oldest first by
+ * default) and whether the proceeds go to the account's cash (on by default, mirroring "Paid from
+ * this account's cash" on a purchase). Save is enabled only for a sale the chosen lots can cover.
+ */
+@Composable
+fun SellSharesDialog(
+    symbol: String,
+    lots: List<HoldingLot>,
+    initialDate: LocalDate,
+    onDismiss: () -> Unit,
+    onConfirm: (SaleInput) -> Unit
+) {
+    var date by remember { mutableStateOf(initialDate) }
+    var shares by remember { mutableStateOf("") }
+    var proceeds by remember { mutableStateOf("") }
+    var lotId by remember { mutableStateOf<Long?>(null) }
+    var depositToCash by remember { mutableStateOf(true) }
+
+    val available = saleSharesAvailable(lots, date, lotId)
+    val shareValue = parsePositiveShares(shares)
+    val proceedsValue = parseDecimalToCents(proceeds)?.takeIf { it >= 0 }
+    val tooMany = shareValue != null && shareValue > available + 1e-6
+    val isValid = shareValue != null && !tooMany && proceedsValue != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sell $symbol") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())
+            ) {
+                DatePickerField(
+                    selectedDate = date,
+                    onDateSelected = { date = it },
+                    label = "Sale Date",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = shares,
+                    onValueChange = { shares = it },
+                    label = { Text("Shares Sold *") },
+                    singleLine = true,
+                    isError = tooMany,
+                    supportingText = { Text("${formatHoldingShares(available)} shares available") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = proceeds,
+                    onValueChange = { proceeds = it },
+                    label = { Text("Proceeds after fees *") },
+                    prefix = { Text("$") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Sell from", style = MaterialTheme.typography.labelLarge)
+                SaleLotOption("Oldest lots first (FIFO)", selected = lotId == null) { lotId = null }
+                lots.forEach { lot ->
+                    val label = buildString {
+                        append(formatLotDate(lot.acquiredDate))
+                        append(" · ")
+                        append(formatHoldingShares(lot.shares))
+                        append(" sh")
+                        lot.purpose?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                    }
+                    SaleLotOption(label, selected = lotId == lot.id) { lotId = lot.id }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = depositToCash, role = Role.Checkbox, onValueChange = { depositToCash = it })
+                ) {
+                    Checkbox(checked = depositToCash, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Deposit proceeds to this account's cash", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (!isValid) return@TextButton
+                    onConfirm(SaleInput(date, shareValue!!, proceedsValue!!, lotId, depositToCash))
+                },
+                enabled = isValid
+            ) {
+                Text("Record Sale")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun SaleLotOption(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Shares a sale on [date] can take: the chosen lot's, or every lot bought by then (FIFO). */
+internal fun saleSharesAvailable(lots: List<HoldingLot>, date: LocalDate, lotId: Long?): Double =
+    lots.filter { (lotId == null || it.id == lotId) && it.acquiredDate.toLocalDate() <= date }.sumOf { it.shares }
+
+/** One recorded sale: shares, dates, proceeds and the realized gain or loss. */
+@Composable
+fun SaleRow(sale: LotSale) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    "Sold ${formatHoldingShares(sale.shares)} on ${formatLotDate(sale.saleDate)}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "Bought ${formatLotDate(sale.acquiredDate)}" + (sale.lotPurpose?.let { " · $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(formatHoldingCurrency(sale.proceeds), style = MaterialTheme.typography.bodyMedium)
+                val gain = sale.gainLoss
+                Text(
+                    buildGainLossLabel(gain, null),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (gain >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
 }
 
 /**

@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performTextReplacement
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.LotAnalytics
+import com.financeapp.domain.model.LotSale
+import androidx.compose.ui.test.assertIsSelected
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -268,6 +270,114 @@ class LotComponentsUiTest {
         compose.onNodeWithText("Done").performClick()
 
         assertEquals(listOf("dismiss"), calls)
+    }
+
+    // --- selling (TODO 3.1) ---
+
+    private val sales = mutableListOf<SaleInput>()
+
+    private fun showSell(lots: List<HoldingLot>) {
+        compose.setContent {
+            MaterialTheme {
+                SellSharesDialog(
+                    symbol = "VTI", lots = lots, initialDate = LocalDate(2025, 3, 3),
+                    onDismiss = { calls += "dismiss" }, onConfirm = { sales += it }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun managerSellsSharesOldestFirstAndDepositsTheProceedsByDefault() {
+        compose.setContent {
+            MaterialTheme {
+                ManageLotsDialog(
+                    holding = vti,
+                    analytics = listOf(LotAnalytics(lot(id = 1, shares = 2.0), null, null, null)),
+                    onDismiss = {}, onAddLot = { _, _, _, _, _, _ -> }, onUpdateLot = { _, _, _, _, _, _ -> }, onDeleteLot = {},
+                    onSell = { sales += it }
+                )
+            }
+        }
+
+        compose.onNodeWithText("Sell Shares").performClick()
+        compose.onNodeWithText("Sell VTI").assertExists()
+        compose.onNodeWithText("Oldest lots first (FIFO)").assertIsSelected()
+        compose.onNodeWithText("Deposit proceeds to this account's cash").assertIsOn()
+        compose.onNodeWithText("Shares Sold *").performTextInput("1.5")
+        compose.onNodeWithText("Proceeds after fees *").performTextInput("1,300.25")
+        compose.onNodeWithText("Record Sale").performClick()
+        compose.waitForIdle()
+
+        val sale = sales.single()
+        assertEquals(1.5, sale.shares)
+        assertEquals(1_300_25L, sale.proceeds)
+        assertEquals(null, sale.lotId)
+        assertEquals(true, sale.depositToCash)
+        compose.onNodeWithText("Sell VTI").assertDoesNotExist() // the dialog closed
+    }
+
+    @Test
+    fun aSaleCanComeFromAChosenLotWithoutDepositingTheProceeds() {
+        showSell(listOf(lot(id = 1, shares = 2.0, purpose = "Roth"), lot(id = 2, shares = 3.0, purpose = "Taxable")))
+
+        compose.onNodeWithText("February 29, 2024 · 3.0000 sh · Taxable").performClick()
+        compose.onNodeWithText("Deposit proceeds to this account's cash").performClick()
+        compose.onNodeWithText("Shares Sold *").performTextInput("3")
+        compose.onNodeWithText("Proceeds after fees *").performTextInput("0")
+        compose.onNodeWithText("Record Sale").performClick()
+
+        assertEquals(listOf(SaleInput(LocalDate(2025, 3, 3), 3.0, 0L, 2L, false)), sales)
+    }
+
+    @Test
+    fun recordSaleIsDisabledForMoreSharesThanTheChosenLotsHold() {
+        showSell(listOf(lot(id = 1, shares = 2.0, purpose = "Roth"), lot(id = 2, shares = 3.0, purpose = "Taxable")))
+
+        compose.onNodeWithText("5.0000 shares available").assertExists()
+        compose.onNodeWithText("Proceeds after fees *").performTextInput("100")
+        compose.onNodeWithText("Shares Sold *").performTextInput("4")
+        compose.onNodeWithText("Record Sale").assertIsEnabled()
+        compose.onNodeWithText("February 29, 2024 · 2.0000 sh · Roth").performClick()
+        compose.onNodeWithText("2.0000 shares available").assertExists()
+        compose.onNodeWithText("Record Sale").assertIsNotEnabled()
+        compose.onNodeWithText("Oldest lots first (FIFO)").performClick()
+        compose.onNodeWithText("Record Sale").assertIsEnabled()
+    }
+
+    @Test
+    fun lotsBoughtAfterTheSaleDateAreNotAvailable() {
+        val later = lot(id = 3, shares = 4.0).copy(acquiredDate = LocalDateTime(2025, 6, 1, 0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds())
+        showSell(listOf(lot(id = 1, shares = 2.0), later))
+
+        compose.onNodeWithText("2.0000 shares available").assertExists()
+    }
+
+    @Test
+    fun managerListsRecordedSalesWithTheirGainOrLoss() {
+        val sold = LocalDateTime(2025, 3, 3, 0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds()
+        compose.setContent {
+            MaterialTheme {
+                ManageLotsDialog(
+                    holding = vti,
+                    analytics = listOf(LotAnalytics(lot(id = 1), null, null, null)),
+                    onDismiss = {}, onAddLot = { _, _, _, _, _, _ -> }, onUpdateLot = { _, _, _, _, _, _ -> }, onDeleteLot = {},
+                    sales = listOf(
+                        LotSale(id = 1, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = sold, shares = 1.0,
+                            costBasis = 100_00L, proceeds = 150_00L, lotPurpose = "Roth"),
+                        LotSale(id = 2, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = sold, shares = 0.5,
+                            costBasis = 80_00L, proceeds = 60_00L)
+                    ),
+                    onSell = {}
+                )
+            }
+        }
+
+        compose.onNodeWithText("Sales").assertExists()
+        compose.onNodeWithText("Sold 1.0000 on March 3, 2025").assertExists()
+        compose.onNodeWithText("Bought February 29, 2024 · Roth").assertExists()
+        compose.onNodeWithText("+$50.00").assertExists()
+        compose.onNodeWithText("-$20.00").assertExists()
     }
 
     @Test

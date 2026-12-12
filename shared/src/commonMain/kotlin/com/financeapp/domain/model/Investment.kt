@@ -19,6 +19,25 @@ data class HoldingLot(
     val notes: String? = null
 )
 
+/**
+ * The shares one sale took from one lot (TODO 3.1). A sale that spans several lots is several of
+ * these with the same [saleDate]; the proceeds are split across them by shares, to the cent.
+ */
+data class LotSale(
+    val id: Long = 0,
+    val accountId: Long,
+    val symbol: String,
+    val acquiredDate: Long,
+    val saleDate: Long,
+    val shares: Double,
+    val costBasis: Long,  // in cents
+    val proceeds: Long,   // in cents
+    val lotPurpose: String? = null
+) {
+    /** Realized gain (negative for a loss), in cents. */
+    val gainLoss: Long get() = proceeds - costBasis
+}
+
 data class LotAnalytics(
     val lot: HoldingLot,
     val marketValue: Long?,

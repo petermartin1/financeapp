@@ -9,6 +9,7 @@ import com.financeapp.domain.model.AssetAllocation
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
+import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.PortfolioSummary
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.InvestmentRepository
@@ -193,6 +194,19 @@ class InvestmentViewModel(
                 notes = notes?.ifBlank { null }
             )
             investmentRepository.updateHoldingLot(updated)
+        }
+    }
+
+    fun observeSales(holdingId: Long): Flow<List<LotSale>> =
+        investmentRepository.getSales(holdingId)
+
+    /**
+     * Records a sale of [shares] of the holding for [proceeds] cents on [saleDate]: FIFO, or from
+     * [lotId] only. When [depositToCash], the proceeds are credited to the account's cash (TODO 3.1).
+     */
+    fun sellShares(holdingId: Long, saleDate: LocalDate, shares: Double, proceeds: Long, lotId: Long?, depositToCash: Boolean) {
+        scope.launchReporting("record the sale") {
+            investmentRepository.sellShares(holdingId, shares, proceeds, saleDate.toStoredMillis(), lotId, depositToCash)
         }
     }
 

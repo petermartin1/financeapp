@@ -60,6 +60,7 @@ actual class DatabaseDriverFactory(
                 Budgets,
                 Holdings,
                 HoldingLots,
+                LotSales,
                 SecurityPrices,
                 ScheduledTransactions,
                 TransactionTemplates,

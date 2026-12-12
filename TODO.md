@@ -81,15 +81,14 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 3. Investments
 
-- [ ] **3.1 High — Record sales.** There's no sell action today, only editing or deleting lots. A
-      sale should take shares from lots (FIFO by default, or choose specific lots), record the
-      proceeds (a "Sell SYMBOL" credit to the account's cash, mirroring the "Buy" debit that
-      Add Holding/Add Lot write when "Paid from this account's cash" is on), and keep the sold
-      lots with their sale date and price. You can't track
-      investments properly without it, and 3.2 depends on it.
 - [ ] **3.2 High — Realized capital-gains report.** Short-term vs. long-term gain or loss per sale,
       by tax year. Needs 3.1. This is the most important tax report for anyone with a brokerage
-      account.
+      account. Sales are recorded per lot in the `LotSale` table (acquired date, sale date, shares,
+      cost, proceeds); read them with `InvestmentRepository.getAllSales()`.
+- [ ] **NEW (unnumbered) Low — Undo or edit a recorded sale.** 3.1 records sales but a mistaken one
+      can't be reversed: it would need to restore the lot shares/cost, delete the `LotSale` rows and
+      the "Sell SYMBOL" cash credit together. Also decide whether a fully sold holding (0 shares)
+      should be hidden from the portfolio list; today it stays, keeping its sales history reachable.
 - [ ] **3.3 Med — Import brokerage statements** (OFX `INVSTMTRS`: buys, sells, dividends).
       Removes hand-entry of trades. Large job; do it after 3.1.
 - [ ] **3.4 Low — Rebalancing suggestions** against a target allocation. The allocation view

@@ -227,6 +227,10 @@ fun InvestmentScreen(
             viewModel.observeLots(selectedHolding!!.holding.id)
         }
         val lots by lotsFlow.collectAsState(initial = emptyList())
+        val salesFlow = remember(selectedHolding!!.holding.id) {
+            viewModel.observeSales(selectedHolding!!.holding.id)
+        }
+        val sales by salesFlow.collectAsState(initial = emptyList())
         val analytics = remember(lots, selectedHolding!!.currentPrice) {
             buildLotAnalytics(lots, selectedHolding!!.currentPrice)
         }
@@ -242,6 +246,12 @@ fun InvestmentScreen(
             },
             onDeleteLot = { lotId ->
                 viewModel.deleteLot(lotId)
+            },
+            sales = sales,
+            onSell = { sale ->
+                viewModel.sellShares(
+                    selectedHolding!!.holding.id, sale.date, sale.shares, sale.proceeds, sale.lotId, sale.depositToCash
+                )
             }
         )
     }
