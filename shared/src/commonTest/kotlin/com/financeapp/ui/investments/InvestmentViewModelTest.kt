@@ -5,6 +5,7 @@ import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.QuoteRepositoryImpl
+import com.financeapp.data.repository.TargetAllocationRepositoryImpl
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.service.PriceRefreshService
 import com.financeapp.test.InMemoryPreferencesStore
@@ -79,7 +80,9 @@ class InvestmentViewModelTest {
     }
 
     /** Builds the VM after the accounts exist (the account repository loads them on start). */
-    private fun viewModel() = InvestmentViewModel(investments, AccountRepositoryImpl(database), refreshService)
+    private val targets by lazy { TargetAllocationRepositoryImpl(database) }
+
+    private fun viewModel() = InvestmentViewModel(investments, AccountRepositoryImpl(database), refreshService, targets)
 
     private suspend fun InvestmentViewModel.awaitState(predicate: (InvestmentUiState) -> Boolean) =
         awaitValue(uiState, predicate = predicate)
@@ -293,5 +296,34 @@ class InvestmentViewModelTest {
         hold(account, "VTI", shares = 1.0, cost = 1L)
 
         assertEquals(2, vm.awaitState { it.portfolio.holdings.isNotEmpty() }.selectedTab)
+    }
+
+    @Test
+    fun `the rebalancing plan uses the stored targets (TODO 3_4)`() = runTest {
+        val account = database.insertAccountRow()
+        hold(account, "BIG", shares = 3.0, cost = 1L, price = 1_000_00L)
+        hold(account, "SMALL", shares = 1.0, cost = 1L, price = 1_000_00L)
+        targets.setTarget("BIG", 6_000)
+        targets.setTarget("SMALL", 4_000)
+
+        val state = viewModel().awaitState { it.rebalance.isComplete }
+
+        assertEquals(listOf(-600_00L, 600_00L), state.rebalance.rows.map { it.tradeCents })
+    }
+
+    @Test
+    fun `setting a target from the view model stores it and updates the plan (TODO 3_4)`() = runTest {
+        hold(database.insertAccountRow(), "VTI", shares = 2.0, cost = 1L, price = 50_00L)
+        val vm = viewModel()
+        vm.awaitState { it.rebalance.rows.isNotEmpty() }
+
+        vm.setTarget("VTI", 10_000)
+
+        val state = vm.awaitState { it.rebalance.isComplete }
+        assertEquals(10_000, state.rebalance.rows.single().targetBasisPoints)
+        assertEquals(mapOf("VTI" to 10_000), targets.observeTargets().first())
+
+        vm.setTarget("VTI", null)
+        assertTrue(vm.awaitState { !it.rebalance.hasTargets }.rebalance.rows.single().targetBasisPoints == null)
     }
 }

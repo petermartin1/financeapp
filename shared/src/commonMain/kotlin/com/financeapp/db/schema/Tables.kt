@@ -304,6 +304,14 @@ object LoanTermsTable : IntIdTable("LoanTerms") {
     val paymentDay = integer("payment_day")                            // 1..31, clamped to month end
 }
 
+// Target share of the portfolio per symbol, for rebalancing suggestions (TODO 3.4). Keyed by
+// symbol, not holding, so a target covers the symbol across accounts and outlives selling it.
+object TargetAllocations : org.jetbrains.exposed.v1.core.Table("TargetAllocation") {
+    val symbol = varchar("symbol", 20)
+    val targetBasisPoints = integer("target_basis_points") // 60% = 6000
+    override val primaryKey = PrimaryKey(symbol)
+}
+
 // One row per one-time data migration already applied to this database, so it never runs twice.
 object SchemaMigrations : org.jetbrains.exposed.v1.core.Table("SchemaMigration") {
     val name = varchar("name", 100)
