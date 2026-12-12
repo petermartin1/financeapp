@@ -3,6 +3,26 @@ package com.financeapp.ui.goals
 import com.financeapp.domain.model.GoalProgress
 import com.financeapp.domain.model.GoalWithProgress
 import com.financeapp.ui.components.formatCurrency
+import kotlinx.datetime.LocalDate
+
+/**
+ * Projection line on a goal card from the trailing 3-month savings rate (TODO 4.3): when the
+ * goal is reached if saving keeps that pace. Null when complete or unlinked.
+ */
+internal fun goalProjectionLabel(progress: GoalProgress): String? {
+    if (progress.isComplete) return null
+    val monthly = progress.monthlyContributionCents ?: return null
+    val date = progress.projectedCompletionDate
+    return when {
+        date != null -> "saving ${formatCurrency(monthly)}/mo · reached around ${formatGoalDate(date)}"
+        monthly <= 0 -> "no net savings in the last 3 months"
+        else -> "saving ${formatCurrency(monthly)}/mo · over 100 years to go"
+    }
+}
+
+/** "Jul 1, 2025". */
+internal fun formatGoalDate(date: LocalDate): String =
+    "${date.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)} ${date.dayOfMonth}, ${date.year}"
 
 /** Pace text for a goal card; past the deadline the remainder is due now, not per month. */
 internal fun goalNeededLabel(progress: GoalProgress): String? {

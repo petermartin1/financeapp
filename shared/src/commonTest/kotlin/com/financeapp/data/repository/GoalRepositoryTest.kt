@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.v1.jdbc.Database
+import kotlinx.datetime.atStartOfDayIn
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -155,5 +156,48 @@ class GoalRepositoryTest {
         assertEquals(0, goalsWithHoldings.getGoalsWithProgress().first().single().progress.currentCents)
         investments.addHoldingPurchase(accountId, "AAPL", null, 1.0, 40_000, 0L, null, null)
         assertEquals(40_000, goalsWithHoldings.getGoalsWithProgress().first().single().progress.currentCents)
+    }
+
+    @Test
+    fun `projection uses net deposits of the last 3 months, not opening balance, trades or future rows (TODO 4_3)`() = runTest {
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        val now = kotlinx.datetime.LocalDate(2026, 7, 1).atStartOfDayIn(tz).toEpochMilliseconds()
+        val projecting = GoalRepositoryImpl(database, accounts, dispatcher, nowMs = { now })
+        val id = accounts.insertAccountWithOpeningBalance(
+            TestDataFactory.createTestAccount(name = "Fresh Savings"), 200_000, kotlinx.datetime.LocalDate(2026, 5, 15)
+        )
+        fun txn(y: Int, m: Int, d: Int, cents: Long, type: String? = null) = runBlocking {
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = id, date = kotlinx.datetime.LocalDate(y, m, d), amount = cents)
+                    .copy(transactionType = type)
+            )
+        }
+        txn(2026, 3, 15, 1_000_000)        // before the window: balance only
+        txn(2026, 4, 1, 7_777)             // window start day itself is excluded: (Apr 1, Jul 1]
+        txn(2026, 5, 1, 40_000)
+        txn(2026, 6, 1, -10_000)
+        txn(2026, 7, 1, 2_000)             // today counts
+        txn(2026, 6, 15, -50_000, "BUY")   // cash moved into holdings, not a withdrawal
+        txn(2026, 7, 2, 1_000)             // future-dated: not yet saved
+        accounts.notifyBalancesChanged()
+        // Net window deposits = 40,000 - 10,000 + 2,000 = 32,000.
+        val balance = accounts.getAccountBalance(id)
+        projecting.createGoal("Boat", balance + 32_000, id, deadlineMs = null)
+
+        val p = projecting.getGoalsWithProgress().first().single().progress
+        assertEquals(32_000L / 3, p.monthlyContributionCents)
+        // 32,000 to go at 32,000 per 91 days.
+        assertEquals(kotlinx.datetime.LocalDate(2026, 9, 30), p.projectedCompletionDate)
+    }
+
+    @Test
+    fun `an unlinked goal has no contribution rate`() = runTest {
+        val doomed = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Doomed"))
+        goals.createGoal("Orphan", 100_000, doomed, deadlineMs = null)
+        accounts.deleteAccount(doomed)
+        goals.notifyGoalsChanged()
+        val p = goals.getGoalsWithProgress().first().single().progress
+        assertNull(p.monthlyContributionCents)
+        assertNull(p.projectedCompletionDate)
     }
 }

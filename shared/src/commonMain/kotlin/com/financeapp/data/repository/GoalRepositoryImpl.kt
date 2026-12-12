@@ -2,6 +2,7 @@ package com.financeapp.data.repository
 
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.SavingsGoals
+import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.goals.GoalProgressCalculator
 import com.financeapp.domain.model.GoalWithProgress
 import com.financeapp.domain.model.SavingsGoal
@@ -9,6 +10,11 @@ import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.GoalRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.reporting.computeNetWorth
+import com.financeapp.domain.time.toStoredMillis
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -18,9 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
-import org.jetbrains.exposed.v1.core.ResultRow
-import org.jetbrains.exposed.v1.core.SortOrder
-import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -46,7 +50,10 @@ class GoalRepositoryImpl(
             accountRepository.getAccountsWithBalances(),
             investmentRepository?.getPortfolio() ?: flowOf(emptyList())
         ) { _, accountsWithBalances, holdings ->
-            val (goals, closedAccountNames) = withContext(ioDispatcher) {
+            val now = nowMs()
+            val timeZone = TimeZone.currentSystemDefault()
+            val today = Instant.fromEpochMilliseconds(now).toLocalDateTime(timeZone).date
+            val (goals, closedAccountNames, trailingNet) = withContext(ioDispatcher) {
                 transaction(database) {
                     val goals = SavingsGoals.selectAll()
                         .orderBy(SavingsGoals.createdAt to SortOrder.ASC, SavingsGoals.id to SortOrder.ASC)
@@ -54,10 +61,9 @@ class GoalRepositoryImpl(
                     val closed = Accounts.select(Accounts.id, Accounts.name)
                         .where { Accounts.isActive eq false }
                         .associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
-                    goals to closed
+                    Triple(goals, closed, trailingNetDeposits(goals.mapNotNull { it.accountId }.distinct(), today))
                 }
             }
-            val now = nowMs()
             goals.map { goal ->
                 // Inactive (closed) accounts aren't in the balances flow, so a goal on one gets no
                 // progress or pacing — deliberately, since it can no longer grow — but it keeps
@@ -73,7 +79,9 @@ class GoalRepositoryImpl(
                         balanceCents = linked?.let { computeNetWorth(listOf(it), holdings) },
                         createdAtMs = goal.createdAtMs,
                         deadlineMs = goal.deadlineMs,
-                        nowMs = now
+                        nowMs = now,
+                        timeZone = timeZone,
+                        trailingNetCents = linked?.let { trailingNet[it.account.id] ?: 0L }
                     ),
                     accountName = linked?.account?.name ?: closedName,
                     accountClosed = closedName != null
@@ -134,6 +142,34 @@ class GoalRepositoryImpl(
 
     override fun notifyGoalsChanged() {
         goalsChanged.value += 1
+    }
+
+    /**
+     * Net money added to each account in the trailing contribution window ending [today] (TODO 4.3).
+     * Investment trades (BUY/SELL rows) only move cash into or out of holdings, and an account's
+     * opening-balance row is its starting point, so neither counts as saving. Future-dated rows
+     * haven't happened yet. Investment gains are not contributions either, so they're left out.
+     */
+    private fun trailingNetDeposits(accountIds: List<Long>, today: LocalDate): Map<Long, Long> {
+        if (accountIds.isEmpty()) return emptyMap()
+        val start = GoalProgressCalculator.contributionWindowStart(today)
+        val total = Transactions.amount.sum()
+        return Transactions.select(Transactions.accountId, total)
+            .where {
+                (Transactions.accountId inList accountIds.map { it.toInt() }) and
+                    (Transactions.date greater start.toStoredMillis()) and
+                    (Transactions.date lessEq today.toStoredMillis()) and
+                    (Transactions.transactionType.isNull() or (Transactions.transactionType notInList TRADE_TYPES)) and
+                    // Not the opening-balance row (null-safe: a NULL memo must not drop the row).
+                    (Transactions.memo.isNull() or (Transactions.memo neq AccountRepositoryImpl.OPENING_BALANCE_MEMO) or
+                        Transactions.categoryId.isNotNull() or Transactions.transferId.isNotNull())
+            }
+            .groupBy(Transactions.accountId)
+            .associate { it[Transactions.accountId].value.toLong() to (it[total] ?: 0L) }
+    }
+
+    private companion object {
+        val TRADE_TYPES = listOf("BUY", "SELL")
     }
 
     private fun validate(name: String, targetAmountCents: Long) {

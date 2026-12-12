@@ -218,6 +218,16 @@ private fun GoalCard(
                     )
                 }
             }
+            if (!goal.archived) {
+                goalProjectionLabel(progress)?.let { projection ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        projection,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
@@ -335,7 +345,4 @@ private fun GoalEditorDialog(
     )
 }
 
-private fun formatDeadline(ms: Long): String {
-    val date = ms.toCalendarDate()
-    return "${date.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)} ${date.dayOfMonth}, ${date.year}"
-}
+private fun formatDeadline(ms: Long): String = formatGoalDate(ms.toCalendarDate())

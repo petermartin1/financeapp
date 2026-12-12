@@ -117,6 +117,33 @@ class GoalsScreenUiTest {
     }
 
     @Test
+    fun `a goal card projects when the target is reached at the last 3 months' savings rate (TODO 4_3)`() {
+        // Today is Jan 1, 2025; the window is (Oct 1, Jan 1] = 92 days. $460 saved in it, $460 to go.
+        runBlocking {
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = savingsId, date = LocalDate(2024, 11, 15), amount = 46_000)
+            )
+            accounts.notifyBalancesChanged()
+        }
+        goal("Bike", 92_000)
+        show()
+
+        waitForText("Bike")
+        waitForText("reached around", substring = true)
+        compose.onNodeWithText("saving $153.33/mo · reached around Apr 3, 2025", substring = true).assertExists()
+    }
+
+    @Test
+    fun `a goal with no recent savings says so instead of projecting`() {
+        deposit(10_000)   // dated Jan 1, 2024: outside the 3-month window
+        goal("Bike", 92_000)
+        show()
+
+        waitForText("Bike")
+        waitForText("no net savings in the last 3 months")
+    }
+
+    @Test
     fun `a goal behind its straight-line pace is flagged Behind`() {
         nowMs = ms(LocalDate(2024, 7, 1))
         goal("Trip", 120_000, deadline = LocalDate(2025, 7, 1))

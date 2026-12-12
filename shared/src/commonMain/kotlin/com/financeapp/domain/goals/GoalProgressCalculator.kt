@@ -2,9 +2,14 @@ package com.financeapp.domain.goals
 
 import com.financeapp.domain.model.GoalProgress
 import com.financeapp.domain.time.toCalendarDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
 import kotlinx.datetime.monthsUntil
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
@@ -15,13 +20,58 @@ import kotlin.time.Instant
  */
 object GoalProgressCalculator {
 
+    /** Months of history the contribution rate looks back over (TODO 4.3). */
+    const val CONTRIBUTION_WINDOW_MONTHS = 3
+
+    /** Projections further out than this are shown as "too far" rather than as a date. */
+    private const val MAX_PROJECTION_DAYS = 100L * 366
+
+    /**
+     * First calendar day *after* which transactions count toward the trailing contribution rate:
+     * the window is (start, today], exactly [CONTRIBUTION_WINDOW_MONTHS] calendar months long.
+     */
+    fun contributionWindowStart(today: LocalDate): LocalDate =
+        today.minus(CONTRIBUTION_WINDOW_MONTHS, DateTimeUnit.MONTH)
+
+    /**
+     * @param trailingNetCents net money added to the linked account in the contribution window
+     *   ([contributionWindowStart], today] — null when not measured (no account). Drives the
+     *   projected completion date: the remainder at the same daily pace (TODO 4.3).
+     */
     fun calculate(
         targetCents: Long,
         balanceCents: Long?,
         createdAtMs: Long,
         deadlineMs: Long?,
         nowMs: Long,
-        timeZone: TimeZone = TimeZone.currentSystemDefault()
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+        trailingNetCents: Long? = null
+    ): GoalProgress {
+        val progress = pace(targetCents, balanceCents, createdAtMs, deadlineMs, nowMs, timeZone)
+        if (balanceCents == null || trailingNetCents == null) return progress
+        val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
+        return progress.copy(
+            monthlyContributionCents = trailingNetCents / CONTRIBUTION_WINDOW_MONTHS,
+            projectedCompletionDate = projectCompletion(progress, trailingNetCents, today)
+        )
+    }
+
+    private fun projectCompletion(progress: GoalProgress, trailingNetCents: Long, today: LocalDate): LocalDate? {
+        if (progress.isComplete || progress.remainingCents <= 0 || trailingNetCents <= 0) return null
+        val windowDays = contributionWindowStart(today).daysUntil(today)
+        // Double is fine here: this is a day count for a projected date, not stored money.
+        val days = kotlin.math.ceil(progress.remainingCents.toDouble() * windowDays / trailingNetCents)
+        if (days > MAX_PROJECTION_DAYS) return null
+        return today.plus(days.toLong(), DateTimeUnit.DAY)
+    }
+
+    private fun pace(
+        targetCents: Long,
+        balanceCents: Long?,
+        createdAtMs: Long,
+        deadlineMs: Long?,
+        nowMs: Long,
+        timeZone: TimeZone
     ): GoalProgress {
         if (balanceCents == null) {
             // Unlinked goal: nothing to measure, no pacing.
