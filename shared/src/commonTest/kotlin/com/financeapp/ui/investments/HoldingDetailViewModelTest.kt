@@ -120,7 +120,7 @@ class HoldingDetailViewModelTest {
 
         override fun getLots(holdingId: Long): Flow<List<HoldingLot>> = lotsFlow
 
-        override suspend fun insertHoldingLot(lot: HoldingLot): Long {
+        override suspend fun insertHoldingLot(lot: HoldingLot, paidFromCash: Boolean): Long {
             val newLot = lot.copy(id = lotId++)
             lotsFlow.value = lotsFlow.value + newLot
             return newLot.id
@@ -141,7 +141,7 @@ class HoldingDetailViewModelTest {
         override suspend fun insertHolding(holding: Holding): Long = 0L
         override suspend fun addHoldingPurchase(
             accountId: Long, symbol: String, name: String?, shares: Double, costBasis: Long,
-            acquiredDate: Long, purpose: String?, notes: String?
+            acquiredDate: Long, purpose: String?, notes: String?, paidFromCash: Boolean
         ): Long = 0L
         override suspend fun updateHolding(holding: Holding) {}
         override suspend fun deleteHolding(id: Long) {}

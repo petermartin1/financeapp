@@ -183,8 +183,8 @@ fun InvestmentScreen(
         AddHoldingDialog(
             accounts = uiState.investmentAccounts,
             onDismiss = { showAddDialog = false },
-            onConfirm = { accountId, symbol, name, shares, costBasis, acquiredDate, purpose, notes ->
-                viewModel.addHolding(accountId, symbol, name, shares, costBasis, acquiredDate, purpose, notes)
+            onConfirm = { accountId, symbol, name, shares, costBasis, acquiredDate, purpose, notes, paidFromCash ->
+                viewModel.addHolding(accountId, symbol, name, shares, costBasis, acquiredDate, purpose, notes, paidFromCash)
                 showAddDialog = false
             }
         )
@@ -233,8 +233,8 @@ fun InvestmentScreen(
             holding = selectedHolding!!.holding,
             analytics = analytics,
             onDismiss = { showLotsDialog = false },
-            onAddLot = { date, purpose, shares, costBasis, notes ->
-                viewModel.addLot(selectedHolding!!.holding.id, date, purpose, shares, costBasis, notes)
+            onAddLot = { date, purpose, shares, costBasis, notes, paidFromCash ->
+                viewModel.addLot(selectedHolding!!.holding.id, date, purpose, shares, costBasis, notes, paidFromCash)
             },
             onUpdateLot = { lot, date, purpose, shares, costBasis, notes ->
                 viewModel.updateLot(lot, date, purpose, shares, costBasis, notes)
@@ -448,7 +448,7 @@ private fun AllocationChart(allocation: List<AssetAllocation>) {
 private fun AddHoldingDialog(
     accounts: List<Pair<Long, String>>,
     onDismiss: () -> Unit,
-    onConfirm: (Long, String, String?, Double, Long, LocalDate, String?, String?) -> Unit
+    onConfirm: (Long, String, String?, Double, Long, LocalDate, String?, String?, Boolean) -> Unit
 ) {
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.first ?: 0L) }
     var symbol by remember { mutableStateOf("") }
@@ -462,6 +462,7 @@ private fun AddHoldingDialog(
     }
     var acquiredDate by remember { mutableStateOf(defaultDate) }
     var accountExpanded by remember { mutableStateOf(false) }
+    var paidFromCash by remember { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -560,6 +561,8 @@ private fun AddHoldingDialog(
                             .fillMaxWidth()
                             .heightIn(min = 80.dp)
                     )
+
+                    PaidFromCashCheckbox(checked = paidFromCash, onCheckedChange = { paidFromCash = it })
                 }
             }
         },
@@ -576,7 +579,8 @@ private fun AddHoldingDialog(
                         costValue,
                         acquiredDate,
                         purpose.ifBlank { null },
-                        notes.ifBlank { null }
+                        notes.ifBlank { null },
+                        paidFromCash
                     )
                 },
                 enabled = accounts.isNotEmpty() && symbol.isNotBlank() &&

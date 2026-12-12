@@ -16,6 +16,10 @@ interface InvestmentRepository {
     /**
      * Records a purchase: adds it as a lot to the account's existing holding of [symbol] (symbols are
      * upper-cased), or creates the holding first. Atomic. Returns the holding id.
+     *
+     * When [paidFromCash], the same DB transaction also debits the account's cash by [costBasis]
+     * (a "Buy SYMBOL" transaction), so funding the account and buying don't count the money twice
+     * in net worth. Leave it off to enter a position already held (TODO 0.4).
      */
     suspend fun addHoldingPurchase(
         accountId: Long,
@@ -25,12 +29,14 @@ interface InvestmentRepository {
         costBasis: Long,
         acquiredDate: Long,
         purpose: String?,
-        notes: String?
+        notes: String?,
+        paidFromCash: Boolean = false
     ): Long
     suspend fun updateHolding(holding: Holding)
     suspend fun deleteHolding(id: Long)
     fun getLots(holdingId: Long): Flow<List<HoldingLot>>
-    suspend fun insertHoldingLot(lot: HoldingLot): Long
+    /** Adds a lot; when [paidFromCash], also debits the holding's account cash by its cost (see [addHoldingPurchase]). */
+    suspend fun insertHoldingLot(lot: HoldingLot, paidFromCash: Boolean = false): Long
     suspend fun updateHoldingLot(lot: HoldingLot)
     suspend fun deleteHoldingLot(id: Long)
     suspend fun getLatestPrice(symbol: String): SecurityPrice?

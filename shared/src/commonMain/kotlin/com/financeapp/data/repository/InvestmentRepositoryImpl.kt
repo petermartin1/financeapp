@@ -6,6 +6,7 @@ import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.SecurityPrices
+import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
@@ -29,7 +30,10 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
 class InvestmentRepositoryImpl(
     private val database: Database,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // Called after a purchase paid from the account's cash wrote a transaction, so registers and
+    // balances refresh. Wired to the transaction/account repositories in Koin.
+    private val onCashChanged: () -> Unit = {}
 ) : InvestmentRepository {
 
     // Triggers for reactive updates
@@ -133,7 +137,7 @@ class InvestmentRepositoryImpl(
 
     override suspend fun addHoldingPurchase(
         accountId: Long, symbol: String, name: String?, shares: Double, costBasis: Long,
-        acquiredDate: Long, purpose: String?, notes: String?
+        acquiredDate: Long, purpose: String?, notes: String?, paidFromCash: Boolean
     ): Long = withContext(ioDispatcher) {
         val normalizedSymbol = symbol.trim().uppercase()
         val holdingId = transaction(database) {
@@ -167,10 +171,12 @@ class InvestmentRepositoryImpl(
                 it[HoldingLots.notes] = notes
             }
             recalculateHoldingTotals(id)
+            if (paidFromCash) insertBuyDebit(accountId.toInt(), normalizedSymbol, costBasis, acquiredDate)
             id.toLong()
         }
         notifyLotsChanged()
         notifyHoldingsChanged()
+        if (paidFromCash) onCashChanged()
         holdingId
     }
 
@@ -198,8 +204,10 @@ class InvestmentRepositoryImpl(
         notifyHoldingsChanged()
     }
 
-    override suspend fun insertHoldingLot(lot: HoldingLot): Long = withContext(ioDispatcher) {
+    override suspend fun insertHoldingLot(lot: HoldingLot, paidFromCash: Boolean): Long = withContext(ioDispatcher) {
         val lotId = transaction(database) {
+            val holding = Holdings.selectAll().where { Holdings.id eq lot.holdingId.toInt() }.singleOrNull()
+                ?: throw IllegalArgumentException("Holding ${lot.holdingId} does not exist")
             val insertedId = HoldingLots.insert {
                 it[holdingId] = lot.holdingId.toInt()
                 it[acquiredDate] = lot.acquiredDate
@@ -210,10 +218,14 @@ class InvestmentRepositoryImpl(
             }[HoldingLots.id].value.toLong()
 
             recalculateHoldingTotals(lot.holdingId.toInt())
+            if (paidFromCash) {
+                insertBuyDebit(holding[Holdings.accountId].value, holding[Holdings.symbol], lot.costBasis, lot.acquiredDate)
+            }
             insertedId
         }
         notifyLotsChanged()
         notifyHoldingsChanged()
+        if (paidFromCash) onCashChanged()
         lotId
     }
 
@@ -358,6 +370,26 @@ class InvestmentRepositoryImpl(
             it[notes] = "Auto-created from legacy holding data"
         }
         recalculateHoldingTotals(holdingId)
+    }
+
+    /**
+     * The cash side of a purchase paid from the investment account: a "Buy SYMBOL" debit of the
+     * cost, dated the acquired date and filed under the TRANSFER-type category so it is neither
+     * income nor expense. Call inside the transaction that writes the lot (TODO 0.4).
+     */
+    private fun insertBuyDebit(accountId: Int, symbol: String, cost: Long, date: Long) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val category = transferCategoryId()
+        Transactions.insert {
+            it[Transactions.accountId] = accountId
+            it[Transactions.date] = date
+            it[Transactions.amount] = -cost
+            it[Transactions.categoryId] = category
+            it[Transactions.memo] = "Buy $symbol"
+            it[Transactions.transactionType] = "BUY"
+            it[Transactions.createdAt] = now
+            it[Transactions.updatedAt] = now
+        }
     }
 
     private fun Transaction.recalculateHoldingTotals(holdingId: Int) {

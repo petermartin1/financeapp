@@ -3,6 +3,8 @@ package com.financeapp.ui.investments
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -100,15 +102,19 @@ class LotComponentsUiTest {
 
     // --- LotEditorDialog ---
 
-    private data class Saved(val date: LocalDate, val purpose: String?, val shares: Double, val cost: Long, val notes: String?)
+    private data class Saved(
+        val date: LocalDate, val purpose: String?, val shares: Double, val cost: Long, val notes: String?,
+        val paidFromCash: Boolean = false
+    )
 
-    private fun showEditor(onSave: (Saved) -> Unit, shares: String = "", cost: String = "") {
+    private fun showEditor(onSave: (Saved) -> Unit, shares: String = "", cost: String = "", showPaidFromCash: Boolean = false) {
         compose.setContent {
             MaterialTheme {
                 LotEditorDialog(
                     title = "Add Lot", initialDate = LocalDate(2025, 3, 31), initialPurpose = "",
                     initialShares = shares, initialCostBasis = cost, initialNotes = "",
-                    onDismiss = {}, onConfirm = { d, p, s, c, n -> onSave(Saved(d, p, s, c, n)) }
+                    showPaidFromCash = showPaidFromCash,
+                    onDismiss = {}, onConfirm = { d, p, s, c, n, cash -> onSave(Saved(d, p, s, c, n, cash)) }
                 )
             }
         }
@@ -150,6 +156,41 @@ class LotComponentsUiTest {
         assertEquals(Saved(LocalDate(2025, 3, 31), null, 2.5, 1_234_56L, null), saved)
     }
 
+    // --- paid from cash (TODO 0.4) ---
+
+    @Test
+    fun aNewLotIsPaidFromTheAccountsCashByDefault() {
+        var saved: Saved? = null
+        showEditor({ saved = it }, shares = "2", cost = "300", showPaidFromCash = true)
+
+        compose.onNodeWithText("Paid from this account's cash").assertIsOn()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(true, saved?.paidFromCash)
+    }
+
+    @Test
+    fun uncheckingPaidFromCashEntersALotAlreadyHeld() {
+        var saved: Saved? = null
+        showEditor({ saved = it }, shares = "2", cost = "300", showPaidFromCash = true)
+
+        compose.onNodeWithText("Paid from this account's cash").performClick()
+        compose.onNodeWithText("Paid from this account's cash").assertIsOff()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(false, saved?.paidFromCash)
+    }
+
+    @Test
+    fun editingALotDoesNotOfferPaidFromCash() {
+        showManager(listOf(LotAnalytics(lot(id = 42), null, null, null)))
+
+        compose.onNodeWithContentDescription("Edit lot").performClick()
+
+        compose.onNodeWithText("Edit Lot").assertExists()
+        compose.onNodeWithText("Paid from this account's cash").assertDoesNotExist()
+    }
+
     // --- ManageLotsDialog ---
 
     private val calls = mutableListOf<String>()
@@ -161,7 +202,7 @@ class LotComponentsUiTest {
                     holding = vti,
                     analytics = analytics,
                     onDismiss = { calls += "dismiss" },
-                    onAddLot = { d, p, s, c, n -> calls += listOf("add", d, p, s, c, n).joinToString(" ") },
+                    onAddLot = { d, p, s, c, n, cash -> calls += listOf("add", d, p, s, c, n, cash).joinToString(" ") },
                     onUpdateLot = { l, d, p, s, c, n -> calls += listOf("update", l.id, d, p, s, c, n).joinToString(" ") },
                     onDeleteLot = { calls += "delete $it" }
                 )
@@ -189,7 +230,7 @@ class LotComponentsUiTest {
 
         assertEquals(1, calls.size)
         assertEquals(true, calls.single().startsWith("add "))
-        assertEquals(true, calls.single().endsWith(" null 3.0 9999 null"))
+        assertEquals(true, calls.single().endsWith(" null 3.0 9999 null true"))
         compose.onNodeWithText("Shares *").assertDoesNotExist() // the editor closed
     }
 

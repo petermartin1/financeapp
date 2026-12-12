@@ -34,7 +34,11 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import com.financeapp.db.schema.Transactions
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -160,6 +164,22 @@ class InvestmentViewModelTest {
         assertEquals(LocalDateTime(2024, 2, 29, 0, 0).toInstant(tz).toEpochMilliseconds(), lot.acquiredDate)
         assertNull(lot.purpose)
         assertNull(lot.notes)
+    }
+
+    @Test
+    fun `holdings and lots paid from cash debit the account, TODO 0-4`() = runTest {
+        val account = database.insertAccountRow()
+        val vm = viewModel()
+
+        vm.addHolding(account, "VTI", null, 2.0, 500_00L, LocalDate(2024, 2, 29), null, null, paidFromCash = true)
+        val id = vm.awaitState { it.portfolio.holdings.isNotEmpty() }.portfolio.holdings.single().holding.id
+        vm.addLot(id, LocalDate(2025, 1, 2), null, 1.0, 300_00L, null, paidFromCash = true)
+        vm.awaitState { it.portfolio.holdings.singleOrNull()?.holding?.costBasis == 800_00L }
+
+        val amounts = transaction(database) {
+            Transactions.selectAll().where { Transactions.accountId eq account.toInt() }.map { it[Transactions.amount] }.sorted()
+        }
+        assertEquals(listOf(-500_00L, -300_00L), amounts)
     }
 
     @Test

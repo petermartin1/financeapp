@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,6 +15,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import com.financeapp.db.schema.Transactions
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
 import org.junit.Rule
 import kotlin.test.Ignore
@@ -130,6 +135,44 @@ class InvestmentScreenUiTest {
         waitForText("Total Market")
     }
 
+    private fun cashAmounts(accountId: Long): List<Long> = transaction(env.database) {
+        Transactions.selectAll().where { Transactions.accountId eq accountId.toInt() }.map { it[Transactions.amount] }
+    }
+
+    @Test
+    fun anAddedHoldingIsPaidFromTheAccountsCashByDefault() {
+        val account = env.account("Brokerage")
+        show()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Add Holding").performClick()
+        compose.onNodeWithText("Symbol *").performTextInput("VTI")
+        compose.onNodeWithText("Shares *").performTextInput("40")
+        compose.onNodeWithText("Total Cost Basis *").performTextInput("10,000")
+        compose.onNodeWithText("Paid from this account's cash").assertIsOn()
+        compose.onNodeWithText("Add").performClick()
+
+        waitFor { cashAmounts(account).isNotEmpty() }
+        assertEquals(listOf(-10_000_00L), cashAmounts(account))
+    }
+
+    @Test
+    fun aPositionAlreadyHeldCanBeAddedWithoutTouchingCash() {
+        val account = env.account("Brokerage")
+        show()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Add Holding").performClick()
+        compose.onNodeWithText("Symbol *").performTextInput("VTI")
+        compose.onNodeWithText("Shares *").performTextInput("40")
+        compose.onNodeWithText("Total Cost Basis *").performTextInput("10,000")
+        compose.onNodeWithText("Paid from this account's cash").performClick()
+        compose.onNodeWithText("Add").performClick()
+
+        waitFor { env.investments.getAllHoldings().isNotEmpty() }
+        assertEquals(emptyList(), cashAmounts(account))
+    }
+
     @Test
     fun addIsDisabledForInvalidSharesOrCost() {
         env.account()
@@ -237,7 +280,8 @@ class InvestmentScreenUiTest {
 
     @Test
     fun lotsCanBeAddedFromTheEditDialog() {
-        val id = env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        val account = env.account()
+        val id = env.purchase(account, "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
         show()
         waitForText("VTI")
 
@@ -252,6 +296,7 @@ class InvestmentScreenUiTest {
 
         waitFor { env.investments.getHoldingById(id)?.costBasis == 1_300_00L }
         assertEquals(12.0, runBlocking { env.investments.getHoldingById(id)!!.shares }, 1e-9)
+        assertEquals(listOf(-300_00L), cashAmounts(account)) // paid from cash by default (TODO 0.4)
         waitForText("-$60.00 -20.00%") // 2 x $120 = $240 against $300
     }
 

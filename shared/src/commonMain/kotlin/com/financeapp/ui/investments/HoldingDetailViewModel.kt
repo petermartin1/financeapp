@@ -158,7 +158,8 @@ class HoldingDetailViewModel(
         purpose: String?,
         shares: Double,
         costBasis: Long,
-        notes: String?
+        notes: String?,
+        paidFromCash: Boolean = false
     ) {
         viewModelScope.launch {
             val epoch = date.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
@@ -170,7 +171,7 @@ class HoldingDetailViewModel(
                 costBasis = costBasis,
                 notes = notes?.ifBlank { null }
             )
-            investmentRepository.insertHoldingLot(lot)
+            investmentRepository.insertHoldingLot(lot, paidFromCash)
         }
     }
 

@@ -1,11 +1,13 @@
 package com.financeapp.data.repository
 
+import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.PortfolioSnapshots
 import com.financeapp.db.schema.SecurityPrices
+import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.test.clearAllTables
@@ -18,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
@@ -114,6 +117,103 @@ class InvestmentRepositoryIntegrationTest {
             assertEquals(123_45L, awaitItem().single().currentPrice)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    // --- paying for a purchase from the account's cash (TODO 0.4) ---
+
+    private fun deposit(accountId: Long, cents: Long) = transaction(database) {
+        Transactions.insert {
+            it[Transactions.accountId] = accountId.toInt()
+            it[date] = 0L
+            it[amount] = cents
+            it[createdAt] = 0L
+            it[updatedAt] = 0L
+        }
+    }
+
+    private fun cashRows(accountId: Long) = transaction(database) {
+        Transactions.selectAll().where { Transactions.accountId eq accountId.toInt() }.orderBy(Transactions.id).toList()
+    }
+
+    private fun categoryType(row: org.jetbrains.exposed.v1.core.ResultRow) = transaction(database) {
+        row[Transactions.categoryId]?.let { id -> Categories.selectAll().where { Categories.id eq id }.single()[Categories.type] }
+    }
+
+    @Test
+    fun `a purchase paid from cash debits the account so the money is not counted twice`() = runTest {
+        val account = database.insertAccountRow()
+        deposit(account, 10_000_00L) // funded by transfer
+
+        val id = repository.addHoldingPurchase(
+            account, "vti", null, 40.0, 10_000_00L, local(2026, 3, 2), null, null, paidFromCash = true
+        )
+
+        val buy = cashRows(account).last()
+        assertEquals(-10_000_00L, buy[Transactions.amount])
+        assertEquals(local(2026, 3, 2), buy[Transactions.date])
+        assertEquals("Buy VTI", buy[Transactions.memo])
+        assertEquals("BUY", buy[Transactions.transactionType])
+        // A buy moves money within the account: it is neither income nor expense.
+        assertEquals("TRANSFER", categoryType(buy))
+        val cash = cashRows(account).sumOf { it[Transactions.amount] }
+        assertEquals(10_000_00L, cash + repository.getHoldingById(id)!!.costBasis)
+    }
+
+    @Test
+    fun `a lot paid from cash debits the holding's account`() = runTest {
+        val account = database.insertAccountRow("Taxable")
+        val other = database.insertAccountRow("IRA")
+        val id = repository.addHoldingPurchase(account, "VTI", null, 1.0, 100_00L, 1L, null, null)
+
+        repository.insertHoldingLot(
+            HoldingLot(holdingId = id, acquiredDate = local(2026, 4, 1), purpose = null, shares = 2.0, costBasis = 250_00L),
+            paidFromCash = true
+        )
+
+        val buy = cashRows(account).single()
+        assertEquals(-250_00L, buy[Transactions.amount])
+        assertEquals(local(2026, 4, 1), buy[Transactions.date])
+        assertEquals("Buy VTI", buy[Transactions.memo])
+        assertEquals("TRANSFER", categoryType(buy))
+        assertTrue(cashRows(other).isEmpty())
+    }
+
+    @Test
+    fun `paying from cash tells the registers and balances to refresh`() = runTest {
+        var refreshes = 0
+        val repo = InvestmentRepositoryImpl(database, UnconfinedTestDispatcher(), onCashChanged = { refreshes++ })
+        val account = database.insertAccountRow()
+
+        val id = repo.addHoldingPurchase(account, "VTI", null, 1.0, 100_00L, 1L, null, null)
+        assertEquals(0, refreshes)
+        repo.addHoldingPurchase(account, "VTI", null, 1.0, 100_00L, 1L, null, null, paidFromCash = true)
+        repo.insertHoldingLot(HoldingLot(holdingId = id, acquiredDate = 2L, purpose = null, shares = 1.0, costBasis = 1L), paidFromCash = true)
+
+        assertEquals(2, refreshes)
+    }
+
+    @Test
+    fun `positions entered without paying from cash write no transaction`() = runTest {
+        val account = database.insertAccountRow()
+        val id = repository.addHoldingPurchase(account, "VTI", null, 1.0, 100_00L, 1L, null, null, paidFromCash = false)
+        repository.insertHoldingLot(HoldingLot(holdingId = id, acquiredDate = 2L, purpose = null, shares = 1.0, costBasis = 1L))
+
+        assertTrue(cashRows(account).isEmpty())
+    }
+
+    @Test
+    fun `a lot for a missing holding writes no cash debit`() = runTest {
+        val account = database.insertAccountRow()
+
+        runCatching {
+            repository.insertHoldingLot(
+                HoldingLot(holdingId = 9_999, acquiredDate = 1L, purpose = null, shares = 1.0, costBasis = 100_00L),
+                paidFromCash = true
+            )
+        }
+
+        assertTrue(cashRows(account).isEmpty())
+        assertTrue(transaction(database) { Transactions.selectAll().empty() })
     }
 
     // --- purchases ---

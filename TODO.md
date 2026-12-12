@@ -26,7 +26,6 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 2. 0.5, 0.8, 0.9, 0.11, 0.24, 0.25, 0.53: wrong or misleading money with tests ready
 3. 0.59, 0.61, 0.62, 0.64, 0.65: broken UI flows found by the 2026-12 UI tests
 4. 1.1 Confirm the Chase CSV sign with one real export
-5. 0.4 Investment net worth double count (needs a design choice)
 
 ---
 
@@ -37,11 +36,6 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Wrong money or misleading numbers
 
-- [ ] **0.4 High — Investment account cash and holdings can double count in net worth.** Adding a
-      holding/lot writes no cash debit (`data/repository/InvestmentRepositoryImpl.kt:134-175`), and net worth
-      is cash balance + holdings (`domain/reporting/NetWorth.kt:15-20`). Fund the brokerage by transfer,
-      add the lot, and the $10k counts twice. Offer a matching "Buy" cash debit in the same DB
-      transaction (or at least warn in the dialog). Interacts with 3.1.
 - [ ] **0.6 High — Deleting a category is one click, no confirmation.** *(test ready)* It uncategorizes every
       transaction/split, clears payee defaults, schedules and templates, and deletes its budgets
       (`ui/categories/CategoriesScreen.kt:178`, `CategoryRepositoryImpl.kt:100-141`). Confirm with
@@ -241,7 +235,9 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 - [ ] **3.1 High — Record sales.** There's no sell action today, only editing or deleting lots. A
       sale should take shares from lots (FIFO by default, or choose specific lots), record the
-      proceeds, and keep the sold lots with their sale date and price. You can't track
+      proceeds (a "Sell SYMBOL" credit to the account's cash, mirroring the "Buy" debit that
+      Add Holding/Add Lot write when "Paid from this account's cash" is on), and keep the sold
+      lots with their sale date and price. You can't track
       investments properly without it, and 3.2 depends on it.
 - [ ] **3.2 High — Realized capital-gains report.** Short-term vs. long-term gain or loss per sale,
       by tax year. Needs 3.1. This is the most important tax report for anyone with a brokerage

@@ -254,8 +254,8 @@ fun HoldingDetailScreen(
             holding = dialogHolding,
             analytics = lotAnalytics,
             onDismiss = { showLotsDialog = false },
-            onAddLot = { date, purpose, shares, costBasis, notes ->
-                viewModel.addLot(date, purpose, shares, costBasis, notes)
+            onAddLot = { date, purpose, shares, costBasis, notes, paidFromCash ->
+                viewModel.addLot(date, purpose, shares, costBasis, notes, paidFromCash)
             },
             onUpdateLot = { lot, date, purpose, shares, costBasis, notes ->
                 viewModel.updateLot(lot, date, purpose, shares, costBasis, notes)

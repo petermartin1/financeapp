@@ -157,17 +157,6 @@ class AccountRepositoryImpl(
         notifyBalancesChanged()
     }
 
-    /** The TRANSFER-type "Account Transfer" category (a default category), created if missing. */
-    private fun transferCategoryId() =
-        Categories.select(Categories.id)
-            .where { (Categories.name eq TRANSFER_CATEGORY_NAME) and (Categories.type eq "TRANSFER") and Categories.parentId.isNull() }
-            .firstOrNull()?.get(Categories.id)
-            ?: Categories.insertAndGetId {
-                it[name] = TRANSFER_CATEGORY_NAME
-                it[type] = "TRANSFER"
-                it[icon] = "sync_alt"
-            }
-
     override suspend fun deleteAccount(id: Long): Unit = withContext(ioDispatcher) {
         transaction(database) {
             // Get all transaction IDs in this account
@@ -371,3 +360,17 @@ class AccountRepositoryImpl(
 }
 
 private const val TRANSFER_CATEGORY_NAME = "Account Transfer"
+
+/**
+ * The TRANSFER-type "Account Transfer" category (a default category), created if missing. Call
+ * inside a transaction. Used for money moves that are neither income nor expense.
+ */
+internal fun transferCategoryId() =
+    Categories.select(Categories.id)
+        .where { (Categories.name eq TRANSFER_CATEGORY_NAME) and (Categories.type eq "TRANSFER") and Categories.parentId.isNull() }
+        .firstOrNull()?.get(Categories.id)
+        ?: Categories.insertAndGetId {
+            it[Categories.name] = TRANSFER_CATEGORY_NAME
+            it[Categories.type] = "TRANSFER"
+            it[Categories.icon] = "sync_alt"
+        }

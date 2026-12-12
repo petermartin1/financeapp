@@ -13,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Holding
@@ -35,7 +37,7 @@ fun ManageLotsDialog(
     holding: Holding,
     analytics: List<LotAnalytics>,
     onDismiss: () -> Unit,
-    onAddLot: (LocalDate, String?, Double, Long, String?) -> Unit,
+    onAddLot: (LocalDate, String?, Double, Long, String?, Boolean) -> Unit,
     onUpdateLot: (HoldingLot, LocalDate, String?, Double, Long, String?) -> Unit,
     onDeleteLot: (Long) -> Unit
 ) {
@@ -109,10 +111,11 @@ fun ManageLotsDialog(
             initialShares = initialShares,
             initialCostBasis = initialCost,
             initialNotes = initialNotes,
+            showPaidFromCash = editingLot == null,
             onDismiss = { showEditor = false },
-            onConfirm = { date, purpose, shares, costBasis, notes ->
+            onConfirm = { date, purpose, shares, costBasis, notes, paidFromCash ->
                 if (editingLot == null) {
-                    onAddLot(date, purpose, shares, costBasis, notes)
+                    onAddLot(date, purpose, shares, costBasis, notes, paidFromCash)
                 } else {
                     onUpdateLot(editingLot!!, date, purpose, shares, costBasis, notes)
                 }
@@ -226,14 +229,18 @@ fun LotEditorDialog(
     initialShares: String,
     initialCostBasis: String,
     initialNotes: String,
+    showPaidFromCash: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (LocalDate, String?, Double, Long, String?) -> Unit
+    // The last argument is whether the cost was paid from the account's cash; always false when
+    // [showPaidFromCash] is off (editing an existing lot never writes a cash transaction).
+    onConfirm: (LocalDate, String?, Double, Long, String?, Boolean) -> Unit
 ) {
     var date by remember { mutableStateOf(initialDate) }
     var purpose by remember { mutableStateOf(initialPurpose) }
     var shares by remember { mutableStateOf(initialShares) }
     var costBasis by remember { mutableStateOf(initialCostBasis) }
     var notes by remember { mutableStateOf(initialNotes) }
+    var paidFromCash by remember { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -280,6 +287,10 @@ fun LotEditorDialog(
                         .fillMaxWidth()
                         .heightIn(min = 72.dp)
                 )
+
+                if (showPaidFromCash) {
+                    PaidFromCashCheckbox(checked = paidFromCash, onCheckedChange = { paidFromCash = it })
+                }
             }
         },
         confirmButton = {
@@ -293,7 +304,8 @@ fun LotEditorDialog(
                         purpose.ifBlank { null },
                         shareValue,
                         costValue,
-                        notes.ifBlank { null }
+                        notes.ifBlank { null },
+                        showPaidFromCash && paidFromCash
                     )
                 },
                 enabled = isValid
@@ -307,6 +319,25 @@ fun LotEditorDialog(
             }
         }
     )
+}
+
+/**
+ * "Paid from this account's cash": when on, adding the purchase also debits the investment
+ * account's cash by its cost, so funding the account and buying don't count the money twice in
+ * net worth. Turn it off to enter a position already held (TODO 0.4).
+ */
+@Composable
+internal fun PaidFromCashCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(8.dp))
+        Text("Paid from this account's cash", style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 private fun buildGainLossLabel(gainLoss: Long, percent: Double?): String {

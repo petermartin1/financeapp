@@ -119,7 +119,8 @@ class InvestmentViewModel(
         costBasis: Long,
         acquiredDate: LocalDate,
         purpose: String?,
-        notes: String?
+        notes: String?,
+        paidFromCash: Boolean = false
     ) {
         scope.launchReporting("add the holding") {
             // Adds a lot to an existing holding of this symbol, or creates it — atomically (H11).
@@ -131,7 +132,8 @@ class InvestmentViewModel(
                 costBasis = costBasis,
                 acquiredDate = acquiredDate.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
                 purpose = purpose?.ifBlank { null },
-                notes = notes?.ifBlank { null }
+                notes = notes?.ifBlank { null },
+                paidFromCash = paidFromCash
             )
         }
     }
@@ -164,7 +166,8 @@ class InvestmentViewModel(
         purpose: String?,
         shares: Double,
         costBasis: Long,
-        notes: String?
+        notes: String?,
+        paidFromCash: Boolean = false
     ) {
         scope.launch {
             val lot = HoldingLot(
@@ -175,7 +178,7 @@ class InvestmentViewModel(
                 costBasis = costBasis,
                 notes = notes?.ifBlank { null }
             )
-            investmentRepository.insertHoldingLot(lot)
+            investmentRepository.insertHoldingLot(lot, paidFromCash)
         }
     }
 
