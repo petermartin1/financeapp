@@ -511,6 +511,11 @@ fun EditTransactionDialog(
     }
     val splitCheck = checkSplitDraft(txn.amount, splitLines, txn.id)
 
+    // Attachments are saved as soon as they're added or removed, independent of Save/Cancel (TODO 5.5).
+    val attachmentsViewModel: AttachmentsViewModel = koinInject()
+    LaunchedEffect(txn.id) { attachmentsViewModel.load(txn.id) }
+    DisposableEffect(attachmentsViewModel) { onDispose { attachmentsViewModel.cleanup() } }
+
     // Keep the selected category in sync with the live list (R21): resolve it once categories
     // load, and drop it if it was deleted elsewhere while this dialog was open so we never save
     // a stale category id.
@@ -679,6 +684,8 @@ fun EditTransactionDialog(
                     )
                     Text("Cleared")
                 }
+
+                AttachmentsSection(attachmentsViewModel)
 
                 // Delete button
                 Row(

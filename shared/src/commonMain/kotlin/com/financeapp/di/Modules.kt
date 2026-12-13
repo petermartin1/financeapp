@@ -103,6 +103,9 @@ val sharedModule = module {
         })
     }
     single<TagRepository> { TagRepositoryImpl(get()) }
+    single<com.financeapp.domain.repository.AttachmentRepository> {
+        com.financeapp.data.repository.AttachmentRepositoryImpl(get())
+    }
     single<com.financeapp.domain.repository.TargetAllocationRepository> {
         com.financeapp.data.repository.TargetAllocationRepositoryImpl(get())
     }
@@ -184,6 +187,7 @@ val sharedModule = module {
     single { AccountsViewModel(get(), get<InvestmentRepository>()) }
     single { com.financeapp.ui.onboarding.OnboardingViewModel(get(), get()) }
     factory { com.financeapp.ui.accounts.LoanViewModel(get(), get()) }
+    factory { com.financeapp.ui.transactions.AttachmentsViewModel(get()) }
     single { TransactionsViewModel(get(), get(), get(), get(), get(), get()) }
     single { CategoriesViewModel(get()) }
     single { com.financeapp.ui.categories.AutoCategorizeViewModel(get(), get(), get(), get()) }

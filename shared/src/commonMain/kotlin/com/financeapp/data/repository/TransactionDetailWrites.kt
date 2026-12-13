@@ -1,6 +1,7 @@
 package com.financeapp.data.repository
 
 import com.financeapp.db.schema.SplitItems
+import com.financeapp.db.schema.TransactionAttachments
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.SplitItem
@@ -12,6 +13,11 @@ import org.jetbrains.exposed.v1.jdbc.*
  * called inside an open Exposed transaction, so a transaction edit can write its row, tags and
  * splits all-or-nothing (TODO 0.32).
  */
+
+/** Removes the transaction's attachments; every transaction delete path calls this first (FK on, TODO 5.5). */
+internal fun deleteTransactionAttachments(transactionId: Long) {
+    TransactionAttachments.deleteWhere { TransactionAttachments.transactionId eq transactionId.toInt() }
+}
 
 /** Replaces the transaction's tags with [tagIds]. */
 internal fun writeTransactionTags(transactionId: Long, tagIds: List<Long>) {

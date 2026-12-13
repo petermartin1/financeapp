@@ -537,5 +537,8 @@ expect fun saveFile(content: String, suggestedFilename: String): SaveOutcome
 /** Asks where to save a file; returns the chosen path, or null if cancelled. */
 expect fun chooseSavePath(title: String, suggestedFilename: String): String?
 
+/** Asks for any file to attach to a transaction (TODO 5.5); returns its path, or null if cancelled. */
+expect fun chooseAttachmentPath(): String?
+
 /** Asks for a file to open (filtered to [extension], e.g. "fabackup"); returns its path, or null. */
 expect fun chooseOpenPath(title: String, extension: String): String?

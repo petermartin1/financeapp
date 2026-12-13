@@ -226,6 +226,7 @@ class AccountRepositoryImpl(
             for (txnId in transactionIds) {
                 TransactionTags.deleteWhere { TransactionTags.transactionId eq txnId }
                 SplitItems.deleteWhere { SplitItems.transactionId eq txnId }
+                deleteTransactionAttachments(txnId.toLong())
             }
 
             // Delete all transactions for this account

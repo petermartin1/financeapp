@@ -8,6 +8,7 @@ import com.financeapp.security.vault.KeyVault
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.io.File
@@ -80,6 +81,37 @@ class FullBackupServiceTest {
         val kept = dataDir.listFiles()!!.single { it.isDirectory && it.name.startsWith("pre-restore-") }
         assertTrue(File(kept, "finance.mv.db").exists())
         assertTrue(File(kept, "vault.json").exists())
+    }
+
+    @Test
+    fun `attachments are in the backup and come back on restore`() = runTest {
+        // TODO 5.5: attachments live in the encrypted database, so the backup carries them.
+        val dek = setUpVault("pw")
+        val db = open(dek)
+        db.addAccount("Checking")
+        val receipt = ByteArray(4096) { (it % 7).toByte() }
+        val attachmentId = transaction(db) {
+            val accountId = Accounts.selectAll().single()[Accounts.id]
+            val txnId = com.financeapp.db.schema.Transactions.insertAndGetId {
+                it[com.financeapp.db.schema.Transactions.accountId] = accountId
+                it[com.financeapp.db.schema.Transactions.date] = 0L
+                it[com.financeapp.db.schema.Transactions.amount] = -100L
+                it[com.financeapp.db.schema.Transactions.createdAt] = 0L
+                it[com.financeapp.db.schema.Transactions.updatedAt] = 0L
+            }
+            txnId.value.toLong()
+        }.let { txnId ->
+            com.financeapp.data.repository.AttachmentRepositoryImpl(db).addAttachment(txnId, "receipt.pdf", receipt)
+        }
+        val backup = File(root, "with-attachment.fabackup")
+        FullBackupService(db, dataDir).createBackup(backup)
+        com.financeapp.data.repository.AttachmentRepositoryImpl(db).deleteAttachment(attachmentId)
+
+        FullBackupService(db, dataDir).stageRestore(backup, "pw".toCharArray())
+        assertTrue(PendingRestore.apply(dataDir))
+
+        val restored = open(assertNotNull(unlock("pw")))
+        assertContentEquals(receipt, com.financeapp.data.repository.AttachmentRepositoryImpl(restored).getAttachmentData(attachmentId))
     }
 
     @Test

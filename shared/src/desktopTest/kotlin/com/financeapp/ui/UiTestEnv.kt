@@ -3,6 +3,8 @@ package com.financeapp.ui
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
+import com.financeapp.data.repository.AttachmentRepositoryImpl
+import com.financeapp.ui.transactions.AttachmentsViewModel
 import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.PayeeRepositoryImpl
 import com.financeapp.data.repository.TagRepositoryImpl
@@ -49,6 +51,11 @@ class UiTestEnv : AutoCloseable {
     val categories = CategoryRepositoryImpl(database, Dispatchers.Unconfined)
     val payees = PayeeRepositoryImpl(database, Dispatchers.Unconfined)
     val tags = TagRepositoryImpl(database, Dispatchers.Unconfined)
+    val attachments = AttachmentRepositoryImpl(database, Dispatchers.Unconfined)
+
+    /** Stand-ins for the attachment file dialogs (never open a real window in tests). */
+    var pickAttachment: () -> String? = { null }
+    var saveAttachmentTo: (suggestedName: String) -> String? = { null }
     val savedSearches = com.financeapp.data.repository.SavedSearchRepositoryImpl(database, Dispatchers.Unconfined)
 
     init {
@@ -62,6 +69,14 @@ class UiTestEnv : AutoCloseable {
                 single<TagRepository> { tags }
                 single { CategoriesViewModel(get()) }
                 single { TagsViewModel(get()) }
+                factory {
+                    AttachmentsViewModel(
+                        attachments,
+                        chooseFile = { pickAttachment() },
+                        chooseSavePath = { saveAttachmentTo(it) },
+                        ioDispatcher = Dispatchers.Unconfined
+                    )
+                }
             })
         }
     }
