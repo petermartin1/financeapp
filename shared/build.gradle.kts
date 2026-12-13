@@ -84,4 +84,6 @@ tasks.withType<Test>().configureEach {
     // Each test keeps its in-memory H2 database alive (DB_CLOSE_DELAY=-1) and the Compose UI tests
     // add more; the 512 MB default heap runs out.
     maxHeapSize = "2g"
+    // TODO 7.1: the large-ledger timing test is opt-in (-Pperf), so the normal suite stays fast.
+    systemProperty("financeapp.perf", if (project.hasProperty("perf")) "true" else "false")
 }

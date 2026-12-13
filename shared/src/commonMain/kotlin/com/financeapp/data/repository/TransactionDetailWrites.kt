@@ -19,6 +19,37 @@ internal fun deleteTransactionAttachments(transactionId: Long) {
     TransactionAttachments.deleteWhere { TransactionAttachments.transactionId eq transactionId.toInt() }
 }
 
+/** Above this many ids, an IN list costs more than reading every split line and filtering (TODO 7.1). */
+private const val SPLIT_IN_LIST_LIMIT = 500
+
+/**
+ * Split lines of [transactionIds], keyed by transaction id; transactions without splits are absent.
+ * A report over decades passes tens of thousands of ids, and an IN list that long took H2 seconds
+ * to plan, so a long list reads the (much smaller) split table once and filters in memory.
+ * Call inside an open transaction.
+ */
+internal fun loadSplitItems(transactionIds: Collection<Long>): Map<Long, List<SplitItem>> {
+    if (transactionIds.isEmpty()) return emptyMap()
+    val query = if (transactionIds.size <= SPLIT_IN_LIST_LIMIT) {
+        SplitItems.selectAll().where { SplitItems.transactionId inList transactionIds.map { it.toInt() } }
+    } else {
+        SplitItems.selectAll()
+    }
+    val wanted = transactionIds as? Set<Long> ?: transactionIds.toHashSet()
+    return query
+        .map {
+            SplitItem(
+                id = it[SplitItems.id].value.toLong(),
+                transactionId = it[SplitItems.transactionId].value.toLong(),
+                categoryId = it[SplitItems.categoryId]?.value?.toLong(),
+                amount = it[SplitItems.amount],
+                memo = it[SplitItems.memo]
+            )
+        }
+        .filter { it.transactionId in wanted }
+        .groupBy { it.transactionId }
+}
+
 /** Replaces the transaction's tags with [tagIds]. */
 internal fun writeTransactionTags(transactionId: Long, tagIds: List<Long>) {
     TransactionTags.deleteWhere { TransactionTags.transactionId eq transactionId.toInt() }

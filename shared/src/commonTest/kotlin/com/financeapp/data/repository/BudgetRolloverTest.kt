@@ -12,6 +12,12 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.core.DatabaseConfig
+import org.jetbrains.exposed.v1.core.SqlLogger
+import org.jetbrains.exposed.v1.core.Transaction
+import org.jetbrains.exposed.v1.core.statements.StatementContext
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 import kotlin.test.*
 
 /**
@@ -181,5 +187,34 @@ class BudgetRolloverTest {
         assertEquals(10_000L, totals.carryover)
         assertEquals(4_000L, totals.spent)
         assertEquals(16_000L, totals.remaining)
+    }
+
+    @Test
+    fun `a long rollover chain is read in a fixed number of queries`() = runTest {
+        // TODO 7.1: each month of the chain used to run its own spending query, so five years of
+        // rolling budgets took about a second to open. The count must not grow with the chain.
+        var start = LocalDate(2023, 1, 1)
+        repeat(24) {
+            budget(start.year, start.monthNumber, 10_000, rollover = true)
+            spend(LocalDate(start.year, start.monthNumber, 5), 9_000)
+            start = start.plus(1, DateTimeUnit.MONTH)
+        }
+        budget(2025, 1, 10_000)
+
+        var statements = 0
+        val counting = Database.connect(
+            url = database.url,
+            driver = "org.h2.Driver",
+            databaseConfig = DatabaseConfig {
+                sqlLogger = object : SqlLogger {
+                    override fun log(context: StatementContext, transaction: Transaction) { statements++ }
+                }
+            }
+        )
+        val jan = BudgetRepositoryImpl(counting, dispatcher, transactions.transactionChanges)
+            .getBudgetsWithSpendingByMonth(2025, 1).first().single()
+
+        assertEquals(24 * 1_000L, jan.carryover)
+        assertTrue(statements <= 6, "expected a fixed handful of queries, ran $statements")
     }
 }
