@@ -35,6 +35,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import androidx.compose.ui.graphics.Color
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -131,6 +133,25 @@ class DashboardScreenUiTest {
         show()
         compose.onNodeWithText("Net Worth").assertExists()
         compose.onNodeWithText("$1,234,567.89").assertExists()
+    }
+
+    @Test
+    fun `the net worth card draws a trend sparkline once there is a past month-end`() {
+        val checking = account("Checking")
+        txn(checking, 1_000_00, date = today.minus(1, DateTimeUnit.MONTH))
+        txn(checking, -100_00)
+        val vm = show()
+        compose.onNodeWithContentDescription("Net worth trend").assertExists()
+        assertEquals(2, vm.uiState.value.netWorthHistory.size)
+    }
+
+    @Test
+    fun `with no history yet the net worth card shows no sparkline`() {
+        val checking = account("Checking")
+        txn(checking, 100_00)
+        show()
+        compose.onNodeWithText("Net Worth").assertExists()
+        compose.onNodeWithContentDescription("Net worth trend").assertDoesNotExist()
     }
 
     @Test

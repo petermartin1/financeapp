@@ -80,11 +80,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       row to list its income and expense lines; a line opens the edit dialog). Not done: clicking a bar in
       the chart itself (GroupedBarChart has no tap handling), clickable legend entries, and comparing two
       categories side by side.
-- [ ] **2.8 Low — Net worth trend sparkline on the dashboard (remaining).** The goals tile, subscriptions
-      card, spending mini-bars and budget pace markers are done. A net-worth sparkline needs a history source:
-      only portfolio snapshots are stored, so either add daily net-worth snapshots or rebuild balances from
-      transactions (holdings' past prices aren't kept, so that would value them at cost).
-      Note: ReportsViewModel's Net Worth Trend (0.26) already rebuilds month-end net worth from balances plus portfolio snapshots; the sparkline could reuse it.
 - [ ] **2.9 Low — Loan follow-ups (after 2.3).** Loan accounts, terms, the
       amortization schedule, payoff projections and "Record payment" (transfer + "Loan Interest"
       charge) exist under Accounts > Loan details. Not done: an escrow (tax/insurance) part of the

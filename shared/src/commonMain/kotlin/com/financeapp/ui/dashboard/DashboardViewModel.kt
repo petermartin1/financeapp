@@ -11,6 +11,9 @@ import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.BudgetRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.reporting.computeNetWorth
+import com.financeapp.domain.reporting.recentNetWorthHistory
+import com.financeapp.domain.model.NetWorthPoint
+import com.financeapp.domain.repository.PerformanceRepository
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import com.financeapp.domain.model.DetectedSubscription
@@ -58,7 +61,9 @@ data class DashboardUiState(
     val goals: List<GoalWithProgress> = emptyList(),
     /** Subscriptions still being charged, soonest next charge first (TODO 2.8). */
     val subscriptions: List<DetectedSubscription> = emptyList(),
-    val subscriptionsMonthlyCents: Long = 0
+    val subscriptionsMonthlyCents: Long = 0,
+    /** Net worth at the last 11 month-ends plus today, oldest first: the Net Worth sparkline (TODO 2.8). */
+    val netWorthHistory: List<NetWorthPoint> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -70,6 +75,8 @@ class DashboardViewModel(
     private val investmentRepository: InvestmentRepository? = null,
     private val goalRepository: GoalRepository? = null,
     private val subscriptionRepository: SubscriptionRepository? = null,
+    /** Portfolio snapshots value past month-ends' holdings in the sparkline; without them, today's value. */
+    private val performanceRepository: PerformanceRepository? = null,
     private val today: () -> LocalDate = {
         Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     }
@@ -139,8 +146,9 @@ class DashboardViewModel(
                 accountRepository.getAccountsWithBalances(),
                 transactionRepository.getAllTransactionsWithDetails(),
                 currentMonth.flatMapLatest { (year, month) -> budgetRepository.getBudgetsWithSpendingByMonth(year, month) },
-                investmentRepository?.getPortfolio() ?: flowOf(emptyList())
-            ) { accounts, allTransactions, budgetsWithSpending, holdings ->
+                investmentRepository?.getPortfolio() ?: flowOf(emptyList()),
+                performanceRepository?.getPortfolioSnapshots(0L, Long.MAX_VALUE) ?: flowOf(emptyList())
+            ) { accounts, allTransactions, budgetsWithSpending, holdings, snapshots ->
                 // Net worth includes investment holdings, not just transaction balances (H8).
                 val totalBalance = computeNetWorth(accounts, holdings)
                 val recentTransactions = allTransactions
@@ -151,6 +159,9 @@ class DashboardViewModel(
                 // What can be spent this month, including money rolled over from last month (TODO 4.1).
                 val monthlyBudgetTotal = budgetTotals.budgeted + budgetTotals.carryover
                 val monthlyBudgetSpent = budgetTotals.spent
+                // Same month-end rebuild as the Reports Net Worth Trend (TODO 0.26).
+                val netWorthHistory: List<NetWorthPoint> =
+                    recentNetWorthHistory(accounts, holdings, allTransactions.map { it.transaction }, snapshots, today());
 
                 { state: DashboardUiState ->
                     state.copy(
@@ -160,7 +171,8 @@ class DashboardViewModel(
                         recentTransactions = recentTransactions,
                         spendingByCategory = spending,
                         monthlyBudgetSpent = monthlyBudgetSpent,
-                        monthlyBudgetTotal = monthlyBudgetTotal
+                        monthlyBudgetTotal = monthlyBudgetTotal,
+                        netWorthHistory = netWorthHistory
                     )
                 }
             }.collect { apply ->

@@ -26,6 +26,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.GoalWithProgress
+import com.financeapp.domain.model.NetWorthPoint
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +89,7 @@ fun DashboardScreen(
             items(enabledWidgets) { widget ->
                 when (widget.type) {
                     DashboardWidgetType.NET_WORTH -> {
-                        NetWorthWidget(totalBalance = uiState.totalBalance)
+                        NetWorthWidget(totalBalance = uiState.totalBalance, history = uiState.netWorthHistory)
                     }
                     DashboardWidgetType.ACCOUNTS_SUMMARY -> {
                         AccountsSummaryWidget(
@@ -118,7 +125,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun NetWorthWidget(totalBalance: Long) {
+private fun NetWorthWidget(totalBalance: Long, history: List<NetWorthPoint>) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -138,7 +145,37 @@ private fun NetWorthWidget(totalBalance: Long) {
                 modifier = Modifier,
                 showSign = false
             )
+            // A trend needs at least one past month-end next to today (TODO 2.8).
+            if (history.size >= 2) {
+                Spacer(Modifier.height(8.dp))
+                NetWorthSparkline(
+                    values = history.map { it.netWorth },
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                )
+            }
         }
+    }
+}
+
+/** Month-end net worth, oldest first, as a bare line scaled between its own low and high. */
+@Composable
+private fun NetWorthSparkline(values: List<Long>, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.semantics { contentDescription = "Net worth trend" }) {
+        val low = values.min()
+        val span = (values.max() - low).toFloat()
+        val stepX = size.width / (values.size - 1)
+        val inset = 2.dp.toPx()
+        val usable = size.height - 2 * inset
+        val path = Path()
+        values.forEachIndexed { i, v ->
+            // A flat history sits mid-height rather than dividing by zero.
+            val fraction = if (span == 0f) 0.5f else (v - low) / span
+            val x = i * stepX
+            val y = inset + usable * (1f - fraction)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, color = color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

@@ -9,6 +9,7 @@ import com.financeapp.data.repository.TransactionRepositoryImpl
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.DashboardWidget
 import com.financeapp.domain.model.DashboardWidgetType
+import com.financeapp.domain.model.NetWorthPoint
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.clearAllTables
 import com.financeapp.test.createTestDatabase
@@ -195,6 +196,44 @@ class DashboardViewModelWidgetsTest {
 
         assertEquals(-500_01L, vm.uiState.value.totalBalance)
         assertEquals(setOf("Checking" to 2_500_00L, "Visa" to -3_000_01L), vm.uiState.value.accounts.map { it.account.name to it.balance }.toSet())
+    }
+
+    @Test
+    fun `the net worth sparkline history runs month-end by month-end to today and follows new transactions`() = dashTest {
+        val checking = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+        transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = checking, amount = 1_000_00, date = LocalDate(2026, 4, 3)))
+        transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = checking, amount = -200_00, date = LocalDate(2026, 6, 2)))
+
+        val vm = newViewModel()
+        testScheduler.runCurrent()
+
+        assertEquals(
+            listOf(NetWorthPoint(2026, 4, 1_000_00), NetWorthPoint(2026, 5, 1_000_00), NetWorthPoint(2026, 6, 800_00)),
+            vm.uiState.value.netWorthHistory
+        )
+
+        transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = checking, amount = 50_00, date = LocalDate(2026, 5, 20)))
+        accounts.notifyBalancesChanged() // the app wires this to every transaction change
+        testScheduler.runCurrent()
+
+        assertEquals(
+            listOf(NetWorthPoint(2026, 4, 1_000_00), NetWorthPoint(2026, 5, 1_050_00), NetWorthPoint(2026, 6, 850_00)),
+            vm.uiState.value.netWorthHistory
+        )
+    }
+
+    @Test
+    fun `a long ledger keeps only the last twelve points for the sparkline`() = dashTest {
+        val checking = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+        transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = checking, amount = 10_00, date = LocalDate(2020, 1, 1)))
+
+        val vm = newViewModel()
+        testScheduler.runCurrent()
+
+        val history = vm.uiState.value.netWorthHistory
+        assertEquals(12, history.size)
+        assertEquals(NetWorthPoint(2025, 7, 10_00), history.first())
+        assertEquals(NetWorthPoint(2026, 6, 10_00), history.last())
     }
 
     @Test

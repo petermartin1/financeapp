@@ -28,6 +28,7 @@ import com.financeapp.domain.repository.TagRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.repository.PerformanceRepository
 import com.financeapp.domain.reporting.computeNetWorth
+import com.financeapp.domain.reporting.monthEndNetWorthHistory
 import com.financeapp.domain.reporting.incomeExpenseByMonth
 import com.financeapp.domain.reporting.incomeExpenseDetailByMonth
 import com.financeapp.ui.launchReporting
@@ -485,49 +486,15 @@ class ReportsViewModel(
     private suspend fun loadNetWorthReport(periodStart: LocalDate, periodEnd: LocalDate): NetWorthReport {
         val accounts = accountRepository.getAccountsWithBalances().first()
         val holdings = investmentRepository?.getPortfolio()?.first().orEmpty()
-        // Includes investment holdings, not just transaction balances (H8).
-        val currentNetWorth = computeNetWorth(accounts, holdings)
-        val currentHoldingsValue = currentNetWorth - accounts.sumOf { it.balance }
-
         val now = today()
-        val accountIds = accounts.map { it.account.id }.toSet()
         val transactions = transactionRepository
             .getTransactionsByDateRange(LocalDate(1970, 1, 1), now.plus(100, DateTimeUnit.YEAR)).first()
-            .filter { it.accountId in accountIds }
-            .sortedBy { it.date }
-
-        val currentMonth = LocalDate(now.year, now.month, 1)
-        val lastMonth = minOf(LocalDate(periodEnd.year, periodEnd.month, 1), currentMonth)
-        // A trend needs history, so even the 1- and 3-month periods show at least a year.
-        val windowStart = minOf(LocalDate(periodStart.year, periodStart.month, 1), lastMonth.minus(11, DateTimeUnit.MONTH))
-        val firstMonth = transactions.firstOrNull()
-            ?.let { LocalDate(it.date.year, it.date.month, 1) }
-            ?.let { maxOf(windowStart, minOf(it, lastMonth)) }
-            ?: lastMonth
-
-        val timeZone = TimeZone.currentSystemDefault()
         val snapshots = performanceRepository?.getPortfolioSnapshots(0L, Long.MAX_VALUE)?.first().orEmpty()
-            .sortedBy { it.date }
-
-        val history = mutableListOf<NetWorthPoint>()
-        var cash = 0L
-        var next = 0
-        var month = firstMonth
-        while (month < currentMonth && month <= lastMonth) {
-            val nextMonth = month.plus(1, DateTimeUnit.MONTH)
-            while (next < transactions.size && transactions[next].date < nextMonth) cash += transactions[next++].amount
-            val monthEndMs = nextMonth.atStartOfDayIn(timeZone).toEpochMilliseconds() - 1
-            val holdingsValue = snapshots.lastOrNull { it.date <= monthEndMs }?.totalValue ?: currentHoldingsValue
-            history += NetWorthPoint(year = month.year, month = month.monthNumber, netWorth = cash + holdingsValue)
-            month = nextMonth
-        }
-        if (lastMonth == currentMonth) {
-            history += NetWorthPoint(year = now.year, month = now.monthNumber, netWorth = currentNetWorth)
-        }
 
         return NetWorthReport(
-            history = history,
-            currentNetWorth = currentNetWorth
+            history = monthEndNetWorthHistory(accounts, holdings, transactions, snapshots, periodStart, periodEnd, now),
+            // Includes investment holdings, not just transaction balances (H8).
+            currentNetWorth = computeNetWorth(accounts, holdings)
         )
     }
 }
