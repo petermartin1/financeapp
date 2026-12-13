@@ -127,7 +127,7 @@ class ImportRepository(
     suspend fun previewQifFile(content: String): Result<ParsedImport> = withContext(ioDispatcher) {
         qifParser.parseSections(content).map { qifSections ->
             val sections = qifSections.mapIndexed { i, s ->
-                ImportSection(s.accountName ?: "Account ${i + 1}", null, s.transactions, s.skippedRows)
+                ImportSection(s.accountName ?: "Account ${i + 1}", null, s.transactions, s.skippedRows, s.investmentTransactions)
             }
             when (sections.size) {
                 0 -> ParsedImport(emptyList(), 0)
@@ -151,6 +151,12 @@ class ImportRepository(
         accountId: Long
     ): Result<ImportSummary> = withContext(ioDispatcher) {
         val parsed = qifParser.parseDetailed(content).getOrElse { return@withContext Result.failure(it) }
+        // A brokerage account's export (!Type:Invst) is applied as trades (TODO 3.7).
+        if (parsed.transactions.isEmpty() && parsed.investmentTransactions.isNotEmpty()) {
+            return@withContext importInvestmentTransactions(parsed.investmentTransactions, accountId).map {
+                it.copy(totalInFile = it.totalInFile + parsed.skippedRows, errors = it.errors + parsed.skippedRows)
+            }
+        }
         importTransactions(parsed.transactions, accountId, skippedRows = parsed.skippedRows)
     }
 
@@ -174,12 +180,26 @@ class ImportRepository(
      * Imports a statement with no user in the loop (bank sync). Payees resolve the way a reviewed
      * file import does: a remembered alias picks its payee and preferred category, then the payee's
      * default category, then a confident prediction; unknown names become new payees. All writes
-     * happen in one DB transaction via [importWithMappings]. (TODO 0.17)
+     * happen in one DB transaction via [importWithMappings]. (TODO 0.17) A brokerage-only statement
+     * (INVSTMTRS) goes through [importInvestmentTransactions] instead (TODO 3.7).
      */
     suspend fun importOfxFileUnattended(
         content: String,
         accountId: Long
     ): Result<ImportSummary> = withContext(ioDispatcher) {
+        // A brokerage connection's statement is applied as trades, income and cash rows, the same
+        // way a reviewed brokerage file is, not just its cash rows (TODO 3.7).
+        val investment = ofxParser.parseInvestmentStatements(content).getOrElse { return@withContext Result.failure(it) }
+        if (investment.isNotEmpty() && !ofxParser.hasBankStatements(content)) {
+            val statement = investment.singleOrNull() ?: return@withContext Result.failure(
+                ImportError.ParseError("This statement has ${investment.size} brokerage accounts. Import one account at a time.")
+            )
+            currencyMismatch(statement.account.currency, accountId)?.let { return@withContext Result.failure(it) }
+            val skipped = statement.skippedTransactions
+            return@withContext importInvestmentTransactions(statement.transactions, accountId).map {
+                it.copy(totalInFile = it.totalInFile + skipped, errors = it.errors + skipped)
+            }
+        }
         val parsed = ofxParser.parse(content).getOrElse { return@withContext Result.failure(it) }
         currencyMismatch(parsed.account.currency, accountId)?.let { return@withContext Result.failure(it) }
         val mappings = unattendedMappings(parsed.transactions).getOrElse { return@withContext Result.failure(it) }

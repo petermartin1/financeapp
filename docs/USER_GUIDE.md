@@ -32,9 +32,17 @@ You can also **drag a file onto the window** from anywhere in the app. It opens 
 
 You always get a preview before anything is saved. Rows that can't be read are counted and skipped. Duplicates (by the file's own transaction IDs) are skipped, so re-importing an overlapping statement is safe. Imported rows are categorized automatically from your past choices, and you can review how payee names map before importing. When it finishes you get a summary of imported rows, duplicates skipped and any that were matched to scheduled entries.
 
-**Brokerage OFX:** buys, sells, reinvested dividends, income and cash rows update the account's holdings, lots and cash. The preview shows each row as "Buy 10 AAPL", "Dividend" and so on.
+**Brokerage OFX and QIF:** buys, sells, reinvested dividends, income, cash rows, stock splits, returns of capital and shares transferred in or out update the account's holdings, lots and cash. The preview shows each row as "Buy 10 AAPL", "Dividend", "Split AAPL 2-for-1" and so on.
 
-**Connections** supports OFX Direct Connect for banks that offer it. Logins are kept in your operating system's keystore, not in the database.
+- A **split** multiplies the shares of the lots held before it and keeps their cost. Cash paid for a fractional share is recorded as a sale of that fraction.
+- A **return of capital** lowers the cost of the lots held (by their shares) and is deposited to the cash, not counted as income.
+- **Shares transferred in** become a lot at the cost basis and original purchase date the file gives. **Shares transferred out** leave the oldest lots first and are not a sale.
+- Splits and share transfers appear in the register with no amount.
+- Rows that can't be applied are listed and skipped, for example a sale or split of shares you haven't entered, or a return of capital larger than their cost. Import the file again once the earlier history is entered and they apply.
+- A **Quicken QIF** export of an investment account (`!Type:Invst`) imports the same way. Securities get the ticker from the file's security list, or keep their name when it has none. Actions that move cash from or to another account (BuyX, SellX, DivX, XIn, XOut and so on) also add that transfer to the cash.
+- Options, journal entries and employee stock grants aren't imported yet and are counted as skipped.
+
+**Connections** supports OFX Direct Connect for banks that offer it. Syncing a brokerage account applies its trades, income and cash the same way as importing a brokerage OFX file. Logins are kept in your operating system's keystore, not in the database.
 
 ## 5. The register
 
@@ -86,7 +94,7 @@ The **Forecast** tab projects each account's balance over the next 30, 60 or 90 
 On **Investments**, add holdings by hand (symbol, shares, total cost basis, acquisition date) or import a brokerage OFX file. The tabs are Holdings, Allocation and Performance. **Refresh Prices** fetches quotes from Yahoo Finance, the only feature that goes online besides Direct Connect. You can also set a price by hand with **Update Price**.
 
 - **Lots:** each holding is a set of purchase lots (**Manage Lots**). Edit a lot's shares, cost basis and date, or add one.
-- **Sells:** **Sell Shares** records a sale with the date, shares sold and proceeds after fees. It sells the oldest lots first (FIFO) or from a lot you choose, and can deposit the proceeds to the account's cash. The realized gain is stored and appears in the Capital Gains report. A mistaken sale can be reversed with **Undo** on its row in Manage Lots: the shares and cost go back into their lots and the "Sell" deposit is removed. A sale whose deposit has been reconciled must be unreconciled first.
+- **Sells:** **Sell Shares** records a sale with the date, shares sold and proceeds after fees. It sells the oldest lots first (FIFO) or from a lot you choose, and can deposit the proceeds to the account's cash. The realized gain is stored and appears in the Capital Gains report. A mistaken sale can be reversed with **Undo** on its row in Manage Lots: the shares and cost go back into their lots and the "Sell" deposit is removed. A sale whose deposit has been reconciled must be unreconciled first. A sale followed by an imported split or return of capital of the same security can't be undone.
 - **Allocation and rebalancing:** the Allocation tab shows your mix. Set a **target %** for each holding. When the targets total 100% it shows each holding's drift and the buy or sell amount that would restore your targets. Uninvested cash in your investment accounts is counted as a **Cash** row with its own target (with no cash target, the plan suggests investing it). Set a **Minimum trade** to hold back suggestions smaller than that amount.
 - **Performance:** create snapshots to track portfolio value over time, with the best and worst performers.
 

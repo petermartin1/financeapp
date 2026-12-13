@@ -26,6 +26,7 @@ import com.financeapp.data.fileimport.DateFormat
 import com.financeapp.data.fileimport.ImportedTransaction
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.ImportedInvestmentTransaction
+import com.financeapp.domain.model.formatSplitRatio
 import com.financeapp.domain.model.InvestmentAction
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -465,11 +466,15 @@ private fun InvestmentPreviewItem(row: ImportedInvestmentTransaction) {
             row.symbol
         ).joinToString(" ")
         InvestmentAction.CASH -> row.memo ?: "Cash"
+        InvestmentAction.SPLIT -> "Split ${row.symbol} ${formatSplitRatio(row.splitRatio ?: 1.0)}"
+        InvestmentAction.RETURN_OF_CAPITAL -> "Return of capital ${row.symbol}"
+        InvestmentAction.SHARES_IN -> "Shares in $shares ${row.symbol}"
+        InvestmentAction.SHARES_OUT -> "Shares out $shares ${row.symbol}"
     }
     // The change to the account's cash: a reinvestment's income buys the shares, so it nets to zero.
     val cash = when (row.action) {
         InvestmentAction.BUY -> -row.amount
-        InvestmentAction.REINVEST -> 0L
+        InvestmentAction.REINVEST, InvestmentAction.SHARES_IN, InvestmentAction.SHARES_OUT -> 0L
         else -> row.amount
     }
     Row(

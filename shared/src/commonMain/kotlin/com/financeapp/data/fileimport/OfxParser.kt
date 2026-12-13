@@ -55,8 +55,8 @@ class OfxParser {
     /**
      * Parses every brokerage statement (INVSTMTRS) in the file (TODO 3.3): buys, sells, income,
      * reinvestments and cash rows, with securities named by the ticker from the file's SECLIST
-     * (the CUSIP when it has none). Other activity (transfers in kind, splits, options) is counted
-     * as skipped. A file with no brokerage statement yields an empty list.
+     * (the CUSIP when it has none), plus splits, returns of capital and transfers in kind (TODO
+     * 3.7). Other activity (options, journal rows, expenses) is counted as skipped. A file with no brokerage statement yields an empty list.
      */
     fun parseInvestmentStatements(content: String): Result<List<InvestmentStatement>> {
         if (!content.contains("<INVSTMTRS>", ignoreCase = true)) return Result.success(emptyList())
@@ -117,14 +117,34 @@ class OfxParser {
             kind.startsWith("SELL") -> InvestmentAction.SELL
             kind == "INCOME" -> InvestmentAction.INCOME
             kind == "REINVEST" -> InvestmentAction.REINVEST
+            kind == "SPLIT" || kind == "RETOFCAP" || kind == "TRANSFER" -> null
             else -> return null
         }
         val fitId = extractTag(block, "FITID")?.ifEmpty { null } ?: return null
         val date = parseOfxDate(extractTag(block, "DTTRADE") ?: return null)
-        val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
         val securityId = extractTag(block, "UNIQUEID")?.ifEmpty { null }
         val security = securityId?.let { securities[it] }
         val symbol = security?.ticker ?: securityId
+        val memo = extractTag(block, "MEMO")?.ifEmpty { null }
+        if (action == null) {
+            // Splits, returns of capital and transfers in kind (TODO 3.7); all need a security.
+            if (symbol == null) return null
+            return when (kind) {
+                "SPLIT" -> parseSplit(block)?.let { (ratio, newUnits, cashInLieu) ->
+                    ImportedInvestmentTransaction(
+                        fitId, date, InvestmentAction.SPLIT, symbol, security?.name, newUnits, cashInLieu,
+                        memo = memo, splitRatio = ratio
+                    )
+                }
+                "RETOFCAP" -> {
+                    val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
+                    if (total <= 0L) return null
+                    ImportedInvestmentTransaction(fitId, date, InvestmentAction.RETURN_OF_CAPITAL, symbol, security?.name, 0.0, total, memo = memo)
+                }
+                else -> parseTransfer(block, fitId, date, symbol, security?.name, memo)
+            }
+        }
+        val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
         val needsShares = action != InvestmentAction.INCOME
         val shares = if (needsShares) {
             val units = extractTag(block, "UNITS")?.toDoubleOrNull()?.let { kotlin.math.abs(it) } ?: return null
@@ -142,8 +162,52 @@ class OfxParser {
             shares = shares,
             amount = amount,
             incomeType = extractTag(block, "INCOMETYPE")?.ifEmpty { null },
-            memo = extractTag(block, "MEMO")?.ifEmpty { null }
+            memo = memo
         )
+    }
+
+    /**
+     * A SPLIT row's new-per-old ratio (NUMERATOR/DENOMINATOR, else NEWUNITS/OLDUNITS), its
+     * post-split share count (0 if absent) and any cash in lieu (FRACCASH, in cents). Null when no
+     * usable ratio is given.
+     */
+    private fun parseSplit(block: String): Triple<Double, Double, Long>? {
+        fun number(tag: String) = extractTag(block, tag)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        val numerator = number("NUMERATOR")
+        val denominator = number("DENOMINATOR")
+        val oldUnits = number("OLDUNITS")
+        val newUnits = number("NEWUNITS")
+        val ratio = when {
+            numerator != null && denominator != null && numerator > 0.0 && denominator > 0.0 -> numerator / denominator
+            oldUnits != null && newUnits != null && oldUnits > 0.0 && newUnits > 0.0 -> newUnits / oldUnits
+            else -> return null
+        }
+        val cashInLieu = extractTag(block, "FRACCASH")?.let { parseAmount(it) ?: return null }?.let { kotlin.math.abs(it) } ?: 0L
+        return Triple(ratio, newUnits?.takeIf { it > 0.0 } ?: 0.0, cashInLieu)
+    }
+
+    /**
+     * A TRANSFER row: shares moved in (with their total cost, from the per-share AVGCOSTBASIS, and
+     * the original DTPURCHASE) or out. A transfer in with no cost basis is unreadable (null) rather
+     * than given a zero cost.
+     */
+    private fun parseTransfer(
+        block: String, fitId: String, date: LocalDate, symbol: String, name: String?, memo: String?
+    ): ImportedInvestmentTransaction? {
+        val units = extractTag(block, "UNITS")?.toBigDecimalOrNull()?.abs()?.takeIf { it.signum() > 0 } ?: return null
+        return when (extractTag(block, "TFERACTION")?.uppercase()) {
+            "IN" -> {
+                val perShare = extractTag(block, "AVGCOSTBASIS")?.replace(",", "")?.toBigDecimalOrNull() ?: return null
+                if (perShare.signum() < 0) return null
+                val cost = perShare.multiply(units).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
+                val purchased = extractTag(block, "DTPURCHASE")?.let { runCatching { parseOfxDate(it) }.getOrNull() }
+                ImportedInvestmentTransaction(
+                    fitId, date, InvestmentAction.SHARES_IN, symbol, name, units.toDouble(), cost, memo = memo, acquiredDate = purchased
+                )
+            }
+            "OUT" -> ImportedInvestmentTransaction(fitId, date, InvestmentAction.SHARES_OUT, symbol, name, units.toDouble(), 0L, memo = memo)
+            else -> null
+        }
     }
 
     private fun parseStatement(block: String, isCreditCard: Boolean): ImportResult {
@@ -184,7 +248,9 @@ class OfxParser {
             // Brokerage statements (INVSTMTRS) and their security list (TODO 3.3)
             "BROKERID", "DTTRADE", "DTSETTLE", "UNIQUEID", "UNIQUEIDTYPE", "TICKER", "SECNAME", "UNITS",
             "UNITPRICE", "COMMISSION", "FEES", "TAXES", "LOAD", "TOTAL", "INCOMETYPE", "SUBACCTSEC",
-            "SUBACCTFUND", "BUYTYPE", "SELLTYPE", "TFERACTION", "POSTYPE", "MARKUP", "MARKDOWN", "WITHHOLDING"
+            "SUBACCTFUND", "BUYTYPE", "SELLTYPE", "TFERACTION", "POSTYPE", "MARKUP", "MARKDOWN", "WITHHOLDING",
+            // Splits and transfers in kind (TODO 3.7)
+            "OLDUNITS", "NEWUNITS", "NUMERATOR", "DENOMINATOR", "FRACCASH", "AVGCOSTBASIS", "DTPURCHASE"
         )
 
         for (tag in tagsToClose) {

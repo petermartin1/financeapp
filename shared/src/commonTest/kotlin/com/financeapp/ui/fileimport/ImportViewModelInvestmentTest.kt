@@ -136,4 +136,29 @@ class ImportViewModelInvestmentTest {
 
         assertEquals(emptyList(), state.previewInvestmentTransactions)
     }
+
+    @Test
+    fun `a Quicken QIF brokerage export imports its trades like a brokerage OFX`() = runTest(dispatcher) {
+        open()
+        vm.selectFormat(ImportFormat.QIF)
+        val qif = "!Type:Security\nNApple Inc\nSAAPL\n^\n!Type:Invst\n" +
+            "D01/02'24\nNXIn\nT2,000.00\nL[Checking]\n^\n" +
+            "D01/05'24\nNBuy\nYApple Inc\nQ10\nT1,501.00\n^\n" +
+            "D03/01'24\nNStkSplit\nYApple Inc\nQ20\n^\n"
+
+        vm.previewFile(qif)
+        advanceUntilIdle()
+        assertEquals(listOf(InvestmentAction.CASH, InvestmentAction.BUY, InvestmentAction.SPLIT), state.previewInvestmentTransactions.map { it.action })
+
+        vm.confirmImport()
+        advanceUntilIdle()
+
+        assertNull(state.error)
+        assertEquals(PayeeMappingStep.None, state.payeeMappingStep)
+        assertEquals(3, state.lastImportSummary!!.imported)
+        val holding = stack.investmentRepository.getHoldingsByAccount(accountId).first().single()
+        assertEquals("AAPL", holding.symbol)
+        assertEquals(20.0, holding.shares, 1e-9)
+        assertEquals(1501_00L, holding.costBasis)
+    }
 }
