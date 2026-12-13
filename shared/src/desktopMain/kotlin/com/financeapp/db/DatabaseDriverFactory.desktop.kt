@@ -174,6 +174,16 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: Form 8949 covered flag on recorded sales (TODO 3.6). Existing sales
+                // start as basis not reported (box B/E) until the user marks them.
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS covered BOOLEAN DEFAULT FALSE NOT NULL")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 

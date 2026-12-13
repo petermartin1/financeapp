@@ -41,11 +41,31 @@ data class LotSale(
      */
     val saleGroupId: Long? = null,
     /** The "Sell SYMBOL" cash credit written with the sale, if the proceeds were deposited (TODO 3.5). */
-    val cashTransactionId: Long? = null
+    val cashTransactionId: Long? = null,
+    /** The lot the shares came from (TODO 3.5); null for a sale recorded before undo support. */
+    val lotId: Long? = null,
+    /**
+     * Whether the broker reported this sale's cost basis to the IRS (a "covered" security, Form
+     * 8949 box A or D). Off by default, so the sale goes in box B or E until the user checks their
+     * Form 1099-B and says otherwise (TODO 3.6).
+     */
+    val covered: Boolean = false
 ) {
     /** Realized gain (negative for a loss), in cents. */
     val gainLoss: Long get() = proceeds - costBasis
 }
+
+/**
+ * A purchase lot still held, with its holding's account and symbol (TODO 3.6): together with the
+ * recorded sales these are every purchase, which the wash-sale rule matches against.
+ */
+data class HeldLot(
+    val lotId: Long,
+    val accountId: Long,
+    val symbol: String,
+    val acquiredDate: Long,
+    val shares: Double
+)
 
 data class LotAnalytics(
     val lot: HoldingLot,

@@ -104,16 +104,70 @@ enum class GainTerm(val label: String) {
     LONG("Long-term")
 }
 
-/** One recorded lot sale in a [CapitalGainsReport], with its calendar dates and holding term. */
+/**
+ * The Form 8949 box a sale is reported in (TODO 3.6): A/D when the broker reported the basis to the
+ * IRS (covered), B/E when it didn't. Boxes C and F (no Form 1099-B at all) aren't offered.
+ */
+enum class Form8949Box(val label: String) {
+    A("Box A: short-term, basis reported to the IRS"),
+    B("Box B: short-term, basis not reported to the IRS"),
+    D("Box D: long-term, basis reported to the IRS"),
+    E("Box E: long-term, basis not reported to the IRS");
+
+    companion object {
+        fun of(term: GainTerm, covered: Boolean): Form8949Box = when (term) {
+            GainTerm.SHORT -> if (covered) A else B
+            GainTerm.LONG -> if (covered) D else E
+        }
+    }
+}
+
+/** Shares bought within 30 days of a loss sale that took (part of) its disallowed loss (TODO 3.6). */
+data class WashSaleReplacement(
+    val accountId: Long,
+    val acquired: LocalDate,
+    val shares: Double,
+    /** The part of the loss disallowed by these shares and added to their basis, in cents. */
+    val disallowed: Long
+)
+
+/**
+ * One recorded lot sale in a [CapitalGainsReport], with its calendar dates and holding term. A sale
+ * of shares that took a wash-sale adjustment is split into a row per adjustment (TODO 3.6), so
+ * [shares], [proceeds] and [costBasis] are this row's part of [sale].
+ */
 data class RealizedGain(
     val sale: LotSale,
     val accountName: String,
+    /** Where the holding period starts: the purchase date, moved earlier by a wash sale's carried-over period. */
     val acquired: LocalDate,
     val sold: LocalDate,
-    val term: GainTerm
+    val term: GainTerm,
+    val shares: Double = sale.shares,
+    val proceeds: Long = sale.proceeds,
+    /** Cost basis in cents, including [basisAdjustment]. */
+    val costBasis: Long = sale.costBasis,
+    /** When the shares were actually bought. */
+    val purchased: LocalDate = acquired,
+    /** Loss disallowed on an earlier wash sale and added to these shares' basis, in cents. */
+    val basisAdjustment: Long = 0,
+    /** This sale's loss disallowed as a wash sale (Form 8949 code W, column g), in cents; 0 when none. */
+    val washSaleDisallowed: Long = 0,
+    /** The purchases the disallowed loss went to. */
+    val washReplacements: List<WashSaleReplacement> = emptyList(),
+    /** Which row of [sale] this is, when it was split. */
+    val piece: Int = 0
 ) {
-    /** Proceeds minus cost basis, in cents (negative for a loss). */
-    val gainLoss: Long get() = sale.gainLoss
+    /** Proceeds minus cost basis plus any disallowed loss, in cents (negative for a loss): Form 8949 column h. */
+    val gainLoss: Long get() = proceeds - costBasis + washSaleDisallowed
+
+    val box: Form8949Box get() = Form8949Box.of(term, sale.covered)
+
+    /** The Form 8949 column f adjustment code: "W" for a wash sale. */
+    val code: String get() = if (washSaleDisallowed > 0) "W" else ""
+
+    /** A key unique within the report. */
+    val key: String get() = "sale-${sale.id}-$piece"
 }
 
 /** The sales of one tax year (the sale's calendar year), oldest first. */
@@ -124,8 +178,9 @@ data class CapitalGainsYear(
     val shortTermGain: Long get() = sales.filter { it.term == GainTerm.SHORT }.sumOf { it.gainLoss }
     val longTermGain: Long get() = sales.filter { it.term == GainTerm.LONG }.sumOf { it.gainLoss }
     val totalGain: Long get() = sales.sumOf { it.gainLoss }
-    val proceeds: Long get() = sales.sumOf { it.sale.proceeds }
-    val costBasis: Long get() = sales.sumOf { it.sale.costBasis }
+    val proceeds: Long get() = sales.sumOf { it.proceeds }
+    val costBasis: Long get() = sales.sumOf { it.costBasis }
+    val washSaleDisallowed: Long get() = sales.sumOf { it.washSaleDisallowed }
 }
 
 /** Realized gains and losses of the sales made in [range], newest tax year first (TODO 3.2). */
@@ -136,6 +191,7 @@ data class CapitalGainsReport(
     val shortTermGain: Long get() = years.sumOf { it.shortTermGain }
     val longTermGain: Long get() = years.sumOf { it.longTermGain }
     val totalGain: Long get() = years.sumOf { it.totalGain }
+    val washSaleDisallowed: Long get() = years.sumOf { it.washSaleDisallowed }
 }
 
 /**

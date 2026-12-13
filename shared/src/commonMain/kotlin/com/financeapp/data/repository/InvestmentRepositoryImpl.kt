@@ -19,6 +19,7 @@ import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.model.InvestmentAction
 import com.financeapp.domain.model.InvestmentImportResult
 import com.financeapp.domain.model.LotSale
+import com.financeapp.domain.model.HeldLot
 import com.financeapp.domain.model.SecurityPrice
 import com.financeapp.domain.repository.InvestmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -387,6 +388,30 @@ class InvestmentRepositoryImpl(
         }
     }
 
+    override suspend fun getAllHeldLots(): List<HeldLot> = withContext(ioDispatcher) {
+        transaction(database) {
+            HoldingLots.innerJoin(Holdings, { holdingId }, { Holdings.id })
+                .selectAll()
+                .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
+                .map {
+                    HeldLot(
+                        lotId = it[HoldingLots.id].value.toLong(),
+                        accountId = it[Holdings.accountId].value.toLong(),
+                        symbol = it[Holdings.symbol],
+                        acquiredDate = it[HoldingLots.acquiredDate],
+                        shares = it[HoldingLots.shares]
+                    )
+                }
+        }
+    }
+
+    override suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit = withContext(ioDispatcher) {
+        transaction(database) {
+            LotSales.update({ LotSales.id eq saleId.toInt() }) { it[LotSales.covered] = covered }
+        }
+        notifySalesChanged()
+    }
+
     override suspend fun importInvestmentTransactions(
         accountId: Long,
         rows: List<ImportedInvestmentTransaction>
@@ -639,7 +664,8 @@ class InvestmentRepositoryImpl(
                 shares = take,
                 costBasis = cost,
                 proceeds = lotProceeds,
-                lotPurpose = lot[HoldingLots.purpose]
+                lotPurpose = lot[HoldingLots.purpose],
+                lotId = lot[HoldingLots.id].value.toLong()
             )
             val saleId = LotSales.insert {
                 it[LotSales.accountId] = accountId
@@ -716,7 +742,9 @@ class InvestmentRepositoryImpl(
         proceeds = this[LotSales.proceeds],
         lotPurpose = this[LotSales.lotPurpose],
         saleGroupId = this[LotSales.saleGroupId]?.toLong(),
-        cashTransactionId = this[LotSales.cashTransactionId]?.toLong()
+        cashTransactionId = this[LotSales.cashTransactionId]?.toLong(),
+        lotId = this[LotSales.lotId]?.toLong(),
+        covered = this[LotSales.covered]
     )
 
     private fun ResultRow.toPriceDomain(): SecurityPrice {

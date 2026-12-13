@@ -16,6 +16,8 @@ import com.financeapp.domain.reporting.spendingReportCsv
 import com.financeapp.domain.reporting.buildCapitalGainsReport
 import com.financeapp.domain.reporting.capitalGainsCsv
 import com.financeapp.domain.reporting.capitalGainsFileName
+import com.financeapp.domain.reporting.capitalGainsTxf
+import com.financeapp.domain.reporting.capitalGainsTxfFileName
 import com.financeapp.domain.reporting.buildYearOverYear
 import com.financeapp.domain.reporting.expandSpendingLines
 import com.financeapp.domain.reporting.previousYearRange
@@ -383,12 +385,51 @@ class ReportsViewModel(
     }
 
     private suspend fun loadCapitalGains(range: ReportDateRange): CapitalGainsReport {
-        val sales = investmentRepository?.getAllSales().orEmpty()
+        val investments = investmentRepository ?: return CapitalGainsReport(range = range)
+        val sales = investments.getAllSales()
         if (sales.isEmpty()) return CapitalGainsReport(range = range)
         // By id rather than getAllAccounts(), whose cached list can still be empty right after start-up.
         val accountNames = sales.map { it.accountId }.distinct()
             .associateWith { accountRepository.getAccountById(it)?.name.orEmpty() }
-        return buildCapitalGainsReport(range, sales, accountNames)
+        // Lots still held can be wash-sale replacements (TODO 3.6).
+        return buildCapitalGainsReport(range, sales, accountNames, investments.getAllHeldLots())
+    }
+
+    /**
+     * Marks the sale row [saleId] as having its basis reported to the IRS on Form 1099-B (Form
+     * 8949 box A/D) or not (box B/E), then reloads the report (TODO 3.6).
+     */
+    fun setSaleCovered(saleId: Long, covered: Boolean) {
+        val investments = investmentRepository ?: return
+        scope.launch {
+            try {
+                investments.setSaleCovered(saleId, covered)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppErrorBus.report("Couldn't change the sale's Form 8949 box.", e)
+                return@launch
+            }
+            loadReport()
+        }
+    }
+
+    /**
+     * Saves the shown capital-gains report as a TXF file for tax software through [save] (TODO
+     * 3.6). A TXF file is imported into one tax year's return, so a report with sales from more
+     * than one year isn't saved and [ReportsUiState.exportMessage] says why.
+     */
+    fun exportCapitalGainsTxf(save: (content: String, filename: String) -> SaveOutcome) {
+        val report = _uiState.value.capitalGainsReport
+        val range = report.range ?: return
+        if (report.years.isEmpty()) return
+        if (report.years.size > 1) {
+            _uiState.value = _uiState.value.copy(
+                exportMessage = "TXF holds one tax year. Pick Last Year or dates within one year."
+            )
+            return
+        }
+        saveExport(save, capitalGainsTxf(report, today()), capitalGainsTxfFileName(range), "Couldn't save the TXF file.")
     }
 
     /**

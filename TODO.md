@@ -89,9 +89,13 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 ## 3. Investments
 
 - [ ] **3.6 Low — Capital-gains report follow-ups (after 3.2).** Reports > Capital Gains
-      lists each lot sale as short- or long-term by tax year, with a CSV export. Not done: wash-sale
-      adjustments (a loss disallowed by a repurchase within 30 days), the Form 8949 box
-      (covered/noncovered basis) and a TXF export for tax software.
+      lists each lot sale by tax year with wash-sale adjustments (code W, same symbol bought within
+      30 days in any account), its Form 8949 box (A/B/D/E from a per-sale "basis reported" flag,
+      off by default), and CSV and TXF v042 exports. Not done: the wash-sale basis and holding
+      period show only in the report, not on the lot in Manage Lots or in holding cost/gain; the
+      covered flag is per sale, not set on the lot or read from an imported 1099-B; boxes C/F (no
+      1099-B); IRA repurchases (loss permanently disallowed) and "substantially identical" beyond
+      the same symbol.
 - [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Import &gt; OFX/QFX now reads
       `INVSTMTRS` statements: buys add lots, sells draw lots down FIFO (a sale of shares not held is listed
       and skipped until the purchase is entered), income and reinvestments credit "Dividend/Interest Income",

@@ -6,6 +6,7 @@ import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.TagRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
+import com.financeapp.domain.model.Form8949Box
 import com.financeapp.domain.model.GainTerm
 import com.financeapp.domain.model.ReportDateRange
 import com.financeapp.domain.model.ReportPeriod
@@ -140,7 +141,7 @@ class ReportsViewModelCapitalGainsTest {
         vm.exportCapitalGains { content, name -> saved = content to name; SaveOutcome.SAVED }
 
         assertEquals("capital-gains-2025.csv", saved?.second)
-        assertTrue(saved!!.first.contains("2025,Long-term,VTI,Brokerage,10,2023-01-10,2025-06-01,2000.00,1000.00,1000.00"))
+        assertTrue(saved!!.first.contains("2025,Long-term,VTI,Brokerage,10,2023-01-10,2025-06-01,2000.00,1000.00,1000.00,E,,"))
         assertEquals("Saved capital-gains-2025.csv", vm.uiState.value.exportMessage)
 
         vm.exportCapitalGains { _, _ -> SaveOutcome.FAILED }
@@ -149,5 +150,97 @@ class ReportsViewModelCapitalGainsTest {
         // Another tab doesn't show this tab's export result.
         vm.setReportType(ReportType.TAX_SUMMARY)
         assertNull(vm.uiState.value.exportMessage)
+    }
+
+    // TODO 3.6
+
+    @Test
+    fun `a loss bought back within 30 days in another account is a wash sale`() = runTest(dispatcher, timeout = 10.seconds) {
+        val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+        val joint = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Joint"))
+        val holding = investments.addHoldingPurchase(
+            brokerage, "VTI", null, 10.0, 1_000_00, LocalDate(2025, 1, 2).toStoredMillis(), null, null
+        )
+        investments.sellShares(holding, 10.0, 800_00, LocalDate(2025, 3, 1).toStoredMillis())
+        investments.addHoldingPurchase(joint, "VTI", null, 10.0, 700_00, LocalDate(2025, 3, 10).toStoredMillis(), null, null)
+
+        val vm = newViewModel()
+        vm.setReportType(ReportType.CAPITAL_GAINS)
+        vm.setPeriod(ReportPeriod.LAST_YEAR)
+        settle()
+
+        val gain = vm.uiState.value.capitalGainsReport.years.single().sales.single()
+        assertEquals(200_00L, gain.washSaleDisallowed)
+        assertEquals("W", gain.code)
+        assertEquals(0L, gain.gainLoss)
+        assertEquals(200_00L, vm.uiState.value.capitalGainsReport.washSaleDisallowed)
+    }
+
+    @Test
+    fun `the shares kept from the lot that was sold are not a replacement`() = runTest(dispatcher, timeout = 10.seconds) {
+        val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+        val holding = investments.addHoldingPurchase(
+            brokerage, "VTI", null, 10.0, 1_000_00, LocalDate(2025, 1, 2).toStoredMillis(), null, null
+        )
+        investments.sellShares(holding, 5.0, 400_00, LocalDate(2025, 1, 20).toStoredMillis())
+
+        val vm = newViewModel()
+        vm.setReportType(ReportType.CAPITAL_GAINS)
+        vm.setPeriod(ReportPeriod.LAST_YEAR)
+        settle()
+
+        val gain = vm.uiState.value.capitalGainsReport.years.single().sales.single()
+        assertEquals(0L, gain.washSaleDisallowed)
+        assertEquals(-100_00L, gain.gainLoss)
+    }
+
+    @Test
+    fun `a sale starts as basis not reported and can be marked covered`() = runTest(dispatcher, timeout = 10.seconds) {
+        val holding = brokerageHolding()
+        investments.sellShares(holding, 15.0, 3_000_00, LocalDate(2025, 6, 1).toStoredMillis())
+        val vm = newViewModel()
+        vm.setReportType(ReportType.CAPITAL_GAINS)
+        vm.setPeriod(ReportPeriod.LAST_YEAR)
+        settle()
+        val sales = vm.uiState.value.capitalGainsReport.years.single().sales
+        assertEquals(listOf(Form8949Box.E, Form8949Box.B), sales.map { it.box })
+
+        vm.setSaleCovered(sales[1].sale.id, true)
+        settle()
+
+        assertEquals(
+            listOf(Form8949Box.E, Form8949Box.A),
+            vm.uiState.value.capitalGainsReport.years.single().sales.map { it.box }
+        )
+        assertEquals(listOf(false, true), investments.getAllSales().map { it.covered })
+    }
+
+    @Test
+    fun `exporting TXF saves one tax year's sales for tax software`() = runTest(dispatcher, timeout = 10.seconds) {
+        val holding = brokerageHolding()
+        investments.sellShares(holding, 15.0, 3_000_00, LocalDate(2025, 6, 1).toStoredMillis())
+        investments.sellShares(holding, 1.0, 200_00, LocalDate(2026, 3, 1).toStoredMillis())
+        val vm = newViewModel()
+        vm.setReportType(ReportType.CAPITAL_GAINS)
+        vm.setPeriod(ReportPeriod.LAST_YEAR)
+        settle()
+
+        var saved: Pair<String, String>? = null
+        vm.exportCapitalGainsTxf { content, name -> saved = content to name; SaveOutcome.SAVED }
+        assertEquals("capital-gains-2025.txf", saved?.second)
+        assertTrue(saved!!.first.startsWith("V042\r\nAFinance App\r\nD12/12/2026\r\n^\r\n"))
+        assertTrue(saved!!.first.contains("TD\r\nN713\r\nC1\r\nL1\r\nP10 VTI\r\nD01/10/2023\r\nD06/01/2025\r\n$1000.00\r\n$2000.00\r\n^"))
+        assertEquals("Saved capital-gains-2025.txf", vm.uiState.value.exportMessage)
+
+        // Tax software imports one tax year: a report spanning two isn't exported.
+        vm.setPeriod(ReportPeriod.ALL_TIME)
+        settle()
+        saved = null
+        vm.exportCapitalGainsTxf { content, name -> saved = content to name; SaveOutcome.SAVED }
+        assertNull(saved)
+        assertEquals(
+            "TXF holds one tax year. Pick Last Year or dates within one year.",
+            vm.uiState.value.exportMessage
+        )
     }
 }

@@ -1,0 +1,215 @@
+package com.financeapp.domain.reporting
+
+import com.financeapp.domain.model.HeldLot
+import com.financeapp.domain.model.LotSale
+import com.financeapp.domain.model.RealizedGain
+import com.financeapp.domain.model.WashSaleReplacement
+import com.financeapp.domain.time.toCalendarDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+/** Days either side of a loss sale in which buying the same security makes it a wash sale. */
+const val WASH_SALE_WINDOW_DAYS = 30
+
+/** Share counts are doubles; differences smaller than this are rounding noise. */
+private const val SHARE_EPSILON = 1e-9
+
+/** "Substantially identical" is taken to mean the same symbol, ignoring case and spaces. */
+private fun symbolKey(symbol: String): String = symbol.trim().uppercase()
+
+/** The purchase a sale row's shares came from: its lot, or the row itself when it has no lot link. */
+private fun purchaseKey(sale: LotSale): Long = sale.lotId ?: -sale.id
+
+/** A disallowed loss attached to some of a purchase's shares until they are sold. */
+private class Tranche(var shares: Double, var adjustment: Long, val holdingStart: LocalDate)
+
+/** One purchase lot: the shares still held plus every share sold from it. */
+private class Purchase(
+    val key: Long,
+    val accountId: Long,
+    val symbol: String,
+    val acquired: LocalDate,
+    val shares: Double,
+    /** Its sales as (date, shares), for "how many were sold by then". */
+    val sales: List<Pair<LocalDate, Double>>,
+    /** True when built from a sale row with no lot link (recorded before TODO 3.5). */
+    val legacy: Boolean
+) {
+    val tranches = ArrayDeque<Tranche>()
+    var processedSold = 0.0
+
+    fun soldOnOrBefore(date: LocalDate): Double = sales.filter { it.first <= date }.sumOf { it.second }
+
+    /** Shares not sold by [date] and not already carrying another wash sale's loss. */
+    fun freeOn(date: LocalDate): Double {
+        val sold = soldOnOrBefore(date)
+        // Sales on [date] not yet processed will use designated shares first.
+        val pendingSales = (sold - processedSold).coerceAtLeast(0.0)
+        val designated = (tranches.sumOf { it.shares } - pendingSales).coerceAtLeast(0.0)
+        return shares - sold - designated
+    }
+}
+
+/** Splits [total] cents in proportion to [weights], to the cent, the parts adding up exactly. */
+private fun splitCents(total: Long, weights: List<Double>): List<Long> {
+    val sum = weights.sum()
+    if (weights.size <= 1 || sum <= 0.0) return listOf(total) + List((weights.size - 1).coerceAtLeast(0)) { 0L }
+    var cumulative = 0.0
+    var allotted = 0L
+    return weights.mapIndexed { i, w ->
+        cumulative += w
+        val upTo = if (i == weights.lastIndex) total else (total * (cumulative / sum)).roundToLong()
+        (upTo - allotted).also { allotted = upTo }
+    }
+}
+
+/**
+ * Every recorded sale as report rows with wash sales applied (TODO 3.6), oldest first.
+ *
+ * Sales are worked through in date order. A sale at a loss is a wash sale to the extent the same
+ * symbol was bought, in any account, within [WASH_SALE_WINDOW_DAYS] days before or after it
+ * (IRC section 1091): the loss on as many shares as were bought back is disallowed (code W) and added to
+ * the basis of the replacement shares, whose holding period then includes the sold shares'. The
+ * replacement shares are taken in the order they were bought, each share absorbing one loss.
+ *
+ * Not replacements: the unsold rest of the same purchase lot (Rev. Rul. 56-602), and shares sold
+ * on or before the loss sale's date (including other lots sold in the same sale). When replacement
+ * shares are sold their adjustment comes with them; a sale that draws on both adjusted and plain
+ * shares of a lot becomes one row for each.
+ *
+ * [heldLots] are the lots still held; together with the lots named by [sales] they are every
+ * purchase. Sales with no lot link (recorded before TODO 3.5) are each their own purchase.
+ */
+fun realizedGainsWithWashSales(
+    sales: List<LotSale>,
+    heldLots: List<HeldLot>,
+    accountNames: Map<Long, String>
+): List<RealizedGain> {
+    val purchases = buildPurchases(sales, heldLots)
+    val bySymbol = purchases.values.groupBy { it.symbol }
+    val rows = mutableListOf<RealizedGain>()
+
+    for (sale in sales.sortedWith(compareBy({ it.saleDate }, { it.id }))) {
+        val sold = sale.saleDate.toCalendarDate()
+        val bought = sale.acquiredDate.toCalendarDate()
+        val purchase = purchases.getValue(purchaseKey(sale))
+
+        // Adjusted shares (oldest adjustment first), then the plain rest.
+        data class Part(val shares: Double, val adjustment: Long, val holdingStart: LocalDate)
+        val parts = mutableListOf<Part>()
+        var left = sale.shares
+        while (left > SHARE_EPSILON && purchase.tranches.isNotEmpty()) {
+            val tranche = purchase.tranches.first()
+            val whole = tranche.shares <= left + SHARE_EPSILON
+            val take = if (whole) tranche.shares else left
+            val adjustment = if (whole) tranche.adjustment else (tranche.adjustment * (take / tranche.shares)).roundToLong()
+            parts += Part(take, adjustment, tranche.holdingStart)
+            if (whole) {
+                purchase.tranches.removeFirst()
+            } else {
+                tranche.shares -= take
+                tranche.adjustment -= adjustment
+            }
+            left -= take
+        }
+        if (left > SHARE_EPSILON || parts.isEmpty()) parts += Part(left.coerceAtLeast(0.0), 0, bought)
+        purchase.processedSold += sale.shares
+
+        val weights = parts.map { it.shares }
+        val proceeds = splitCents(sale.proceeds, weights)
+        val costs = splitCents(sale.costBasis, weights)
+
+        parts.forEachIndexed { i, part ->
+            val basis = costs[i] + part.adjustment
+            val loss = basis - proceeds[i]
+            val replacements = if (loss > 0) {
+                washReplacements(sale, purchase, part.shares, loss, sold, part.holdingStart, bySymbol[purchase.symbol].orEmpty())
+            } else {
+                emptyList()
+            }
+            rows += RealizedGain(
+                sale = sale,
+                accountName = accountNames[sale.accountId].orEmpty(),
+                acquired = part.holdingStart,
+                sold = sold,
+                term = gainTerm(part.holdingStart, sold),
+                shares = part.shares,
+                proceeds = proceeds[i],
+                costBasis = basis,
+                purchased = bought,
+                basisAdjustment = part.adjustment,
+                washSaleDisallowed = replacements.sumOf { it.disallowed },
+                washReplacements = replacements,
+                piece = i
+            )
+        }
+    }
+    return rows
+}
+
+/**
+ * Matches a loss of [loss] cents on [shares] shares sold on [sold] against purchases of the same
+ * symbol within the window, earliest bought first, and puts each one's part of the disallowed loss
+ * on its shares.
+ */
+private fun washReplacements(
+    sale: LotSale,
+    own: Purchase,
+    shares: Double,
+    loss: Long,
+    sold: LocalDate,
+    holdingStart: LocalDate,
+    sameSymbol: List<Purchase>
+): List<WashSaleReplacement> {
+    if (shares <= SHARE_EPSILON) return emptyList()
+    val from = sold.minus(WASH_SALE_WINDOW_DAYS, DateTimeUnit.DAY)
+    val to = sold.plus(WASH_SALE_WINDOW_DAYS, DateTimeUnit.DAY)
+    val candidates = sameSymbol
+        .filter { it !== own && it.acquired in from..to }
+        // A sale with no lot link can't tell its lot's unsold rest from another purchase: a lot in
+        // the same account bought the same day is taken to be that rest.
+        .filterNot { own.legacy && it.accountId == sale.accountId && it.acquired == own.acquired }
+        .sortedWith(compareBy({ it.acquired }, { it.key }))
+    val heldDays = holdingStart.daysUntil(sold)
+    val replacements = mutableListOf<WashSaleReplacement>()
+    var matched = 0.0
+    var disallowedSoFar = 0L
+    for (candidate in candidates) {
+        val free = candidate.freeOn(sold)
+        if (free <= SHARE_EPSILON) continue
+        val take = min(free, shares - matched)
+        matched += take
+        val complete = matched >= shares - SHARE_EPSILON
+        val disallowed = if (complete) loss else (loss * (matched / shares)).roundToLong()
+        val part = disallowed - disallowedSoFar
+        disallowedSoFar = disallowed
+        candidate.tranches.addLast(Tranche(take, part, candidate.acquired.minus(heldDays, DateTimeUnit.DAY)))
+        replacements += WashSaleReplacement(candidate.accountId, candidate.acquired, take, part)
+        if (complete) break
+    }
+    return replacements
+}
+
+private fun buildPurchases(sales: List<LotSale>, heldLots: List<HeldLot>): Map<Long, Purchase> {
+    val salesByKey = sales.groupBy { purchaseKey(it) }
+    val heldById = heldLots.associateBy { it.lotId }
+    return (salesByKey.keys + heldById.keys).associateWith { key ->
+        val held = heldById[key]
+        val sold = salesByKey[key].orEmpty()
+        val first = sold.firstOrNull()
+        Purchase(
+            key = key,
+            accountId = held?.accountId ?: first!!.accountId,
+            symbol = symbolKey(held?.symbol ?: first!!.symbol),
+            acquired = (held?.acquiredDate ?: first!!.acquiredDate).toCalendarDate(),
+            shares = (held?.shares ?: 0.0) + sold.sumOf { it.shares },
+            sales = sold.map { it.saleDate.toCalendarDate() to it.shares },
+            legacy = key < 0
+        )
+    }
+}
