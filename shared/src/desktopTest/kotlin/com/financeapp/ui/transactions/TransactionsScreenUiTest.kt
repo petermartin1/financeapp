@@ -39,7 +39,7 @@ class TransactionsScreenUiTest {
     @get:Rule
     val compose = createComposeRule()
     private val env = UiTestEnv()
-    private val vm = TransactionsViewModel(env.transactions, env.accounts, env.categories, env.payees, env.tags)
+    private val vm = TransactionsViewModel(env.transactions, env.accounts, env.categories, env.payees, env.tags, env.savedSearches)
 
     @AfterTest
     fun tearDown() {

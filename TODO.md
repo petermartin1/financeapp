@@ -130,9 +130,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 5. Transactions, import and search
 
-- [ ] **5.3 Low — Drag and drop files onto the window to import.** Small convenience. It was
-      deferred because the Compose APIs were experimental; check whether they're stable now.
-- [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).
 - [ ] **NEW (unnumbered) Low — Attachment follow-ups** (after 5.5). Attachments can be added, saved out and
       removed in the Edit Transaction dialog. Not done: a paperclip marker in the register, an in-app
       image/PDF preview (today the user saves a copy to view it), and drag and drop onto the dialog.
@@ -149,8 +146,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **7.1 Med — Performance check on a large ledger.** Seed 20+ years of transactions and time
       startup, the register, reports and import. A Quicken replacement has to stay fast with
       decades of history.
-- [ ] **7.2 Med — UI tests for critical flows** (add transaction, split editor, import, unlock).
-      There's no Compose UI-test setup yet, so this starts with setting one up.
 - [ ] **7.3 Low — Onboarding for first launch:** create a password, add an account, import a file.
 - [ ] **7.4 Low — User guide.** A short README section or help page.
 - [ ] **7.5 Low — UI polish:** error messages that suggest a fix, a spacing/typography pass on

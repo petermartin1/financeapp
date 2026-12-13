@@ -347,7 +347,17 @@ fun TransactionsScreen(
                         viewModel.clearFilter()
                         showFilterSheet = false
                     },
-                    onDismiss = { showFilterSheet = false }
+                    onDismiss = { showFilterSheet = false },
+                    savedSearches = uiState.savedSearches,
+                    onApplySaved = { search ->
+                        viewModel.applySavedSearch(search)
+                        showFilterSheet = false
+                    },
+                    onSaveSearch = { name, filter ->
+                        viewModel.saveSearch(name, filter)
+                        showFilterSheet = false
+                    },
+                    onDeleteSaved = { viewModel.deleteSavedSearch(it.id) }
                 )
             }
         )

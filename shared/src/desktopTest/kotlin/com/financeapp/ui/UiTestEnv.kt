@@ -56,6 +56,7 @@ class UiTestEnv : AutoCloseable {
     /** Stand-ins for the attachment file dialogs (never open a real window in tests). */
     var pickAttachment: () -> String? = { null }
     var saveAttachmentTo: (suggestedName: String) -> String? = { null }
+    val savedSearches = com.financeapp.data.repository.SavedSearchRepositoryImpl(database, Dispatchers.Unconfined)
 
     init {
         stopKoin()

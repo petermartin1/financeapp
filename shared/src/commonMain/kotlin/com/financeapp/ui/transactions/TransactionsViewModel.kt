@@ -5,6 +5,8 @@ import com.financeapp.ui.supervisedViewModelScope
 import com.financeapp.ui.launchReporting
 
 import com.financeapp.domain.model.Account
+import com.financeapp.domain.model.SavedSearch
+import com.financeapp.domain.repository.SavedSearchRepository
 import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.model.TransactionWithDetails
 import com.financeapp.domain.repository.AccountRepository
@@ -39,7 +41,24 @@ data class TransactionFilter(
     val showCleared: Boolean = true,
     val showUncleared: Boolean = true,
     val minAmount: Long? = null,
-    val maxAmount: Long? = null
+    val maxAmount: Long? = null,
+    /** Inclusive date range (TODO 5.4); null leaves that end open. */
+    val startDate: LocalDate? = null,
+    val endDate: LocalDate? = null
+)
+
+/** The register filter a saved search stands for. */
+fun SavedSearch.toFilter() = TransactionFilter(
+    searchQuery = query, categoryId = categoryId, showCleared = showCleared, showUncleared = showUncleared,
+    minAmount = minAmount, maxAmount = maxAmount, startDate = startDate, endDate = endDate
+)
+
+/** [filter] saved under [name]. */
+fun savedSearchOf(name: String, filter: TransactionFilter) = SavedSearch(
+    name = name, query = filter.searchQuery, categoryId = filter.categoryId,
+    showCleared = filter.showCleared, showUncleared = filter.showUncleared,
+    minAmount = filter.minAmount, maxAmount = filter.maxAmount,
+    startDate = filter.startDate, endDate = filter.endDate
 )
 
 data class TransactionsUiState(
@@ -50,7 +69,8 @@ data class TransactionsUiState(
     val isLoading: Boolean = true,
     val filter: TransactionFilter = TransactionFilter(),
     val isFilterActive: Boolean = false,
-    val accounts: List<Account> = emptyList()
+    val accounts: List<Account> = emptyList(),
+    val savedSearches: List<SavedSearch> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -59,7 +79,8 @@ class TransactionsViewModel(
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
     private val payeeRepository: PayeeRepository,
-    private val tagRepository: TagRepository
+    private val tagRepository: TagRepository,
+    private val savedSearchRepository: SavedSearchRepository
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -82,10 +103,11 @@ class TransactionsViewModel(
         transactionsForAccount,
         accountRepository.getAccountsWithBalances(),
         // R23: debounce so rapid typing in search doesn't refilter on every keystroke.
-        _filter.debounce(SEARCH_DEBOUNCE_MS)
-    ) { accountId, transactions, accountsWithBalances, filter ->
+        _filter.debounce(SEARCH_DEBOUNCE_MS),
+        savedSearchRepository.observeSavedSearches()
+    ) { accountId, transactions, accountsWithBalances, filter, savedSearches ->
         if (accountId == 0L) {
-            TransactionsUiState()
+            TransactionsUiState(savedSearches = savedSearches)
         } else {
             val accountInfo = accountsWithBalances.firstOrNull { it.account.id == accountId }
             val accountName = accountInfo?.account?.name ?: ""
@@ -108,7 +130,8 @@ class TransactionsViewModel(
                 isLoading = false,
                 filter = filter,
                 isFilterActive = isActive,
-                accounts = accountsWithBalances.map { it.account }
+                accounts = accountsWithBalances.map { it.account },
+                savedSearches = savedSearches
             )
         }
     }.stateIn(
@@ -132,6 +155,28 @@ class TransactionsViewModel(
 
     fun clearFilter() {
         _filter.value = TransactionFilter()
+    }
+
+    /** Saves [filter] as a named search (replacing one of the same name) and applies it (TODO 5.4). */
+    fun saveSearch(name: String, filter: TransactionFilter) {
+        _filter.value = filter
+        scope.launchReporting("save the search") {
+            savedSearchRepository.saveSearch(savedSearchOf(name, filter))
+        }
+    }
+
+    /** Applies a saved search; a category deleted since it was saved is dropped from it. */
+    fun applySavedSearch(search: SavedSearch) {
+        scope.launchReporting("apply the saved search") {
+            val categoryId = search.categoryId?.takeIf { categoryRepository.getCategoryById(it) != null }
+            _filter.value = search.toFilter().copy(categoryId = categoryId)
+        }
+    }
+
+    fun deleteSavedSearch(id: Long) {
+        scope.launchReporting("delete the saved search") {
+            savedSearchRepository.deleteSearch(id)
+        }
     }
 
     private fun applyFilterToTransactions(
@@ -173,7 +218,12 @@ class TransactionsViewModel(
                 minOk && maxOk
             }
 
-            matchesSearch && matchesCategory && matchesCleared && matchesAmount
+            // Date range (inclusive)
+            val date = txn.transaction.date
+            val matchesDate = (filter.startDate == null || date >= filter.startDate) &&
+                (filter.endDate == null || date <= filter.endDate)
+
+            matchesSearch && matchesCategory && matchesCleared && matchesAmount && matchesDate
         }
     }
 
@@ -184,7 +234,9 @@ class TransactionsViewModel(
             filter.categoryId != null ||
             clearedFilterActive ||
             filter.minAmount != null ||
-            filter.maxAmount != null
+            filter.maxAmount != null ||
+            filter.startDate != null ||
+            filter.endDate != null
     }
 
     private fun formatAmount(cents: Long): String {
