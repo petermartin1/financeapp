@@ -1,0 +1,105 @@
+# FinanceApp User Guide
+
+A short tour of what the app does and where to find it. Navigation is the rail on the left: Dashboard, Accounts, Budget, Reports, Scheduled, Subscriptions, Goals, Templates, Categories, Payees, Tags, Investments, Import, Connections, Backup and Settings. The magnifier at the top of the rail opens a global transaction search.
+
+## 1. First launch: master password and recovery key
+
+1. On first launch you create a **master password**. It needs at least 12 characters (or a 4-word passphrase); the form tells you if it is too weak. It seals your encrypted database, and there is no way to read your data without it.
+2. The app then shows a **recovery key** exactly once. Copy it and store it somewhere safe and separate (a password manager or paper). You must tick "I've saved my recovery key" to continue.
+3. On every later launch you enter the master password to unlock. If you forget it, choose **Forgot password?**, enter the recovery key and pick a new master password.
+
+If you lose both the password and the recovery key, the data cannot be recovered. See [SECURITY.md](../SECURITY.md) for the design and its limits. Also consider turning on full-disk encryption (FileVault or BitLocker).
+
+## 2. First-run onboarding
+
+With an empty database a short welcome screen asks you to add your first account (with its current balance as the opening balance), then offers to import its past transactions from a file. Both steps can be skipped; Accounts and Import are always available later.
+
+## 3. Accounts
+
+Accounts are Checking, Savings, Credit Card, Investment, Cash and Loan / Mortgage. Add one from the Accounts screen with a name, type and opening balance. Enter money owed (a credit card balance, an overdraft) as a negative amount.
+
+**Loans:** a Loan account's opening balance is the principal you still owe. Open its **Loan details** to enter the interest rate and the monthly payment (or the months left, which calculates the payment) plus the payment day. The dialog then shows the next payment split into interest and principal, the payoff date, interest remaining and the full amortization schedule. Try an "extra principal each month" amount to see the payoff date and interest saved. **Record payment** posts a payment from a checking or savings account.
+
+## 4. Importing transactions
+
+Open **Import**, pick the account, then choose a file. Supported formats:
+
+- **OFX / QFX** (the standard bank export, including brokerage statements)
+- **QIF**
+- **CSV**, with presets for Chase and Citibank credit cards, a generic layout, or a custom mapping (date, amount and description columns, header rows, date format, and an invert-amounts option for banks that show debits as positive)
+
+You can also **drag a file onto the window** from anywhere in the app. It opens Import with that file already previewed.
+
+You always get a preview before anything is saved. Rows that can't be read are counted and skipped. Duplicates (by the file's own transaction IDs) are skipped, so re-importing an overlapping statement is safe. Imported rows are categorized automatically from your past choices, and you can review how payee names map before importing. When it finishes you get a summary of imported rows, duplicates skipped and any that were matched to scheduled entries.
+
+**Brokerage OFX:** buys, sells, reinvested dividends, income and cash rows update the account's holdings, lots and cash. The preview shows each row as "Buy 10 AAPL", "Dividend" and so on.
+
+**Connections** supports OFX Direct Connect for banks that offer it. Logins are kept in your operating system's keystore, not in the database.
+
+## 5. The register
+
+Open an account to see its transactions.
+
+- **Add / edit:** the + button (Ctrl+N) adds an Expense, Income or Transfer. A transfer creates the matching entry in the other account. Fields: amount, payee (with suggestions), category, memo, date, tags and a Cleared checkbox.
+- **Splits:** in the Add dialog, turn on the split option to divide one expense or income across several categories. The lines must add up to the total, and the dialog tells you if they don't.
+- **Search and filters:** the search box filters the open register. The filter sheet narrows by cleared status, category, amount range and dates. Use **Save search** to name the current filter and bring it back later from "Saved searches". The rail's magnifier searches all accounts by payee, memo, category, account or amount.
+- **Bulk actions:** select several transactions to categorize, tag, mark uncleared or delete them together.
+- **Attachments:** in the Edit Transaction dialog, **Attach file** stores a receipt or statement (up to 10 MB each) inside the encrypted database, so it is included in backups. Save a copy to view it, or remove it.
+- **Reconcile:** from the register's menu choose **Reconcile**. Enter the statement date and ending balance (balance owed for a credit card), tick the transactions that appear on the statement, and finish when the difference reaches zero. Reconciled transactions are marked, and editing one asks you to confirm because it changes your reconciled balance.
+
+## 6. Budgets
+
+On **Budget**, add a monthly amount for a category. Each budget shows the amount budgeted, spent and remaining, a progress bar and a marker for how much of the month has passed. Turn on **Roll over to next month** for a budget and any unspent amount (or overspend) carries into the next month, shown as "Carried over".
+
+## 7. Savings goals
+
+On **Goals**, create a goal with a name, target amount, the account it tracks and an optional target date. Progress is that account's balance against the target. With a date, the goal shows whether you are on pace. Based on your recent contributions it also projects a completion date. Completed goals can be archived.
+
+## 8. Subscriptions
+
+**Subscriptions** lists recurring charges the app detects from your payee history, with cadence, the next expected date and an estimated monthly total. Confirm or dismiss each one, or mark a payee as a subscription yourself. A confirmed subscription can be tracked as a scheduled transaction, and the Forecast uses it.
+
+## 9. Dashboard and alerts
+
+The **Dashboard** shows net worth with a 12-month trend, accounts, recent transactions, monthly budget, spending, goals and subscriptions. **Customize** chooses which tiles appear. An alerts panel lists things that need attention: overdue or upcoming bills, accounts running low, overspent budgets and subscription price increases. Low-balance alerts open the account.
+
+## 10. Scheduled transactions and forecast
+
+**Scheduled** holds recurring bills and income (daily, weekly, every 2 weeks, monthly or yearly, with an optional end date). **Enter Due** posts everything that has come due. When you import a bank file, a transaction that matches a scheduled one is merged with it instead of being entered twice, and the import summary lists each merge.
+
+The **Forecast** tab projects each account's balance over the next 30, 60 or 90 days from your scheduled transactions and confirmed subscriptions.
+
+## 11. Reports
+
+**Reports** has tabs for Spending by Category, Income vs Expenses, Net Worth Trend, Tax Summary, Capital Gains and Year over Year. Pick a period of 1, 3 or 6 months, 1 year, Last Year, All Time, or a Custom From/To range.
+
+- **Year over Year** compares the chosen period with the same dates a year earlier, by category.
+- **Tax Summary** totals income and expenses in categories you've marked tax-related.
+- **Capital Gains** lists realized gains from recorded sales by tax year, split into short- and long-term.
+- **Export CSV** saves the report you are viewing as a CSV file.
+
+## 12. Investments
+
+On **Investments**, add holdings by hand (symbol, shares, total cost basis, acquisition date) or import a brokerage OFX file. The tabs are Holdings, Allocation and Performance. **Refresh Prices** fetches quotes from Yahoo Finance, the only feature that goes online besides Direct Connect. You can also set a price by hand with **Update Price**.
+
+- **Lots:** each holding is a set of purchase lots (**Manage Lots**). Edit a lot's shares, cost basis and date, or add one.
+- **Sells:** **Sell Shares** records a sale with the date, shares sold and proceeds after fees. It sells the oldest lots first (FIFO) or from a lot you choose, and can deposit the proceeds to the account's cash. The realized gain is stored and appears in the Capital Gains report.
+- **Allocation and rebalancing:** the Allocation tab shows your mix. Set a **target %** for each holding. When the targets total 100% it shows each holding's drift and the buy or sell amount that would restore your targets.
+- **Performance:** create snapshots to track portfolio value over time, with the best and worst performers.
+
+## 13. Backup and export
+
+**Backup** has two parts:
+
+- **Full backup:** Create Backup writes a `.fabackup` file containing your encrypted database. Restore from Backup asks for the master password (or recovery key) that was in use when the backup was made. The restore happens at the next start, and your current data is kept in a pre-restore folder under `~/.financeapp`, not deleted. Bank logins in the OS keystore and app preferences are not part of a backup.
+- **Export:** write Transactions, Accounts, Categories or Budgets as CSV or OFX for use in other tools. Exports are plain, unencrypted files, so keep them safe.
+
+Your data lives in `~/.financeapp`. Back up regularly and keep a copy off the machine.
+
+## 14. Auto-lock
+
+After 10 minutes with no activity the app locks itself and asks for the master password again. Long tasks such as an import's payee review pause the timer. Closing and reopening the app also requires the password.
+
+## 15. Settings
+
+**Settings** lets you pick a Light, Dark or System theme and shows version information. The keyboard shortcut help opens with Ctrl+Shift+/ (Cmd+Shift+/ on macOS).

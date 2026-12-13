@@ -134,7 +134,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 7. Quality, polish and docs
 
-- [ ] **7.4 Low — User guide.** A short README section or help page.
+- [x] **7.4 Low — User guide.** Done: `docs/USER_GUIDE.md`, linked from the README. Update it when a user-visible feature changes.
 - [ ] **7.5 Low — UI polish:** error messages that suggest a fix, a spacing/typography pass on
       older screens.
 
