@@ -4,6 +4,7 @@ import com.financeapp.domain.reporting.csvField
 
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.AnnualBudgets
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.Payees
@@ -257,8 +258,14 @@ class ExportRepository(
             .orderBy(Budgets.year to SortOrder.ASC, Budgets.month to SortOrder.ASC, Budgets.categoryId to SortOrder.ASC)
             .toList()
 
+        // Annual budgets (TODO 4.6) follow the monthly ones, with a blank month and Period "Annual".
+        val annualBudgets = AnnualBudgets
+            .selectAll()
+            .orderBy(AnnualBudgets.year to SortOrder.ASC, AnnualBudgets.categoryId to SortOrder.ASC)
+            .toList()
+
         val sb = StringBuilder()
-        sb.appendLine("Category,Amount,Year,Month")
+        sb.appendLine("Category,Amount,Year,Month,Period")
 
         allBudgets.forEach { budget ->
             val categoryId = budget[Budgets.categoryId].value.toLong()
@@ -266,10 +273,15 @@ class ExportRepository(
             val amount = formatAmountFromCents(budget[Budgets.amount])
             val year = budget[Budgets.year]
             val month = budget[Budgets.month]
-            sb.appendLine("$categoryName,$amount,$year,$month")
+            sb.appendLine("$categoryName,$amount,$year,$month,Monthly")
+        }
+        annualBudgets.forEach { budget ->
+            val categoryName = escapeCsv(categories[budget[AnnualBudgets.categoryId].value.toLong()] ?: "Unknown")
+            val amount = formatAmountFromCents(budget[AnnualBudgets.amount])
+            sb.appendLine("$categoryName,$amount,${budget[AnnualBudgets.year]},,Annual")
         }
 
-        sb.toString() to allBudgets.size
+        sb.toString() to (allBudgets.size + annualBudgets.size)
     }
 
     private fun ofxBankAccountType(localType: String): String = when (localType) {

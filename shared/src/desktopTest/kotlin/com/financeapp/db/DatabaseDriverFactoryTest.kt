@@ -2,6 +2,7 @@ package com.financeapp.db
 
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.AlertThresholds
+import com.financeapp.db.schema.AnnualBudgets
 import com.financeapp.db.schema.HiddenAlerts
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
@@ -215,6 +216,16 @@ class DatabaseDriverFactoryTest {
         val reopened = open()
         assertTrue("account_id" in reopened.columnNames(AlertThresholds.tableName))
         assertTrue("alert_key" in reopened.columnNames(HiddenAlerts.tableName))
+    }
+
+    @Test
+    fun `an older database gets the annual budgets table`() { // TODO 4.6
+        val db = open()
+        transaction(db) { exec("DROP TABLE ${AnnualBudgets.tableName}") }
+        assertTrue(db.columnNames(AnnualBudgets.tableName).isEmpty())
+
+        val reopened = open()
+        assertTrue(listOf("category_id", "year", "amount").all { it in reopened.columnNames(AnnualBudgets.tableName) })
     }
 
     @Test

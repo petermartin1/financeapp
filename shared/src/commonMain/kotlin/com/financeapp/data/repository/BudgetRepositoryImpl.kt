@@ -2,11 +2,15 @@ package com.financeapp.data.repository
 
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
+import com.financeapp.db.schema.AnnualBudgets
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.Transactions
+import com.financeapp.domain.model.AnnualBudget
+import com.financeapp.domain.model.AnnualBudgetWithSpending
 import com.financeapp.domain.model.Budget
+import com.financeapp.domain.model.BudgetPeriodConflictException
 import com.financeapp.domain.model.BudgetWithSpending
 import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.SplitItem
@@ -141,6 +145,14 @@ class BudgetRepositoryImpl(
 
     override suspend fun insertOrUpdateBudget(budget: Budget): Long = withContext(ioDispatcher) {
         val id = transaction(database) {
+            if (!AnnualBudgets.selectAll().where {
+                    (AnnualBudgets.categoryId eq budget.categoryId.toInt()) and (AnnualBudgets.year eq budget.year)
+                }.empty()
+            ) {
+                throw BudgetPeriodConflictException(
+                    "${categoryName(budget.categoryId)} has an annual budget for ${budget.year}"
+                )
+            }
             // Check if exists
             val existing = Budgets.selectAll().where {
                 (Budgets.categoryId eq budget.categoryId.toInt()) and
@@ -178,10 +190,13 @@ class BudgetRepositoryImpl(
         if (fromYear == toYear && fromMonth == toMonth) return 0
         val copied = withContext(ioDispatcher) {
             transaction(database) {
+                // Budgeted this month already, or budgeted by the year instead (TODO 4.6).
                 val already = Budgets.selectAll()
                     .where { (Budgets.year eq toYear) and (Budgets.month eq toMonth) }
                     .map { it[Budgets.categoryId].value }
-                    .toSet()
+                    .toSet() + AnnualBudgets.selectAll()
+                    .where { AnnualBudgets.year eq toYear }
+                    .map { it[AnnualBudgets.categoryId].value }
                 val source = Budgets.selectAll()
                     .where { (Budgets.year eq fromYear) and (Budgets.month eq fromMonth) }
                     .map { it.toDomain() }
@@ -217,6 +232,117 @@ class BudgetRepositoryImpl(
             Budgets.deleteWhere { Budgets.id eq id.toInt() }
         }
         notifyBudgetsChanged()
+    }
+
+    override fun getAnnualBudgetsWithSpending(year: Int, throughMonth: Int): Flow<List<AnnualBudgetWithSpending>> {
+        require(throughMonth in 1..12) { "month must be 1-12, was $throughMonth" }
+        return combine(budgetRefreshTrigger, transactionChanges) { _, _ -> }.map { _ ->
+            withContext(ioDispatcher) {
+                transaction(database) {
+                    val budgets = AnnualBudgets.selectAll().where { AnnualBudgets.year eq year }.map { it.toAnnualDomain() }
+                    if (budgets.isEmpty()) return@transaction emptyList()
+                    val categoryRows = Categories.selectAll().toList()
+                    val categoryNames = categoryRows.associate { it[Categories.id].value.toLong() to it[Categories.name] }
+                    val parentOf = categoryRows.associate {
+                        it[Categories.id].value.toLong() to it[Categories.parentId]?.value?.toLong()
+                    }
+                    val start = LocalDate(year, 1, 1)
+                    val end = nextMonth(year, throughMonth).let { (y, m) -> LocalDate(y, m, 1) }
+                    val spent = netOutflowInSpan(start.toStoredMillis(), end.toStoredMillis(), parentOf)
+                    val budgetedCategoryIds = budgets.map { it.categoryId }.toSet()
+                    budgets.map { budget ->
+                        AnnualBudgetWithSpending(
+                            budget = budget,
+                            categoryName = categoryNames[budget.categoryId] ?: "Unknown",
+                            spent = spent[budget.categoryId] ?: 0L,
+                            throughMonth = throughMonth,
+                            rolledIntoParentBudget = selfAndAncestors(budget.categoryId, parentOf)
+                                .drop(1).any { it in budgetedCategoryIds }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun getAnnualBudget(categoryId: Long, year: Int): AnnualBudget? = withContext(ioDispatcher) {
+        transaction(database) {
+            AnnualBudgets.selectAll()
+                .where { (AnnualBudgets.categoryId eq categoryId.toInt()) and (AnnualBudgets.year eq year) }
+                .singleOrNull()
+                ?.toAnnualDomain()
+        }
+    }
+
+    override suspend fun insertOrUpdateAnnualBudget(budget: AnnualBudget): Long = withContext(ioDispatcher) {
+        val id = transaction(database) {
+            val cid = budget.categoryId.toInt()
+            if (!Budgets.selectAll().where { (Budgets.categoryId eq cid) and (Budgets.year eq budget.year) }.empty()) {
+                throw BudgetPeriodConflictException(
+                    "${categoryName(budget.categoryId)} has monthly budgets in ${budget.year}"
+                )
+            }
+            val existing = AnnualBudgets.selectAll()
+                .where { (AnnualBudgets.categoryId eq cid) and (AnnualBudgets.year eq budget.year) }
+                .singleOrNull()
+            if (existing != null) {
+                AnnualBudgets.update({ AnnualBudgets.id eq existing[AnnualBudgets.id] }) { it[amount] = budget.amount }
+                existing[AnnualBudgets.id].value.toLong()
+            } else {
+                AnnualBudgets.insert {
+                    it[categoryId] = cid
+                    it[year] = budget.year
+                    it[amount] = budget.amount
+                }[AnnualBudgets.id].value.toLong()
+            }
+        }
+        notifyBudgetsChanged()
+        id
+    }
+
+    override suspend fun deleteAnnualBudget(id: Long): Unit = withContext(ioDispatcher) {
+        transaction(database) {
+            AnnualBudgets.deleteWhere { AnnualBudgets.id eq id.toInt() }
+        }
+        notifyBudgetsChanged()
+    }
+
+    /** The category's name, for messages; runs inside the caller's transaction. */
+    private fun categoryName(categoryId: Long): String =
+        Categories.selectAll().where { Categories.id eq categoryId.toInt() }.singleOrNull()?.get(Categories.name)
+            ?: "This category"
+
+    /**
+     * Net outflow per category over [startMillis, endMillis), counting each line against its category
+     * and every ancestor. Unlike [spendingByMonth], refunds net against purchases across the whole span
+     * before a category's total is floored at 0, so a March refund of a January purchase cancels it.
+     * Transfers are excluded. Runs inside the caller's transaction.
+     */
+    private fun netOutflowInSpan(startMillis: Long, endMillis: Long, parentOf: Map<Long, Long?>): Map<Long, Long> {
+        val sources = Transactions
+            .select(Transactions.id, Transactions.categoryId, Transactions.amount)
+            .where {
+                (Transactions.date greaterEq startMillis) and
+                (Transactions.date less endMillis) and
+                Transactions.transferId.isNull()
+            }
+            .map {
+                SimpleSpendingSource(
+                    id = it[Transactions.id].value.toLong(),
+                    categoryId = it[Transactions.categoryId]?.value?.toLong(),
+                    amount = it[Transactions.amount],
+                    transferId = null
+                )
+            }
+        val net = HashMap<Long, Long>()
+        expandSpendingLines(sources, loadSplits(sources.map { it.id }))
+            .filter { it.categoryId != null }
+            .forEach { line ->
+                for (categoryId in selfAndAncestors(line.categoryId!!, parentOf)) {
+                    net[categoryId] = (net[categoryId] ?: 0L) - line.amount
+                }
+            }
+        return net.mapValues { (_, n) -> maxOf(0L, n) }
     }
 
     override suspend fun getExpenseCategories(): List<Pair<Long, String>> = withContext(ioDispatcher) {
@@ -333,6 +459,13 @@ class BudgetRepositoryImpl(
     // Loads split items for the given transaction ids, keyed by transaction id, within the caller's
     // existing transaction block. Transactions with no splits are simply absent from the map.
     private fun loadSplits(transactionIds: List<Long>): Map<Long, List<SplitItem>> = loadSplitItems(transactionIds)
+
+    private fun ResultRow.toAnnualDomain(): AnnualBudget = AnnualBudget(
+        id = this[AnnualBudgets.id].value.toLong(),
+        categoryId = this[AnnualBudgets.categoryId].value.toLong(),
+        year = this[AnnualBudgets.year],
+        amount = this[AnnualBudgets.amount]
+    )
 
     private fun ResultRow.toDomain(): Budget {
         return Budget(

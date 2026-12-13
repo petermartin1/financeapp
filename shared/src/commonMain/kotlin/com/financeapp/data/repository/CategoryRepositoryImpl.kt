@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.db.schema.AnnualBudgets
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.PayeeAliases
@@ -128,7 +129,8 @@ class CategoryRepositoryImpl(
             CategoryUsage(
                 transactions = Transactions.selectAll().where { Transactions.categoryId eq cid }.count().toInt(),
                 splits = SplitItems.selectAll().where { SplitItems.categoryId eq cid }.count().toInt(),
-                budgets = Budgets.selectAll().where { Budgets.categoryId eq cid }.count().toInt(),
+                budgets = Budgets.selectAll().where { Budgets.categoryId eq cid }.count().toInt() +
+                    AnnualBudgets.selectAll().where { AnnualBudgets.categoryId eq cid }.count().toInt(),
                 schedules = ScheduledTransactions.selectAll().where { ScheduledTransactions.categoryId eq cid }.count().toInt(),
                 templates = TransactionTemplates.selectAll().where { TransactionTemplates.categoryId eq cid }.count().toInt(),
                 payeeDefaults = Payees.selectAll().where { Payees.defaultCategoryId eq cid }.count().toInt(),
@@ -180,6 +182,24 @@ class CategoryRepositoryImpl(
                 }
             }
             Budgets.deleteWhere { Budgets.categoryId eq cid }
+
+            if (target != null) {
+                // Annual budgets (TODO 4.6) move the same way: added to the target's annual amount
+                // for that year when it has one (unique index on category/year).
+                AnnualBudgets.selectAll().where { AnnualBudgets.categoryId eq cid }.toList().forEach { row ->
+                    val existing = AnnualBudgets.selectAll().where {
+                        (AnnualBudgets.categoryId eq target) and (AnnualBudgets.year eq row[AnnualBudgets.year])
+                    }.singleOrNull()
+                    if (existing == null) {
+                        AnnualBudgets.update({ AnnualBudgets.id eq row[AnnualBudgets.id] }) { it[categoryId] = target }
+                    } else {
+                        AnnualBudgets.update({ AnnualBudgets.id eq existing[AnnualBudgets.id] }) {
+                            it[amount] = existing[AnnualBudgets.amount] + row[AnnualBudgets.amount]
+                        }
+                    }
+                }
+            }
+            AnnualBudgets.deleteWhere { AnnualBudgets.categoryId eq cid }
 
             Categories.deleteWhere { Categories.id eq cid }
         }

@@ -19,7 +19,10 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.financeapp.domain.model.AnnualBudgetProgress
 import com.financeapp.domain.model.BudgetWithSpending
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import com.financeapp.ui.components.parsePositiveCents
 import kotlin.math.roundToLong
 
@@ -41,10 +44,7 @@ fun BudgetScreen(
         }
     }
 
-    val monthNames = listOf(
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    )
+    val monthNames = MONTH_NAMES
 
     Scaffold(
         topBar = {
@@ -161,6 +161,10 @@ fun BudgetScreen(
                 }
             }
 
+            uiState.message?.let { message ->
+                MessageBanner(message = message, onDismiss = { viewModel.dismissMessage() })
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             if (uiState.isLoading) {
@@ -170,7 +174,7 @@ fun BudgetScreen(
                 ) {
                     CircularProgressIndicator()
                 }
-            } else if (uiState.summary.budgets.isEmpty()) {
+            } else if (uiState.summary.budgets.isEmpty() && uiState.annualBudgets.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -207,6 +211,24 @@ fun BudgetScreen(
                             onRolloverChange = { viewModel.setRollover(budgetItem.budget.id, it) }
                         )
                     }
+                    if (uiState.annualBudgets.isNotEmpty()) {
+                        item {
+                            AnnualBudgetsHeader(
+                                year = uiState.selectedYear,
+                                throughMonthName = monthNames[uiState.selectedMonth - 1],
+                                count = uiState.annualBudgets.size,
+                                budgeted = uiState.annualTotals.budgeted,
+                                spent = uiState.annualTotals.spent,
+                                paceToDate = uiState.annualPaceToDate
+                            )
+                        }
+                        items(uiState.annualBudgets) { progress ->
+                            AnnualBudgetCard(
+                                progress = progress,
+                                onDelete = { viewModel.deleteAnnualBudget(progress.item.budget.id) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -216,8 +238,9 @@ fun BudgetScreen(
         AddBudgetDialog(
             categories = availableCategories,
             onDismiss = { showAddDialog = false },
-            onConfirm = { categoryId, amount, rollover ->
-                viewModel.addBudget(categoryId, amount, rollover)
+            onConfirm = { categoryId, amount, rollover, annual ->
+                if (annual) viewModel.addAnnualBudget(categoryId, amount)
+                else viewModel.addBudget(categoryId, amount, rollover)
                 showAddDialog = false
             }
         )
@@ -315,9 +338,10 @@ private fun BudgetCard(
 private fun AddBudgetDialog(
     categories: List<Pair<Long, String>>,
     onDismiss: () -> Unit,
-    onConfirm: (categoryId: Long, amount: Long, rollover: Boolean) -> Unit
+    onConfirm: (categoryId: Long, amount: Long, rollover: Boolean, annual: Boolean) -> Unit
 ) {
     var rollover by remember { mutableStateOf(false) }
+    var annual by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.first ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var categoryExpanded by remember { mutableStateOf(false) }
@@ -327,6 +351,21 @@ private fun AddBudgetDialog(
         title = { Text("Add Budget") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                // A monthly amount, or one amount for the whole year (TODO 4.6).
+                Row(modifier = Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(false to "Monthly", true to "Annual").forEach { (isAnnual, label) ->
+                        Row(
+                            modifier = Modifier
+                                .selectable(selected = annual == isAnnual, role = Role.RadioButton, onClick = { annual = isAnnual })
+                                .padding(end = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = annual == isAnnual, onClick = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(label)
+                        }
+                    }
+                }
                 ExposedDropdownMenuBox(
                     expanded = categoryExpanded,
                     onExpandedChange = { categoryExpanded = it }
@@ -358,20 +397,22 @@ private fun AddBudgetDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Monthly Budget") },
+                    label = { Text(if (annual) "Annual Budget" else "Monthly Budget") },
                     prefix = { Text("$") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                RolloverToggle(checked = rollover, onCheckedChange = { rollover = it })
+                if (!annual) {
+                    RolloverToggle(checked = rollover, onCheckedChange = { rollover = it })
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val amount = parsePositiveCents(amountText) ?: return@Button
-                    onConfirm(selectedCategoryId, amount, rollover)
+                    onConfirm(selectedCategoryId, amount, rollover && !annual, annual)
                 },
                 enabled = parsePositiveCents(amountText) != null && selectedCategoryId != 0L
             ) {
@@ -395,6 +436,7 @@ private fun BudgetBar(
     usedPercent: Int,
     monthElapsedPercent: Int?,
     label: String,
+    paceLabel: String = "month pace",
     color: Color = when {
         usedPercent >= 100 -> MaterialTheme.colorScheme.error
         usedPercent >= 80 -> MaterialTheme.colorScheme.tertiary
@@ -421,7 +463,7 @@ private fun BudgetBar(
                         .width(2.dp)
                         .fillMaxHeight()
                         .background(MaterialTheme.colorScheme.onSurface)
-                        .semantics { contentDescription = "$label: month pace" }
+                        .semantics { contentDescription = "$label: $paceLabel" }
                 )
             }
         }
@@ -443,5 +485,114 @@ private fun RolloverToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit)
         Checkbox(checked = checked, onCheckedChange = null)
         Spacer(modifier = Modifier.width(8.dp))
         Text("Roll over to next month", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** A note after copying budgets or a refused add (TODO 4.6), until the user dismisses it. */
+@Composable
+private fun MessageBanner(message: String, onDismiss: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Default.Close, contentDescription = "Dismiss message")
+            }
+        }
+    }
+}
+
+/** Heads the annual budgets: spending is counted from January 1 through the viewed month. */
+@Composable
+private fun AnnualBudgetsHeader(
+    year: Int,
+    throughMonthName: String,
+    count: Int,
+    budgeted: Long,
+    spent: Long,
+    paceToDate: Long
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text("Annual budgets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "$year, spent January through $throughMonthName",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (count > 1) {
+            Text(
+                "All annual budgets: ${formatCurrency(spent)} of ${formatCurrency(budgeted)}, even pace ${formatCurrency(paceToDate)}",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+/**
+ * An annual budget (TODO 4.6): spent this year against the annual amount, with a marker at where an
+ * even pace through the year would be, the monthly pace (a twelfth) and how far ahead of pace it is.
+ */
+@Composable
+private fun AnnualBudgetCard(progress: AnnualBudgetProgress, onDelete: () -> Unit) {
+    val item = progress.item
+    val amount = item.budget.amount
+    val pacePercent = if (amount > 0) (progress.paceToDate * 100 / amount).toInt() else null
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(item.categoryName, style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
+                    Icon(
+                        Icons.Default.Delete,
+                        "Delete annual budget",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            BudgetBar(
+                usedPercent = item.percentUsed,
+                monthElapsedPercent = pacePercent,
+                label = "${item.categoryName} (annual)",
+                paceLabel = "year pace"
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    "${formatCurrency(item.spent)} of ${formatCurrency(amount)} this year",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text("${item.percentUsed}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            }
+            Text("Monthly pace: ${formatCurrency(item.monthlyPace)}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Even pace by now: ${formatCurrency(progress.paceToDate)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (item.remaining < 0) {
+                Text(
+                    "Over budget by ${formatCurrency(-item.remaining)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else if (progress.aheadOfPaceBy > 0) {
+                Text(
+                    "Ahead of pace by ${formatCurrency(progress.aheadOfPaceBy)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+        }
     }
 }
