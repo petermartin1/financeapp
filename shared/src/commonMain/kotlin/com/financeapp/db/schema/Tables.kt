@@ -313,6 +313,20 @@ object TargetAllocations : org.jetbrains.exposed.v1.core.Table("TargetAllocation
     override val primaryKey = PrimaryKey(symbol)
 }
 
+// Named register searches (TODO 5.4). category_id has no foreign key on purpose: deleting a
+// category needs no clean-up here, and a saved search whose category is gone applies without it.
+object SavedSearches : IntIdTable("SavedSearch") {
+    val name = varchar("name", 100).uniqueIndex()
+    val query = text("query")
+    val categoryId = long("category_id").nullable()
+    val showCleared = bool("show_cleared")
+    val showUncleared = bool("show_uncleared")
+    val minAmount = long("min_amount").nullable()    // cents
+    val maxAmount = long("max_amount").nullable()    // cents
+    val startDate = long("start_date").nullable()    // calendar date (toStoredMillis)
+    val endDate = long("end_date").nullable()        // calendar date (toStoredMillis)
+}
+
 // One row per one-time data migration already applied to this database, so it never runs twice.
 object SchemaMigrations : org.jetbrains.exposed.v1.core.Table("SchemaMigration") {
     val name = varchar("name", 100)

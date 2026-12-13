@@ -130,7 +130,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 5. Transactions, import and search
 
-- [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).
 - [ ] **5.5 Low — Transaction attachments** (receipts). Large files make the database and backups
       bigger. Linking to a file path is cheaper.
 

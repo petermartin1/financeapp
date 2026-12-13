@@ -83,7 +83,8 @@ class TransactionsViewModelTest {
             accountRepository,
             categoryRepository,
             payeeRepository,
-            tagRepository
+            tagRepository,
+            com.financeapp.data.repository.SavedSearchRepositoryImpl(database, testDispatcher)
         )
 
         // Create test account
