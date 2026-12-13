@@ -167,6 +167,8 @@ class LargeLedgerPerfTest {
         override suspend fun setDashboardConfig(config: String) = Unit
         override suspend fun isSubscriptionInitialScanDone() = true
         override suspend fun markSubscriptionInitialScanDone() = Unit
+        override suspend fun isOnboardingDone() = true
+        override suspend fun markOnboardingDone() = Unit
     }
 }
 
