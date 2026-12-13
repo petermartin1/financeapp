@@ -76,10 +76,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **2.5 Low — PDF export of reports.** CSV export is done (Export CSV in the Reports top bar for
       spending, income/expense and net worth; the tax summary has its own). PDF takes much more work for
       little extra benefit.
-- [ ] **2.7 Low — More drill-down (remaining).** Income vs Expenses drill-down is done (click a month
-      row to list its income and expense lines; a line opens the edit dialog). Not done: clicking a bar in
-      the chart itself (GroupedBarChart has no tap handling), clickable legend entries, and comparing two
-      categories side by side.
+- [ ] **2.7 Low — More drill-down (remaining).** Done: Income vs Expenses drill-down from a month row
+      or a tap on that month's bars in the chart (the chart shades the open month and scrolls its lines
+      into view; a line opens the edit dialog), and clicking a chart legend entry hides/shows its series.
+      Not done: comparing two categories side by side.
 - [ ] **2.9 Low — Loan follow-ups (after 2.3).** Loan accounts, terms, the
       amortization schedule, payoff projections and "Record payment" (transfer + "Loan Interest"
       charge) exist under Accounts > Loan details. Not done: an escrow (tax/insurance) part of the
