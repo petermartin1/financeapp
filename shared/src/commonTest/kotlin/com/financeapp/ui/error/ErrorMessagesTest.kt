@@ -29,6 +29,13 @@ class ErrorMessagesTest {
         assertTrue(ErrorMessages.describe(UnknownHostException("query1.finance.yahoo.com")).contains("internet connection"))
     }
 
+    @Test fun `a full disk says to free up space`() {
+        val m = ErrorMessages.describe(IOException("No space left on device"))
+        assertTrue(m.contains("disk is full"), m)
+        val wrapped = ErrorMessages.describe(RuntimeException("x", SQLException("IO Exception: There is not enough space on the disk", "90028")))
+        assertTrue(wrapped.contains("disk is full"), wrapped)
+    }
+
     @Test fun `our own validation messages pass through`() {
         assertEquals("Amount must be greater than zero.", ErrorMessages.describe(IllegalArgumentException("Amount must be greater than zero.")))
     }

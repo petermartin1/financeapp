@@ -15,6 +15,8 @@ import java.sql.SQLException
 object ErrorMessages {
     const val GENERIC = "Something went wrong. Please try again."
 
+    private val diskFull = Regex("(?i)(no space left on device|not enough space on the disk|disk full|disk quota exceeded)")
+
     private val technical = Regex(
         "(?i)(exception|\\bsql\\b|jdbc|\\borg\\.|\\bjava\\.|\\bkotlin\\.|\\bcom\\.|\\bat \\S+\\(|stack ?trace|\\bselect\\b.+\\bfrom\\b|\\binsert into\\b|\\bnull\\b|\\berror code\\b)"
     )
@@ -27,6 +29,9 @@ object ErrorMessages {
     fun describe(e: Throwable?, fallback: String = GENERIC): String {
         if (e == null) return fallback
         val chain = generateSequence(e) { it.cause?.takeIf { c -> c !== it } }.take(8).toList()
+        if (chain.any { t -> t.message?.let(diskFull::containsMatchIn) == true }) {
+            return "Your disk is full. Free up some space, then try again."
+        }
         chain.firstOrNull { it is SQLException || it.javaClass.name.startsWith("org.jetbrains.exposed") || it.javaClass.name.startsWith("org.h2.") }?.let { sql ->
             val state = (sql as? SQLException)?.sqlState.orEmpty()
             return if (state.startsWith("23")) {
