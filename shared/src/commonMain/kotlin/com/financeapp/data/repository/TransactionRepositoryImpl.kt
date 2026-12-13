@@ -159,7 +159,7 @@ class TransactionRepositoryImpl(
                 val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                 val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
                 val splitIds = splitTransactionIds()
-                    val attachedIds = attachedTransactionIds()
+                val attachedIds = attachedTransactionIds()
                 val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
                 transactions.map { txn ->
@@ -169,7 +169,7 @@ class TransactionRepositoryImpl(
                         categoryName = txn.categoryId?.let { categories[it] },
                         accountName = accounts[txn.accountId] ?: "",
                         isSplit = txn.id in splitIds,
-                            hasAttachments = txn.id in attachedIds
+                        hasAttachments = txn.id in attachedIds
                     )
                 }
             }
@@ -391,7 +391,7 @@ class TransactionRepositoryImpl(
             val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
             val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
             val splitIds = splitTransactionIds()
-                    val attachedIds = attachedTransactionIds()
+            val attachedIds = attachedTransactionIds()
             val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
             transactions.map { txn ->
@@ -405,7 +405,7 @@ class TransactionRepositoryImpl(
                     categoryName = categoryName,
                     accountName = accountName,
                     isSplit = txn.id in splitIds,
-                            hasAttachments = txn.id in attachedIds
+                    hasAttachments = txn.id in attachedIds
                 )
             }
         }
