@@ -96,7 +96,7 @@ class VaultViewModel(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             throw GateException(
-                "Couldn't read your vault file (vault.json): ${e.message}. " +
+                "Couldn't read your vault file (vault.json). " +
                     "Restore it from a backup to open your data."
             )
         }
@@ -110,7 +110,7 @@ class VaultViewModel(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             throw GateException(
-                "Couldn't read the existing database key from the system key store (${e.message}). " +
+                "Couldn't read the existing database key from the system key store. " +
                     "Setup is blocked so your existing data isn't overwritten. " +
                     "Allow access to the key store and restart the app."
             )
@@ -175,7 +175,7 @@ class VaultViewModel(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             com.financeapp.ui.error.CrashLog.record(what, e)
-            _error.value = "$what: ${e.message ?: e::class.simpleName}. Please try again."
+            _error.value = "$what: ${com.financeapp.ui.error.ErrorMessages.describe(e, "an unexpected problem occurred")}. Please try again."
             null
         }
 

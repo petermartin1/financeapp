@@ -59,7 +59,7 @@ class ConnectionsViewModel(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    error = result.exceptionOrNull()?.message ?: "Failed to add connection"
+                    error = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull(), "Couldn't add the connection. Check the bank URL and your login details, then try again.")
                 )
             }
         }
@@ -93,7 +93,7 @@ class ConnectionsViewModel(
             } else {
                 _uiState.value = _uiState.value.copy(
                     syncingConnectionId = null,
-                    error = result.exceptionOrNull()?.message ?: "Sync failed"
+                    error = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull(), "Couldn't sync with the bank. Check your internet connection and login details, then try again.")
                 )
             }
         }

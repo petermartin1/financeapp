@@ -205,7 +205,7 @@ class ReportsViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isLoading = false)
-                AppErrorBus.report("Couldn't load the report. ${e.message.orEmpty()}".trim(), e)
+                AppErrorBus.report("Couldn't load the report. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Please try again.")}", e)
             }
         }
     }

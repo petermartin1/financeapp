@@ -132,8 +132,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 ## 7. Quality, polish and docs
 
 - [x] **7.4 Low — User guide.** Done: `docs/USER_GUIDE.md`, linked from the README. Update it when a user-visible feature changes.
-- [ ] **7.5 Low — UI polish:** error messages that suggest a fix, a spacing/typography pass on
-      older screens.
+- [x] **7.5 Low — UI polish.** Done: user-facing errors go through `ErrorMessages.describe`
+      (what happened plus a suggested fix; no raw exception text, SQL or paths). Typography audit
+      found no hard-coded font sizes outside the theme and chart axis labels. A broader
+      per-screen spacing pass is not done; raise specific screens as separate items.
 
 ---
 

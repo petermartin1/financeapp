@@ -26,6 +26,6 @@ object AppErrorBus {
     }
 
     fun report(throwable: Throwable) {
-        report(throwable.message?.takeIf { it.isNotBlank() } ?: "Something went wrong. Please try again.", throwable)
+        report(ErrorMessages.describe(throwable), throwable)
     }
 }

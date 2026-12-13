@@ -167,7 +167,7 @@ class QifParser {
                     .map { AccountSection(it.accountName, it.raw.withStableFitIds("QIF"), it.skipped) }
             )
         } catch (e: Exception) {
-            Result.failure(ImportError.ParseError("Failed to parse QIF: ${e.message}"))
+            Result.failure(ImportError.ParseError("Couldn't read this QIF file. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check that it is a valid QIF export and try again.")}"))
         }
     }
 

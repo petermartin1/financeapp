@@ -114,7 +114,7 @@ class HoldingDetailViewModel(
         } catch (e: CancellationException) {
             throw e // superseded by a newer change; not an error
         } catch (e: Exception) {
-            _error.value = e.message ?: "Failed to load holding details"
+            _error.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't load this holding's details. Go back and open it again.")
         } finally {
             _isLoading.value = false
         }
@@ -136,7 +136,7 @@ class HoldingDetailViewModel(
                 )
                 _chartData.value = data
             } catch (e: Exception) {
-                _error.value = e.message ?: "Failed to load chart data"
+                _error.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't load the price chart. Check your internet connection and try again.")
             }
         }
     }
@@ -166,7 +166,7 @@ class HoldingDetailViewModel(
                     loadHoldingDetails()
                 }
                 .onFailure { exception ->
-                    _error.value = exception.message ?: "Failed to refresh price"
+                    _error.value = com.financeapp.ui.error.ErrorMessages.describe(exception, "Couldn't refresh the price. Check your internet connection and the ticker symbol, then try again.")
                 }
         }
     }

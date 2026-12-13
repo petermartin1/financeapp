@@ -49,7 +49,7 @@ fun CoroutineScope.launchReporting(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        AppErrorBus.report("Couldn't $action. ${e.message.orEmpty()}".trim(), e)
+        AppErrorBus.report("Couldn't $action. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Please try again.")}", e)
         onError(e)
     }
 }

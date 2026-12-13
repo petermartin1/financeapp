@@ -313,7 +313,7 @@ class VaultViewModelTest {
         assertEquals(VaultGate.Setup, vm.gate.value)
         vm.setUp(password.toCharArray())
         assertEquals(VaultGate.Setup, vm.gate.value)
-        assertTrue(vm.error.value!!.contains("disk full"), vm.error.value)
+        assertTrue(vm.error.value!!.contains("couldn't be read or written"), vm.error.value)
         assertNull(vm.recoveryToShow.value)
     }
 
@@ -324,7 +324,7 @@ class VaultViewModelTest {
         assertEquals(VaultGate.Migrate, vm.gate.value)
         vm.migrate(password.toCharArray())
         assertEquals(VaultGate.Migrate, vm.gate.value)
-        assertTrue(vm.error.value!!.contains("disk full"), vm.error.value)
+        assertTrue(vm.error.value!!.contains("couldn't be read or written"), vm.error.value)
         assertEquals(0, deleted, "the old key must be kept when migration fails")
     }
 
@@ -337,7 +337,7 @@ class VaultViewModelTest {
         val vm = vm(keyVault = KeyVault(failing, cheap))
         vm.unlockWithRecovery(shown.display, "a brand new passphrase here".toCharArray())
         assertEquals(VaultGate.Locked, vm.gate.value)
-        assertTrue(vm.error.value!!.contains("disk full"), vm.error.value)
+        assertTrue(vm.error.value!!.contains("couldn't be read or written"), vm.error.value)
     }
 
     @Test

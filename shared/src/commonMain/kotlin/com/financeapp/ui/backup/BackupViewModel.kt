@@ -69,7 +69,7 @@ class BackupViewModel(
                     )
                 }
             } catch (e: Exception) {
-                BackupResult(success = false, message = "Export failed: ${e.message}")
+                BackupResult(success = false, message = "Export failed. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check that the destination is writable and try again.")}")
             }
             _uiState.value = _uiState.value.copy(isExporting = false, lastResult = result)
         }
@@ -143,7 +143,7 @@ class BackupViewModel(
             } catch (e: BackupException) {
                 BackupResult(success = false, message = e.message.orEmpty())
             } catch (e: Exception) {
-                BackupResult(success = false, message = "$failurePrefix: ${e.message}")
+                BackupResult(success = false, message = "$failurePrefix. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check the file and try again.")}")
             }
             _uiState.value = _uiState.value.copy(isExporting = false, lastResult = result)
         }
