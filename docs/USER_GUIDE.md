@@ -90,6 +90,10 @@ The **Forecast** tab projects each account's balance over the next 30, 60 or 90 
 - **Year over Year** compares the chosen period with the same dates a year earlier, by category.
 - **Tax Summary** totals income and expenses in categories you've marked tax-related.
 - **Capital Gains** lists realized gains from recorded sales by tax year, split into short- and long-term.
+  - **Wash sales:** a loss is disallowed when you bought the same symbol within 30 days before or after the sale, in any of your accounts. The sale shows code W and the disallowed amount, and its gain or loss is adjusted. The disallowed loss is added to the cost of the shares you bought back, and their holding period includes the time you held the shares you sold. That adjustment shows when you sell those shares. Shares left over from the same purchase, and shares sold on or before the loss sale's date, don't count as bought back.
+  - **Form 8949 box:** each sale shows its box (A or D when the broker reported the cost basis to the IRS, B or E when it didn't). Sales start as **not reported** (B or E). Check your Form 1099-B and tick **Basis reported to the IRS** for sales it lists as covered.
+  - **Export TXF** saves the sales as a TXF file (version 042) that tax software such as TurboTax can import. A TXF file holds one tax year, so pick Last Year or dates within one year first. **Export CSV** adds each sale's Form 8949 box, code and adjustment, with totals by box.
+  - Check the report against your Form 1099-B. It treats only the same symbol as "substantially identical", and it doesn't know about purchases in IRAs or shares you never entered.
 - **Drill down:** on Income vs Expenses, click a month's row or its bars in the chart to list the transactions behind it. Click a legend entry to hide or show that series.
 - **Export CSV** saves the report you are viewing as a CSV file.
 

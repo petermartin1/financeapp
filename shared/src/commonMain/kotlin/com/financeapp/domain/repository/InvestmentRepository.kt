@@ -1,6 +1,7 @@
 package com.financeapp.domain.repository
 
 import com.financeapp.domain.model.Holding
+import com.financeapp.domain.model.HeldLot
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
 import com.financeapp.domain.model.ImportedInvestmentTransaction
@@ -88,6 +89,11 @@ interface InvestmentRepository {
     ): InvestmentImportResult
     /** Every recorded sale, oldest first (for the realized-gains report). */
     suspend fun getAllSales(): List<LotSale>
+    /** Every lot still held, with its holding's account and symbol (for wash-sale matching, TODO 3.6). */
+    suspend fun getAllHeldLots(): List<HeldLot> = emptyList()
+    /** Marks the sale row [saleId] as having its basis reported to the IRS (Form 8949 box A/D) or not (TODO 3.6). */
+    suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit =
+        throw UnsupportedOperationException("Changing a sale's Form 8949 box is not supported here")
     suspend fun getLatestPrice(symbol: String): SecurityPrice?
     /**
      * Stores [price] as the symbol's price for [date]'s local day. [previousClose] is the prior

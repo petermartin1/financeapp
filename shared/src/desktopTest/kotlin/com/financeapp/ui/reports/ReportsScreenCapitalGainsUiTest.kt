@@ -115,4 +115,45 @@ class ReportsScreenCapitalGainsUiTest {
         compose.onNodeWithText("Capital Gains").performClick()
         waitForText("No sales in this period", substring = true)
     }
+
+    // TODO 3.6
+
+    @Test
+    fun `a wash sale shows its disallowed loss, a sale can be marked covered, and TXF is exported`() {
+        runBlocking {
+            val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+            val holding = investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 1_000_00, LocalDate(2026, 1, 2).toStoredMillis(), null, null
+            )
+            investments.sellShares(holding, 10.0, 800_00, LocalDate(2026, 5, 15).toStoredMillis())
+            investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 700_00, LocalDate(2026, 5, 20).toStoredMillis(), null, null
+            )
+        }
+        var saved: Pair<String, String>? = null
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent {
+            MaterialTheme {
+                ReportsScreen(viewModel = vm, onBack = {}, onSaveFile = { content, name ->
+                    saved = content to name
+                    SaveOutcome.SAVED
+                })
+            }
+        }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("Net realized gain or loss")
+        compose.onNodeWithText("Wash sale (W): $200.00 loss disallowed, added to the basis of 10.0000 shares bought 2026-05-20").assertExists()
+        compose.onNodeWithText("Wash-sale losses disallowed").assertExists()
+        compose.onNodeWithText("Form 8949 box B").assertExists()
+
+        compose.onNodeWithText("Basis reported to the IRS").performClick()
+        waitForText("Form 8949 box A")
+        assertEquals(listOf(true), runBlocking { investments.getAllSales().map { it.covered } })
+
+        compose.onNodeWithText("Export TXF").performClick()
+        waitForText("Saved capital-gains-", substring = true)
+        assertEquals("capital-gains-2026-05-10-to-2026-06-10.txf", saved?.second)
+        assertTrue(saved!!.first.contains("TD\r\nN321\r\nC1\r\nL1\r\nP10 VTI\r\nD01/02/2026\r\nD05/15/2026\r\n$1000.00\r\n$800.00\r\n$200.00\r\n^"))
+    }
 }

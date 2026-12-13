@@ -186,6 +186,9 @@ actual class DatabaseDriverFactory(
                 // existing schedules pay no loan.
                 exec("ALTER TABLE ${LoanTermsTable.tableName} ADD COLUMN IF NOT EXISTS escrow_payment BIGINT DEFAULT 0 NOT NULL")
                 exec("ALTER TABLE ${ScheduledTransactions.tableName} ADD COLUMN IF NOT EXISTS loan_account_id INT REFERENCES ${Accounts.tableName}(id)")
+                // Migration: Form 8949 covered flag on recorded sales (TODO 3.6). Existing sales
+                // start as basis not reported (box B/E) until the user marks them.
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS covered BOOLEAN DEFAULT FALSE NOT NULL")
             } catch (e: Exception) {
                 println("Warning: Migration may have already been applied: ${e.message}")
             }

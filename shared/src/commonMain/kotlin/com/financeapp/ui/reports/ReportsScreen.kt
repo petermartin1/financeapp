@@ -170,7 +170,9 @@ fun ReportsScreen(
                     ReportType.CAPITAL_GAINS -> CapitalGainsReportView(
                         report = uiState.capitalGainsReport,
                         exportMessage = uiState.exportMessage,
-                        onExport = { viewModel.exportCapitalGains(onSaveFile) }
+                        onExport = { viewModel.exportCapitalGains(onSaveFile) },
+                        onExportTxf = { viewModel.exportCapitalGainsTxf(onSaveFile) },
+                        onSetCovered = viewModel::setSaleCovered
                     )
                     ReportType.YEAR_OVER_YEAR -> YearOverYearReportView(uiState.yearOverYearReport)
                 }
@@ -877,13 +879,17 @@ private fun TaxSummaryReportView(
 
 /**
  * Realized gains and losses from recorded sales, by tax year, split into short- and long-term,
- * with a CSV export (TODO 3.2).
+ * with a CSV export (TODO 3.2). Each sale shows its Form 8949 box, with a switch for whether the
+ * broker reported its basis to the IRS, and any wash-sale adjustment; the report also exports as
+ * TXF for tax software (TODO 3.6).
  */
 @Composable
 private fun CapitalGainsReportView(
     report: CapitalGainsReport,
     exportMessage: String?,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onExportTxf: () -> Unit = {},
+    onSetCovered: (saleId: Long, covered: Boolean) -> Unit = { _, _ -> }
 ) {
     if (report.years.isEmpty()) {
         EmptyReportMessage(
@@ -920,8 +926,12 @@ private fun CapitalGainsReportView(
                     TotalRow("Short-term gain or loss", report.shortTermGain)
                     TotalRow("Long-term gain or loss", report.longTermGain)
                     TotalRow("Net realized gain or loss", report.totalGain)
+                    if (report.washSaleDisallowed > 0) {
+                        TotalRow("Wash-sale losses disallowed", report.washSaleDisallowed, bold = false)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(onClick = onExport) { Text("Export CSV") }
+                        OutlinedButton(onClick = onExportTxf) { Text("Export TXF") }
                         exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
@@ -940,7 +950,7 @@ private fun CapitalGainsReportView(
                     }
                 }
             }
-            items(year.sales, key = { "sale-${it.sale.id}" }) { gain ->
+            items(year.sales, key = { it.key }) { gain ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -949,20 +959,55 @@ private fun CapitalGainsReportView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "${gain.sale.symbol} · ${com.financeapp.ui.investments.formatHoldingShares(gain.sale.shares)} shares",
+                                "${gain.sale.symbol} · ${com.financeapp.ui.investments.formatHoldingShares(gain.shares)} shares",
                                 style = MaterialTheme.typography.bodyLarge
                             )
                             Text(
-                                "Bought ${gain.acquired} · Sold ${gain.sold} · ${gain.term.label}" +
+                                "Bought ${gain.purchased} · Sold ${gain.sold} · ${gain.term.label}" +
                                     gain.accountName.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "Proceeds ${formatCurrency(gain.sale.proceeds)} · Cost ${formatCurrency(gain.sale.costBasis)}",
+                                "Proceeds ${formatCurrency(gain.proceeds)} · Cost ${formatCurrency(gain.costBasis)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (gain.basisAdjustment > 0) {
+                                Text(
+                                    "Cost includes ${formatCurrency(gain.basisAdjustment)} loss disallowed on an earlier wash sale" +
+                                        (if (gain.acquired != gain.purchased) "; holding period from ${gain.acquired}" else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (gain.washSaleDisallowed > 0) {
+                                val bought = gain.washReplacements.joinToString(", ") {
+                                    "${com.financeapp.ui.investments.formatHoldingShares(it.shares)} shares bought ${it.acquired}"
+                                }
+                                Text(
+                                    "Wash sale (W): ${formatCurrency(gain.washSaleDisallowed)} loss disallowed, added to the basis of $bought",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Form 8949 box ${gain.box.name}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Checkbox(
+                                    checked = gain.sale.covered,
+                                    onCheckedChange = { onSetCovered(gain.sale.id, it) }
+                                )
+                                Text(
+                                    "Basis reported to the IRS",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.clickable { onSetCovered(gain.sale.id, !gain.sale.covered) }
+                                )
+                            }
                         }
                         Text(formatCurrency(gain.gainLoss, showSign = true), fontWeight = FontWeight.Bold)
                     }

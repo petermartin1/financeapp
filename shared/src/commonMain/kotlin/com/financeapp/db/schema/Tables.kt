@@ -181,6 +181,8 @@ object LotSales : IntIdTable("LotSale") {
     val lotId = integer("lot_id").nullable()
     val lotNotes = text("lot_notes").nullable()
     val cashTransactionId = integer("cash_transaction_id").nullable()
+    // Basis reported to the IRS (Form 8949 box A/D) (TODO 3.6). Off until the user says so.
+    val covered = bool("covered").default(false)
 
     init {
         index(false, accountId, symbol, saleDate)
