@@ -5,6 +5,7 @@ import com.financeapp.data.repository.AttachmentRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
 import com.financeapp.domain.model.MAX_ATTACHMENT_BYTES
 import com.financeapp.domain.model.formatFileSize
+import com.financeapp.domain.model.isPreviewableImage
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.clearAllTables
 import com.financeapp.test.createTestDatabase
@@ -170,5 +171,49 @@ class AttachmentsViewModelTest {
         assertEquals("1.5 KB", formatFileSize(1536))
         assertEquals("10 MB", formatFileSize(MAX_ATTACHMENT_BYTES))
         assertEquals("2.3 MB", formatFileSize(2_400_000))
+    }
+
+    // TODO 5.1: in-app image preview.
+    @Test
+    fun `only common image types are previewable in the app`() {
+        listOf("a.png", "b.JPG", "c.jpeg", "d.gif", "e.bmp", "f.webp").forEach { assertTrue(isPreviewableImage(it), it) }
+        listOf("a.pdf", "b.txt", "png", "c.png.exe", "").forEach { assertFalse(isPreviewableImage(it), it) }
+    }
+
+    @Test
+    fun `opening a preview loads the attachment's bytes and closing it clears them`() = runBlocking {
+        val bytes = ByteArray(64) { it.toByte() }
+        val id = repo.addAttachment(txnId, "receipt.png", bytes)
+        vm.load(txnId)
+        val attachment = vm.uiState.value.attachments.single { it.id == id }
+
+        vm.openPreview(attachment)
+        val preview = assertNotNull(vm.uiState.value.preview)
+        assertEquals(attachment, preview.attachment)
+        assertContentEquals(bytes, preview.bytes)
+
+        vm.closePreview()
+        assertNull(vm.uiState.value.preview)
+    }
+
+    @Test
+    fun `previewing a file that was removed explains and refreshes the list`() = runBlocking {
+        val id = repo.addAttachment(txnId, "receipt.png", ByteArray(8) { 1 })
+        vm.load(txnId)
+        val attachment = vm.uiState.value.attachments.single { it.id == id }
+        repo.deleteAttachment(id)
+
+        vm.openPreview(attachment)
+        assertNull(vm.uiState.value.preview)
+        assertEquals("receipt.png is no longer attached.", vm.uiState.value.error)
+        assertTrue(vm.uiState.value.attachments.isEmpty())
+    }
+
+    @Test
+    fun `a non-image is never previewed in the app`() = runBlocking {
+        val id = repo.addAttachment(txnId, "statement.pdf", ByteArray(8) { 1 })
+        vm.load(txnId)
+        vm.openPreview(vm.uiState.value.attachments.single { it.id == id })
+        assertNull(vm.uiState.value.preview)
     }
 }

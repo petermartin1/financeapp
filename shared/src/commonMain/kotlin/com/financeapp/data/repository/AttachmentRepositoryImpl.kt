@@ -21,7 +21,9 @@ import kotlin.time.Clock
 
 class AttachmentRepositoryImpl(
     private val database: Database,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Called after an attachment is added or removed, so the register's paperclips refresh (TODO 5.1). */
+    private val onChanged: () -> Unit = {}
 ) : AttachmentRepository {
 
     override suspend fun getAttachments(transactionId: Long): List<TransactionAttachment> = withContext(ioDispatcher) {
@@ -50,7 +52,7 @@ class AttachmentRepositoryImpl(
         require(name.isNotEmpty()) { "An attachment needs a file name." }
         require(data.isNotEmpty()) { "$name is empty." }
         require(data.size <= MAX_ATTACHMENT_BYTES) { "$name is over the ${formatFileSize(MAX_ATTACHMENT_BYTES)} limit." }
-        return withContext(ioDispatcher) {
+        val id = withContext(ioDispatcher) {
             transaction(database) {
                 TransactionAttachments.insertAndGetId {
                     it[TransactionAttachments.transactionId] = transactionId.toInt()
@@ -61,6 +63,8 @@ class AttachmentRepositoryImpl(
                 }.value.toLong()
             }
         }
+        onChanged()
+        return id
     }
 
     override suspend fun getAttachmentData(id: Long): ByteArray? = withContext(ioDispatcher) {
@@ -73,9 +77,12 @@ class AttachmentRepositoryImpl(
         }
     }
 
-    override suspend fun deleteAttachment(id: Long): Unit = withContext(ioDispatcher) {
-        transaction(database) {
-            TransactionAttachments.deleteWhere { TransactionAttachments.id eq id.toInt() }
+    override suspend fun deleteAttachment(id: Long) {
+        withContext(ioDispatcher) {
+            transaction(database) {
+                TransactionAttachments.deleteWhere { TransactionAttachments.id eq id.toInt() }
+            }
         }
+        onChanged()
     }
 }

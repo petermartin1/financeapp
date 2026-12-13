@@ -15,6 +15,15 @@ data class TransactionAttachment(
     val createdAt: Long
 )
 
+private val PREVIEWABLE_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "bmp", "webp")
+
+/** True for image files the app can show in its own preview (TODO 5.1); anything else is save-a-copy only. */
+fun isPreviewableImage(fileName: String): Boolean {
+    val dot = fileName.lastIndexOf('.')
+    if (dot < 0) return false
+    return fileName.substring(dot + 1).lowercase() in PREVIEWABLE_IMAGE_EXTENSIONS
+}
+
 /** A byte count for people: "512 B", "1.5 KB", "10 MB" (binary units, one decimal, no trailing ".0"). */
 fun formatFileSize(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.MAX_ATTACHMENT_BYTES
 import com.financeapp.domain.model.TransactionAttachment
 import com.financeapp.domain.model.formatFileSize
+import com.financeapp.domain.model.isPreviewableImage
 import com.financeapp.ui.components.ConfirmDeleteDialog
 
 /** The Edit Transaction dialog's attachments list (TODO 5.5). */
@@ -48,6 +50,11 @@ fun AttachmentsSection(viewModel: AttachmentsViewModel, modifier: Modifier = Mod
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (isPreviewableImage(attachment.fileName)) {
+                    IconButton(onClick = { viewModel.openPreview(attachment) }) {
+                        Icon(Icons.Default.Visibility, contentDescription = "Preview ${attachment.fileName}")
+                    }
                 }
                 IconButton(onClick = { viewModel.saveCopy(attachment) }) {
                     Icon(Icons.Default.Download, contentDescription = "Save a copy of ${attachment.fileName}")
@@ -76,6 +83,8 @@ fun AttachmentsSection(viewModel: AttachmentsViewModel, modifier: Modifier = Mod
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
+
+    state.preview?.let { AttachmentPreviewDialog(it, onClose = viewModel::closePreview) }
 
     toRemove?.let { attachment ->
         ConfirmDeleteDialog(

@@ -104,7 +104,10 @@ val sharedModule = module {
     }
     single<TagRepository> { TagRepositoryImpl(get()) }
     single<com.financeapp.domain.repository.AttachmentRepository> {
-        com.financeapp.data.repository.AttachmentRepositoryImpl(get())
+        com.financeapp.data.repository.AttachmentRepositoryImpl(
+            get(),
+            onChanged = { get<TransactionRepository>().notifyTransactionsChanged() }
+        )
     }
     single<com.financeapp.domain.repository.TargetAllocationRepository> {
         com.financeapp.data.repository.TargetAllocationRepositoryImpl(get())

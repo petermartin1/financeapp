@@ -151,4 +151,16 @@ class AttachmentRepositoryTest {
         assertNull(attachments.getAttachmentData(a))
         assertEquals(1, attachments.getAttachments(keptTxn).size)
     }
+
+    // TODO 5.1: the register's paperclip must refresh when attachments change.
+    @Test
+    fun `adding and deleting an attachment tells the register to refresh`() = runBlocking {
+        var changes = 0
+        val notifying = AttachmentRepositoryImpl(database, dispatcher, onChanged = { changes++ })
+        val t = txn(account())
+        val id = notifying.addAttachment(t, "a.jpg", ByteArray(4) { 1 })
+        assertEquals(1, changes)
+        notifying.deleteAttachment(id)
+        assertEquals(2, changes)
+    }
 }
