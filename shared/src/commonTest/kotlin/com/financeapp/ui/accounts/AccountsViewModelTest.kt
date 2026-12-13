@@ -251,7 +251,11 @@ class AccountsViewModelTest {
         val originalAccount = initialState.accounts[0].account
         val originalUpdatedAt = originalAccount.updatedAt
 
-        waitForState(timeout = 10.seconds) { !it.isLoading } // Ensure timestamp difference
+        // Timestamps are whole milliseconds and insert + update can land in the same one, which made
+        // the strict > below fail now and then (TODO 0.71). Let the clock move past it first.
+        while (kotlin.time.Clock.System.now().toEpochMilliseconds() <= originalUpdatedAt.toEpochMilliseconds()) {
+            Thread.sleep(1)
+        }
 
         viewModel.updateAccount(
             originalAccount.copy(name = "Updated")

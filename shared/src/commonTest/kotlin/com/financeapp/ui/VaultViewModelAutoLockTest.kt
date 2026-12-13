@@ -12,6 +12,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.*
 
 /**
@@ -26,11 +28,15 @@ class VaultViewModelAutoLockTest {
     @BeforeTest fun setUp() { Dispatchers.setTestMain(UnconfinedTestDispatcher()) }
     @AfterTest fun tearDown() { Dispatchers.resetTestMain() }
 
-    private class MapPrefs : PreferencesStore {
-        val m = mutableMapOf<String, String>()
+    /**
+     * [ioDelayMs] makes each write take real time, like the on-disk store does. AppLockRepositoryImpl
+     * runs it on Dispatchers.IO, so a test must wait for it in real time, not virtual time (TODO 0.71).
+     */
+    private class MapPrefs(private val ioDelayMs: Long = 0) : PreferencesStore {
+        val m = java.util.concurrent.ConcurrentHashMap<String, String>()
         override suspend fun getString(key: String) = m[key]
-        override suspend fun putString(key: String, value: String) { m[key] = value }
-        override suspend fun remove(key: String) { m.remove(key) }
+        override suspend fun putString(key: String, value: String) { Thread.sleep(ioDelayMs); m[key] = value }
+        override suspend fun remove(key: String) { Thread.sleep(ioDelayMs); m.remove(key) }
     }
 
     private fun noMigration(store: InMemoryVaultStore, p: Argon2Params) =
@@ -48,10 +54,21 @@ class VaultViewModelAutoLockTest {
             KeyVault(store, cheap), noMigration(store, cheap), lock,
             idleTimeoutMs = timeoutMs, now = clock
         )
+        // The gate check from init runs on Dispatchers.Default. Unlock only once it has shown the
+        // unlock screen, as the app does; otherwise its late "Locked" can overwrite "Unlocked".
+        awaitGate(vm) { it != VaultGate.Loading }
         assertTrue(vm.attemptUnlock(password.toCharArray()))
         assertEquals(VaultGate.Unlocked, vm.gate.value)
         return vm
     }
+
+    /**
+     * Waits in real time: the view model's work runs on real threads (Default / IO), and a
+     * withTimeout inside runTest uses virtual time, which jumps ahead as soon as the test
+     * thread is idle, so it would time out while that work is still running (TODO 0.71).
+     */
+    private suspend fun awaitGate(vm: VaultViewModel, predicate: (VaultGate) -> Boolean): VaultGate =
+        withContext(Dispatchers.Default) { withTimeout(10_000) { vm.gate.first(predicate) } }
 
     @Test
     fun `idle past the timeout still locks the vault`() = runTest {
@@ -127,7 +144,7 @@ class VaultViewModelAutoLockTest {
         val store = InMemoryVaultStore()
         val recovery = requireNotNull(KeyVault(store, cheap).setUp(password.toCharArray()).recoveryKey)
         var t = 0L
-        val lock = AppLockRepositoryImpl(MapPrefs()) { t }
+        val lock = AppLockRepositoryImpl(MapPrefs(ioDelayMs = 200)) { t }
         val vm = VaultViewModel(KeyVault(store, cheap), noMigration(store, cheap), lock, idleTimeoutMs = 1000L,
             workDispatcher = kotlinx.coroutines.Dispatchers.Unconfined, now = { t })
         assertFalse(vm.attemptUnlock("wrong password".toCharArray()))
@@ -136,7 +153,7 @@ class VaultViewModelAutoLockTest {
         t = 60_000L
         vm.unlockWithRecovery(recovery.display, "a brand new passphrase here".toCharArray())
         // The unlock finishes asynchronously (lockout reset runs on the IO dispatcher).
-        kotlinx.coroutines.withTimeout(5_000) { vm.gate.first { it == VaultGate.Unlocked } }
+        awaitGate(vm) { it == VaultGate.Unlocked }
 
         t = 60_001L
         vm.checkAutoLock()

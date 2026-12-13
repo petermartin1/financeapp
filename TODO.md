@@ -52,10 +52,6 @@ commit 7769afd. Fix each one with a failing regression test first.
       a transaction's amount can't be edited (delete and re-add loses reconcile state; needs rules for splits,
       transfers' other side and reconciled rows). The $10M "1.0E7" input bug and the opening-balance field are fixed.
 
-- [ ] **0.71 Low — `VaultViewModelAutoLockTest` is still flaky after the 0.69 fix.** It failed once in a
-      full run on 2026-12-12 (after 0.69 merged) and passed on rerun; the failure detail was overwritten by the rerun.
-      Earlier failures were a 5 s virtual-time `withTimeout`. Check it uses `setTestMain` and real-time waits for IO. `AccountsViewModelTest` also failed once the same way (passed on rerun).
-
 ### Security, backup and export
 
 
