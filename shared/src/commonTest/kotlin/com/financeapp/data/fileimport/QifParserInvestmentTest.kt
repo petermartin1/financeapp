@@ -87,6 +87,19 @@ class QifParserInvestmentTest {
     }
 
     @Test
+    fun `a share transfer priced with an absurd exponent or overflowing cost is not read`() {
+        val started = System.nanoTime()
+        val rows = parseOne(brokerage(
+            record("D04/01'24", "NShrsIn", "YApple Inc", "Q3", "I1E999999999"),
+            record("D04/01'24", "NShrsIn", "YApple Inc", "Q999999999999999", "I999999999999999"),
+            record("D04/02'24", "NShrsIn", "YApple Inc", "Q2", "I10.50")
+        )).investmentTransactions
+
+        assertEquals(listOf(21_00L), rows.map { it.amount })
+        assertTrue(System.nanoTime() - started < 2_000_000_000L, "parsing must not grind on huge numbers")
+    }
+
+    @Test
     fun `cash moves in and out, and a trade paid from another account brings its own cash`() {
         val rows = parseOne(brokerage(
             record("D04/05'24", "NXIn", "PDeposit", "T5,000.00", "L[Checking]", "\$5,000.00"),

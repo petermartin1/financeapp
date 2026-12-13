@@ -194,12 +194,12 @@ class OfxParser {
     private fun parseTransfer(
         block: String, fitId: String, date: LocalDate, symbol: String, name: String?, memo: String?
     ): ImportedInvestmentTransaction? {
-        val units = extractTag(block, "UNITS")?.toBigDecimalOrNull()?.abs()?.takeIf { it.signum() > 0 } ?: return null
+        val units = extractTag(block, "UNITS")?.let(AmountParser::parseDecimal)?.abs()?.takeIf { it.signum() > 0 } ?: return null
         return when (extractTag(block, "TFERACTION")?.uppercase()) {
             "IN" -> {
-                val perShare = extractTag(block, "AVGCOSTBASIS")?.replace(",", "")?.toBigDecimalOrNull() ?: return null
+                val perShare = extractTag(block, "AVGCOSTBASIS")?.let(AmountParser::parseDecimal) ?: return null
                 if (perShare.signum() < 0) return null
-                val cost = perShare.multiply(units).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
+                val cost = AmountParser.dollarsToCents(perShare.multiply(units)) ?: return null
                 val purchased = extractTag(block, "DTPURCHASE")?.let { runCatching { parseOfxDate(it) }.getOrNull() }
                 ImportedInvestmentTransaction(
                     fitId, date, InvestmentAction.SHARES_IN, symbol, name, units.toDouble(), cost, memo = memo, acquiredDate = purchased

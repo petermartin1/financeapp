@@ -152,6 +152,24 @@ object AmountParser {
         }
     }
 
+    private val plainDecimal = Regex("^-?\\d{1,15}(\\.\\d{1,10})?$")
+
+    /**
+     * A price, share count or cost read from an import file, or null when it isn't a plain decimal
+     * of at most 15 integer and 10 fractional digits. Exponents ("1E999999999") and absurd lengths
+     * are refused before any arithmetic, so a hostile or corrupt file can't make the import fail or
+     * grind on huge numbers. Thousands commas are ignored.
+     */
+    fun parseDecimal(text: String): java.math.BigDecimal? {
+        val cleaned = text.trim().replace(",", "")
+        if (!plainDecimal.matches(cleaned)) return null
+        return cleaned.toBigDecimalOrNull()
+    }
+
+    /** [value] in cents (half-up), or null when it doesn't fit in a Long. */
+    fun dollarsToCents(value: java.math.BigDecimal): Long? =
+        runCatching { value.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact() }.getOrNull()
+
     /**
      * Parses an amount string to cents, returning 0 if parsing fails.
      */

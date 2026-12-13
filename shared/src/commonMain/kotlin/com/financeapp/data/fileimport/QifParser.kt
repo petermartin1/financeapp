@@ -311,7 +311,7 @@ class QifParser {
                 'D' -> date = parseQifDateOrNull(value)
                 'N' -> action = value.ifEmpty { null }
                 'Y' -> security = value.ifEmpty { null }
-                'I' -> price = value.replace(",", "").toBigDecimalOrNull()
+                'I' -> price = AmountParser.parseDecimal(value)
                 'Q' -> quantityText = value.replace(",", "").ifEmpty { null }
                 'T' -> amountT = AmountParser.parseToCents(value)
                 'U' -> amountU = AmountParser.parseToCents(value)
@@ -364,10 +364,7 @@ class QifParser {
                     val shares = quantity ?: return null
                     if (symbol == null) return null
                     // T is the cost basis of the shares; without it, the price times the shares.
-                    val cost = amount ?: price?.let {
-                        it.multiply(java.math.BigDecimal.valueOf(shares)).movePointRight(2)
-                            .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
-                    } ?: return null
+                    val cost = amount ?: price?.let { AmountParser.dollarsToCents(it.multiply(java.math.BigDecimal.valueOf(shares))) } ?: return null
                     row(InvestmentAction.SHARES_IN, cost, shares)
                 }
                 "shrsout" -> {

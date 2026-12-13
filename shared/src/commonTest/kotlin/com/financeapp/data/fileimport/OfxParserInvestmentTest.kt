@@ -142,6 +142,20 @@ class OfxParserInvestmentTest {
     }
 
     @Test
+    fun `a transfer with an absurd exponent or overflowing cost is skipped quickly, not computed`() {
+        val started = System.nanoTime()
+        val s = parseOne(
+            transfer("T1", "20240110", AAPL, "3", "IN", avgCostBasis = "1E999999999") +
+                transfer("T2", "20240110", AAPL, "1E999999999", "IN", avgCostBasis = "10") +
+                transfer("T3", "20240110", AAPL, "999999999999999", "IN", avgCostBasis = "999999999999999")
+        )
+
+        assertEquals(emptyList(), s.transactions)
+        assertEquals(3, s.skippedTransactions)
+        assertTrue(System.nanoTime() - started < 2_000_000_000L, "parsing must not grind on huge numbers")
+    }
+
+    @Test
     fun `a transfer in carries its shares, total cost basis and purchase date, a transfer out its shares`() {
         val s = parseOne(
             transfer("T1", "20240110", AAPL, "3", "IN", avgCostBasis = "95.3333", purchased = "20200115") +
