@@ -17,6 +17,22 @@ data class AmortizationRow(
     val remainingCents: Long
 )
 
+/**
+ * An adjustable-rate (ARM) change (TODO 2.9): from [effectiveDate] on, payments use
+ * [annualRateMilliPercent] and, when set, [monthlyPaymentCents] as the new principal + interest
+ * payment. A change without a payment keeps the payment in effect before it.
+ */
+data class RateChange(
+    val effectiveDate: LocalDate,
+    val annualRateMilliPercent: Int,
+    val monthlyPaymentCents: Long? = null
+)
+
+/** How one payment divides between interest and principal (cents). */
+data class PaymentSplit(val interestCents: Long, val principalCents: Long) {
+    val totalCents: Long get() = interestCents + principalCents
+}
+
 /** The payments left until a loan is paid off. [payoffDate] is null when nothing is owed. */
 data class PayoffProjection(val rows: List<AmortizationRow>) {
     val paymentCount: Int get() = rows.size
@@ -65,20 +81,24 @@ object Amortization {
         annualRateMilliPercent: Int,
         paymentCents: Long,
         firstPaymentDate: LocalDate,
-        extraPrincipalCents: Long = 0
+        extraPrincipalCents: Long = 0,
+        rateChanges: List<RateChange> = emptyList()
     ): PayoffProjection? {
         val rows = mutableListOf<AmortizationRow>()
         var owed = owedCents
-        val perMonth = paymentCents + extraPrincipalCents.coerceAtLeast(0)
+        val extra = extraPrincipalCents.coerceAtLeast(0)
+        val changes = rateChanges.sortedBy { it.effectiveDate }
         while (owed > 0) {
             if (rows.size >= MAX_PAYMENTS) return null
-            val interest = monthlyInterest(owed, annualRateMilliPercent)
+            val date = firstPaymentDate.plus(rows.size, DateTimeUnit.MONTH)
+            val perMonth = paymentOn(date, paymentCents, changes) + extra
+            val interest = monthlyInterest(owed, rateOn(date, annualRateMilliPercent, changes))
             if (perMonth <= interest) return null
             val principal = minOf(perMonth - interest, owed)
             owed -= principal
             rows += AmortizationRow(
                 number = rows.size + 1,
-                date = firstPaymentDate.plus(rows.size, DateTimeUnit.MONTH),
+                date = date,
                 paymentCents = interest + principal,
                 interestCents = interest,
                 principalCents = principal,
@@ -86,6 +106,34 @@ object Amortization {
             )
         }
         return PayoffProjection(rows)
+    }
+
+    /**
+     * The annual rate for a payment dated [date]: that of the latest [changes] entry effective on or
+     * before it, else [baseRateMilliPercent] (the rate in the loan's terms).
+     */
+    fun rateOn(date: LocalDate, baseRateMilliPercent: Int, changes: List<RateChange>): Int =
+        changes.filter { it.effectiveDate <= date }.maxByOrNull { it.effectiveDate }?.annualRateMilliPercent
+            ?: baseRateMilliPercent
+
+    /**
+     * The principal + interest payment for a payment dated [date]: that of the latest [changes] entry
+     * on or before it that sets a payment, else [basePaymentCents].
+     */
+    fun paymentOn(date: LocalDate, basePaymentCents: Long, changes: List<RateChange>): Long =
+        changes.filter { it.effectiveDate <= date && it.monthlyPaymentCents != null }
+            .maxByOrNull { it.effectiveDate }?.monthlyPaymentCents
+            ?: basePaymentCents
+
+    /**
+     * Splits one payment of [paymentCents] against [owedCents]: first the month's interest, then
+     * principal, but never more principal than is owed (the final payment is smaller). A payment
+     * below the interest is all interest. Nothing owed splits to zero.
+     */
+    fun splitPayment(owedCents: Long, annualRateMilliPercent: Int, paymentCents: Long): PaymentSplit {
+        if (owedCents <= 0 || paymentCents <= 0) return PaymentSplit(0, 0)
+        val interest = minOf(monthlyInterest(owedCents, annualRateMilliPercent), paymentCents)
+        return PaymentSplit(interest, minOf(paymentCents - interest, owedCents))
     }
 
     /** The first payment date on or after [today] falling on [paymentDayOfMonth] (clamped to month end). */

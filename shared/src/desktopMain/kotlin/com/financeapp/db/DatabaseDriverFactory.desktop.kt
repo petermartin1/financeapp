@@ -74,6 +74,7 @@ actual class DatabaseDriverFactory(
                 DetectedSubscriptions,
                 SavingsGoals,
                 LoanTermsTable,
+                LoanRateChanges,
                 TargetAllocations,
                 RebalanceSettings,
                 SavedSearches,
@@ -169,6 +170,17 @@ actual class DatabaseDriverFactory(
                 exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_id INT")
                 exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_notes CLOB")
                 exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS cash_transaction_id INT")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
+        transaction(db) {
+            try {
+                // Migration: loan follow-ups (TODO 2.9). Existing loans start with no escrow, and
+                // existing schedules pay no loan.
+                exec("ALTER TABLE ${LoanTermsTable.tableName} ADD COLUMN IF NOT EXISTS escrow_payment BIGINT DEFAULT 0 NOT NULL")
+                exec("ALTER TABLE ${ScheduledTransactions.tableName} ADD COLUMN IF NOT EXISTS loan_account_id INT REFERENCES ${Accounts.tableName}(id)")
             } catch (e: Exception) {
                 println("Warning: Migration may have already been applied: ${e.message}")
             }

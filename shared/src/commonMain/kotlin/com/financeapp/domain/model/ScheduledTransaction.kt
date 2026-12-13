@@ -19,7 +19,13 @@ data class ScheduledTransaction(
      * permanently drifting to the 28th once it passes a short month. Null for legacy rows and for
      * frequencies where day-of-month is irrelevant; callers fall back to [nextDate]'s day.
      */
-    val dayOfMonth: Int? = null
+    val dayOfMonth: Int? = null,
+    /**
+     * Set when this schedule pays a loan (TODO 2.9): entering it records a loan payment from
+     * [accountId] into this loan, split into principal/interest(/escrow) by the loan's amortization
+     * on the occurrence date, instead of posting [amount] as a plain transaction.
+     */
+    val loanAccountId: Long? = null
 )
 
 /**
@@ -39,5 +45,7 @@ data class ScheduledTransactionWithDetails(
     val scheduled: ScheduledTransaction,
     val accountName: String,
     val payeeName: String?,
-    val categoryName: String?
+    val categoryName: String?,
+    /** The loan this schedule pays, if any (TODO 2.9). */
+    val loanAccountName: String? = null
 )

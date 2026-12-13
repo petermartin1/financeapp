@@ -80,11 +80,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       or a tap on that month's bars in the chart (the chart shades the open month and scrolls its lines
       into view; a line opens the edit dialog), and clicking a chart legend entry hides/shows its series.
       Not done: comparing two categories side by side.
-- [ ] **2.9 Low — Loan follow-ups (after 2.3).** Loan accounts, terms, the
-      amortization schedule, payoff projections and "Record payment" (transfer + "Loan Interest"
-      charge) exist under Accounts > Loan details. Not done: an escrow (tax/insurance) part of the
-      payment, a scheduled loan payment that splits itself when entered, adjustable-rate (ARM)
-      rate changes, and OFX export of loan accounts (they export as a CHECKING bank account).
+- [x] **2.9 Low — Loan follow-ups (after 2.3).** Done: an escrow part of the payment (charged to
+      "Loan Escrow"), a scheduled loan payment that splits itself by the amortization when entered,
+      dated adjustable-rate (ARM) changes with an optional new payment, and OFX export of loans as
+      CREDITLINE (OFX 1.02 has no loan statement).
 
 ## 3. Investments
 

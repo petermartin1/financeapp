@@ -8,6 +8,7 @@ import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.model.TransactionFrequency
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.repository.AccountRepository
+import com.financeapp.domain.repository.LoanRepository
 import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.ScheduledTransactionRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -29,7 +30,10 @@ class ScheduledViewModel(
     private val scheduledTransactionRepository: ScheduledTransactionRepository,
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
-    private val payeeRepository: PayeeRepository
+    private val payeeRepository: PayeeRepository,
+    // Enters schedules that pay a loan (TODO 2.9). Without it such schedules are left untouched
+    // rather than posted as one unsplit amount.
+    private val loanRepository: LoanRepository? = null
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -151,6 +155,28 @@ class ScheduledViewModel(
                 val toPost = occurrencesNotYetRecorded(
                     scheduled, plan.occurrences, existingByAccount[scheduled.accountId].orEmpty()
                 )
+
+                val loanAccountId = scheduled.loanAccountId
+                if (loanAccountId != null) {
+                    val loans = loanRepository ?: continue
+                    // Each occurrence splits itself by the amortization as of its own date; the
+                    // paying line carries the occurrence's import id, so a re-run never pays twice.
+                    var paidOff = false
+                    for (occurrence in toPost) {
+                        if (occurrence.importId in existingImportIds) continue
+                        val recorded = loans.recordScheduledPayment(
+                            loanAccountId, scheduled.accountId, occurrence.date, occurrence.importId
+                        )
+                        if (recorded == null) { paidOff = true; break }
+                        entered++
+                    }
+                    if (paidOff || plan.deactivate) {
+                        scheduledTransactionRepository.updateScheduledTransactionActive(scheduled.id, false)
+                    } else {
+                        scheduledTransactionRepository.updateScheduledTransactionNextDate(scheduled.id, plan.newNextDateMillis)
+                    }
+                    continue
+                }
                 for (occurrence in toPost) {
                     if (occurrence.importId in existingImportIds) continue // already posted
 

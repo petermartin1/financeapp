@@ -203,6 +203,9 @@ object ScheduledTransactions : IntIdTable("ScheduledTransaction") {
     // Intended day-of-month anchor (1-31) for MONTHLY/YEARLY schedules, so a "31st" schedule keeps
     // landing on month-end instead of permanently drifting to the 28th. Nullable for legacy rows.
     val dayOfMonth = integer("day_of_month").nullable()
+    // Set when this schedule pays a LOAN account (TODO 2.9): entering it records a loan payment from
+    // [accountId] split into principal/interest(/escrow) by the loan's amortization, not a plain row.
+    val loanAccountId = reference("loan_account_id", Accounts).nullable()
 }
 
 // Transaction templates (for quick entry)
@@ -326,6 +329,20 @@ object LoanTermsTable : IntIdTable("LoanTerms") {
     val annualRateMilliPercent = integer("annual_rate_milli_percent") // 6.125% = 6125
     val monthlyPayment = long("monthly_payment")                       // cents, principal + interest
     val paymentDay = integer("payment_day")                            // 1..31, clamped to month end
+    val escrowPayment = long("escrow_payment").default(0L)             // cents of tax/insurance escrow (TODO 2.9)
+}
+
+// Adjustable-rate (ARM) changes of a loan (TODO 2.9): from effective_date on, payments use the new
+// rate and, if set, the new principal + interest payment. One change per loan per date.
+object LoanRateChanges : IntIdTable("LoanRateChange") {
+    val accountId = reference("account_id", Accounts)
+    val effectiveDate = long("effective_date")                         // UTC-midnight epoch millis
+    val annualRateMilliPercent = integer("annual_rate_milli_percent")
+    val monthlyPayment = long("monthly_payment").nullable()           // cents; null keeps the payment
+
+    init {
+        uniqueIndex(accountId, effectiveDate)
+    }
 }
 
 // Target share of the portfolio per symbol, for rebalancing suggestions (TODO 3.4). Keyed by

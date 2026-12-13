@@ -117,4 +117,84 @@ class AmortizationTest {
         assertEquals("6%", formatRateMilliPercent(6_000))
         assertEquals("6.5%", formatRateMilliPercent(6_500))
     }
+
+    // --- TODO 2.9: adjustable-rate (ARM) changes and splitting one payment ---
+
+    private val jan2027 = LocalDate(2027, 1, 1)
+
+    @Test
+    fun `a rate change applies to payments dated on or after its effective date`() {
+        val p = Amortization.project(
+            20_000_000L, sixPercent, 119_910L, jan2027,
+            rateChanges = listOf(RateChange(LocalDate(2027, 3, 1), 7_200))
+        )!!
+        // Rows 1 and 2 at 6%: 100,000 then 99,900 interest (owed 19,980,090 -> 19,960,080).
+        assertEquals(listOf(100_000L, 99_900L), p.rows.take(2).map { it.interestCents })
+        assertEquals(19_960_080L, p.rows[1].remainingCents)
+        // Row 3 at 7.2%: 19,960,080 * 7.2% / 12 = 119,760.48 -> 119,760, leaving 150 principal.
+        assertEquals(119_760L, p.rows[2].interestCents)
+        assertEquals(150L, p.rows[2].principalCents)
+        assertEquals(119_910L, p.rows[2].paymentCents)
+    }
+
+    @Test
+    fun `a rate change can reset the payment, which then stays until another change sets one`() {
+        val p = Amortization.project(
+            20_000_000L, sixPercent, 119_910L, jan2027,
+            rateChanges = listOf(
+                // Given out of order on purpose: they are applied by effective date.
+                RateChange(LocalDate(2027, 5, 1), 6_500),
+                RateChange(LocalDate(2027, 3, 1), 7_200, monthlyPaymentCents = 140_000L)
+            )
+        )!!
+        assertEquals(140_000L, p.rows[2].paymentCents)
+        assertEquals(119_760L, p.rows[2].interestCents)
+        assertEquals(20_240L, p.rows[2].principalCents)
+        assertEquals(140_000L, p.rows[4].paymentCents, "the May change keeps the payment set in March")
+        assertEquals(Amortization.monthlyInterest(p.rows[3].remainingCents, 6_500), p.rows[4].interestCents)
+    }
+
+    @Test
+    fun `a change effective before the first payment applies from the start`() {
+        val p = Amortization.project(
+            20_000_000L, sixPercent, 119_910L, jan2027,
+            rateChanges = listOf(RateChange(LocalDate(2026, 6, 1), 3_000))
+        )!!
+        assertEquals(50_000L, p.rows.first().interestCents)
+    }
+
+    @Test
+    fun `a rate rise the payment no longer covers means the loan never pays off`() {
+        assertNull(
+            Amortization.project(
+                20_000_000L, sixPercent, 119_910L, jan2027,
+                rateChanges = listOf(RateChange(LocalDate(2027, 6, 1), 9_000))
+            )
+        )
+    }
+
+    @Test
+    fun `the rate and payment in effect on a date come from the latest change on or before it`() {
+        val changes = listOf(
+            RateChange(LocalDate(2028, 1, 1), 5_000),
+            RateChange(LocalDate(2027, 1, 1), 7_000, monthlyPaymentCents = 130_000L)
+        )
+        assertEquals(sixPercent, Amortization.rateOn(LocalDate(2026, 12, 31), sixPercent, changes))
+        assertEquals(7_000, Amortization.rateOn(LocalDate(2027, 1, 1), sixPercent, changes))
+        assertEquals(5_000, Amortization.rateOn(LocalDate(2030, 1, 1), sixPercent, changes))
+        assertEquals(119_910L, Amortization.paymentOn(LocalDate(2026, 12, 31), 119_910L, changes))
+        assertEquals(130_000L, Amortization.paymentOn(LocalDate(2030, 1, 1), 119_910L, changes))
+    }
+
+    @Test
+    fun `one payment splits into the month's interest and principal, never more than is owed`() {
+        assertEquals(PaymentSplit(100_000L, 19_910L), Amortization.splitPayment(20_000_000L, sixPercent, 119_910L))
+        // Final payment: only what is still owed plus its interest.
+        assertEquals(PaymentSplit(250L, 50_000L), Amortization.splitPayment(50_000L, sixPercent, 119_910L))
+        assertEquals(50_250L, Amortization.splitPayment(50_000L, sixPercent, 119_910L).totalCents)
+        assertEquals(PaymentSplit(0L, 50_000L), Amortization.splitPayment(50_000L, 0, 119_910L))
+        // A payment below the interest is all interest; nothing is invented beyond what was paid.
+        assertEquals(PaymentSplit(90_000L, 0L), Amortization.splitPayment(20_000_000L, sixPercent, 90_000L))
+        assertEquals(PaymentSplit(0L, 0L), Amortization.splitPayment(0L, sixPercent, 119_910L))
+    }
 }

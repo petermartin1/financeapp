@@ -351,6 +351,18 @@ class ExportRepositoryFormatTest {
     }
 
     @Test
+    fun `a loan exports as a credit line, the OFX 1-02 bank type for money owed`() {
+        // OFX 1.02 has no loan statement (LOANMSGSRSV1 arrived in OFX 2.1), so a loan goes in a bank
+        // statement as CREDITLINE, never CHECKING (TODO 2.9).
+        val loan = account("Mortgage", AccountType.LOAN)
+        txn(loan, 19_910)
+        val content = ofx().first
+        assertTrue(content.contains("<ACCTID>$loan</ACCTID>\n<ACCTTYPE>CREDITLINE</ACCTTYPE>"), content)
+        assertFalse(content.contains("<ACCTTYPE>CHECKING</ACCTTYPE>"), content)
+        assertFalse(content.contains("LOANMSGSRSV1"), "no OFX 2.x loan message set in a 1.02 file")
+    }
+
+    @Test
     fun `bank and card accounts go in separate message sets and empty accounts are skipped`() {
         val checking = account("Checking")
         val card = account("Visa", AccountType.CREDIT_CARD)

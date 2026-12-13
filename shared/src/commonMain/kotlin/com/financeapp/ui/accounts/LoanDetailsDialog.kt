@@ -5,6 +5,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,9 +18,10 @@ import com.financeapp.ui.components.formatCurrency
 import kotlinx.datetime.LocalDate
 
 /**
- * Loan/mortgage details (TODO 2.3): repayment terms, the next payment's interest/principal split,
- * the payoff projection (optionally with extra principal), the amortization schedule, and
- * recording the next payment from another account.
+ * Loan/mortgage details (TODO 2.3, 2.9): repayment terms with optional escrow, the next payment's
+ * interest/principal/escrow split, the payoff projection (optionally with extra principal), the
+ * amortization schedule, adjustable-rate changes, recording the next payment from another account,
+ * and scheduling it monthly so each payment splits itself when entered.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,20 +51,23 @@ fun LoanDetailsDialog(
                         initialRate = terms?.let { formatRateMilliPercent(it.annualRateMilliPercent).removeSuffix("%") }.orEmpty(),
                         initialPayment = terms?.let { centsToPlain(it.monthlyPaymentCents) }.orEmpty(),
                         initialDay = terms?.paymentDayOfMonth?.toString() ?: "1",
+                        initialEscrow = terms?.escrowCents?.takeIf { it > 0 }?.let(::centsToPlain).orEmpty(),
                         error = state.error,
-                        onSave = { rate, payment, months, day ->
-                            if (viewModel.saveTerms(rate, payment, months, day)) editing = false
+                        onSave = { rate, payment, months, day, escrow ->
+                            if (viewModel.saveTerms(rate, payment, months, day, escrow)) editing = false
                         }
                     )
                 } else {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        val escrowText = if (terms.escrowCents > 0) " + ${formatCurrency(terms.escrowCents)} escrow" else ""
                         Text(
-                            "${formatRateMilliPercent(terms.annualRateMilliPercent)} · ${formatCurrency(terms.monthlyPaymentCents)} a month on day ${terms.paymentDayOfMonth}",
+                            "${formatRateMilliPercent(terms.annualRateMilliPercent)} · ${formatCurrency(terms.monthlyPaymentCents)} a month$escrowText on day ${terms.paymentDayOfMonth}",
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { editing = true }) { Text("Edit terms") }
                     }
                     LoanProjectionSection(state, viewModel)
+                    RateChangesSection(state, viewModel)
                 }
                 state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             }
@@ -75,13 +81,15 @@ private fun LoanTermsForm(
     initialRate: String,
     initialPayment: String,
     initialDay: String,
+    initialEscrow: String,
     error: String?,
-    onSave: (rate: String, payment: String, months: String, day: String) -> Unit
+    onSave: (rate: String, payment: String, months: String, day: String, escrow: String) -> Unit
 ) {
     var rate by remember { mutableStateOf(initialRate) }
     var payment by remember { mutableStateOf(initialPayment) }
     var months by remember { mutableStateOf("") }
     var day by remember { mutableStateOf(initialDay) }
+    var escrow by remember { mutableStateOf(initialEscrow) }
     OutlinedTextField(rate, { rate = it }, label = { Text("Interest rate (%)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(
         payment, { payment = it },
@@ -94,8 +102,13 @@ private fun LoanTermsForm(
         singleLine = true, modifier = Modifier.fillMaxWidth()
     )
     OutlinedTextField(day, { day = it }, label = { Text("Payment day of month") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(
+        escrow, { escrow = it },
+        label = { Text("Escrow each month (taxes, insurance)") },
+        prefix = { Text("$") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+    )
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    Button(onClick = { onSave(rate, payment, months, day) }) { Text("Save terms") }
+    Button(onClick = { onSave(rate, payment, months, day, escrow) }) { Text("Save terms") }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,9 +127,11 @@ private fun LoanProjectionSection(state: LoanUiState, viewModel: LoanViewModel) 
         return
     }
     val next = projection.rows.first()
-    Text("Next payment ${formatDate(next.date)}: ${formatCurrency(next.paymentCents)}", fontWeight = FontWeight.SemiBold)
+    val escrow = state.terms?.escrowCents ?: 0L
+    Text("Next payment ${formatDate(next.date)}: ${formatCurrency(next.paymentCents + escrow)}", fontWeight = FontWeight.SemiBold)
     Text("Interest: ${formatCurrency(next.interestCents)}")
     Text("Principal: ${formatCurrency(next.principalCents)}")
+    if (escrow > 0) Text("Escrow: ${formatCurrency(escrow)}")
     Text("Payoff: ${projection.payoffDate?.let(::formatDate)} (${projection.paymentCount} payments)")
     Text("Interest remaining: ${formatCurrency(projection.totalInterestCents)}")
 
@@ -158,12 +173,63 @@ private fun LoanProjectionSection(state: LoanUiState, viewModel: LoanViewModel) 
         Button(onClick = { fromId?.let(viewModel::recordNextPayment) }, enabled = fromId != null) {
             Text("Record payment")
         }
+        val scheduled = state.scheduledPayment
+        if (scheduled != null) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(
+                    "Scheduled from ${scheduled.fromAccountName}, next ${formatDate(scheduled.nextDate)}. Each payment splits itself when entered.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = viewModel::cancelScheduledPayments) { Text("Stop schedule") }
+            }
+        } else {
+            OutlinedButton(onClick = { fromId?.let(viewModel::schedulePayments) }, enabled = fromId != null) {
+                Text("Schedule monthly payment")
+            }
+        }
     }
 
     Text("Schedule", style = MaterialTheme.typography.titleSmall)
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
         items(projection.rows, key = { it.number }) { row -> ScheduleRow(row) }
     }
+}
+
+/** Adjustable-rate (ARM) changes (TODO 2.9): each applies to payments dated on or after it. */
+@Composable
+private fun RateChangesSection(state: LoanUiState, viewModel: LoanViewModel) {
+    Text("Rate changes", style = MaterialTheme.typography.titleSmall)
+    if (state.rateChanges.isEmpty()) {
+        Text("None. For an adjustable-rate loan, add each new rate from the date it applies.", style = MaterialTheme.typography.bodySmall)
+    }
+    state.rateChanges.forEach { change ->
+        val label = formatDate(change.effectiveDate)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(
+                "From $label: ${formatRateMilliPercent(change.annualRateMilliPercent)}" +
+                    (change.monthlyPaymentCents?.let { " (payment ${formatCurrency(it)})" } ?: ""),
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { viewModel.deleteRateChange(change.id) }) {
+                Icon(Icons.Default.Delete, contentDescription = "Remove rate change from $label")
+            }
+        }
+    }
+    var date by remember { mutableStateOf("") }
+    var rate by remember { mutableStateOf("") }
+    var payment by remember { mutableStateOf("") }
+    OutlinedTextField(date, { date = it }, label = { Text("Rate change date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(rate, { rate = it }, label = { Text("New rate (%)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(
+        payment, { payment = it },
+        label = { Text("New payment (optional, principal + interest)") },
+        prefix = { Text("$") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+    )
+    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    OutlinedButton(onClick = {
+        if (viewModel.addRateChange(date, rate, payment)) { date = ""; rate = ""; payment = "" }
+    }) { Text("Add rate change") }
 }
 
 @Composable
@@ -177,8 +243,6 @@ private fun ScheduleRow(row: AmortizationRow) {
     }
 }
 
-private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
-private fun formatDate(date: LocalDate): String = "${MONTHS[date.monthNumber - 1]} ${date.dayOfMonth}, ${date.year}"
+private fun formatDate(date: LocalDate): String = formatDateShort(date)
 
 private fun centsToPlain(cents: Long): String = "${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"

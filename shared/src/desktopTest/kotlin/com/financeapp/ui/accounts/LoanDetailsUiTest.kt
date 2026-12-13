@@ -143,4 +143,82 @@ class LoanDetailsUiTest {
         waitForText("never be paid off", substring = true)
         compose.onNodeWithText("Save terms").assertExists()
     }
+
+    // --- TODO 2.9 ---
+
+    private fun loanAndChecking(): Pair<Long, Long> = runBlocking {
+        accounts.insertAccountWithOpeningBalance(
+            TestDataFactory.createTestAccount(name = "Mortgage", type = AccountType.LOAN), -20_000_000L, LocalDate(2026, 1, 1)
+        ) to accounts.insertAccountWithOpeningBalance(
+            TestDataFactory.createTestAccount(name = "Everyday", type = AccountType.CHECKING), 500_000L, LocalDate(2026, 1, 1)
+        )
+    }
+
+    @Test
+    fun `escrow is entered with the terms and included in the payment`() {
+        val (loan, checking) = loanAndChecking()
+        show()
+        waitForText("Mortgage")
+        compose.onNodeWithContentDescription("Loan details").performClick()
+        waitForText("Owed: $200,000.00")
+        field("Interest rate (%)").performTextInput("6")
+        field("Monthly payment (principal + interest)").performTextInput("1,199.10")
+        field("Escrow each month (taxes, insurance)").performTextInput("450")
+        compose.onNodeWithText("Save terms").performClick()
+
+        waitForText("Escrow: $450.00")
+        compose.onNodeWithText("Next payment Jan 1, 2027: $1,649.10").assertExists()
+        compose.onNodeWithText("Record payment").performClick()
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { accounts.getAccountBalance(checking) } == 500_000L - 164_910L }
+        assertEquals(-20_000_000L + 19_910L, runBlocking { accounts.getAccountBalance(loan) })
+    }
+
+    @Test
+    fun `a rate change is added, listed and changes the schedule`() {
+        val (loan, _) = loanAndChecking()
+        runBlocking { loans.saveTerms(com.financeapp.domain.model.LoanTerms(loan, 6_000, 119_910L, 1)) }
+        show()
+        waitForText("Mortgage")
+        compose.onNodeWithContentDescription("Loan details").performClick()
+        waitForText("Interest: $1,000.00")
+
+        field("Rate change date (YYYY-MM-DD)").performTextInput("2027-03-01")
+        field("New rate (%)").performTextInput("7.2")
+        compose.onNodeWithText("Add rate change").performScrollTo().performClick()
+
+        waitForText("From Mar 1, 2027: 7.2%")
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { loans.getRateChanges(loan) }.size == 1 }
+        compose.onNodeWithContentDescription("Remove rate change from Mar 1, 2027").performScrollTo().performClick()
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { loans.getRateChanges(loan) }.isEmpty() }
+    }
+
+    @Test
+    fun `the payment can be scheduled from the dialog and stopped`() {
+        val (loan, checking) = loanAndChecking()
+        runBlocking { loans.saveTerms(com.financeapp.domain.model.LoanTerms(loan, 6_000, 119_910L, 1)) }
+        show()
+        waitForText("Mortgage")
+        compose.onNodeWithContentDescription("Loan details").performClick()
+        waitForText("Interest: $1,000.00")
+
+        compose.onNodeWithText("Schedule monthly payment").performClick()
+        waitForText("Scheduled from Everyday, next Jan 1, 2027", substring = true)
+        assertEquals(checking, runBlocking { loans.getScheduledPayment(loan) }?.fromAccountId)
+
+        compose.onNodeWithText("Stop schedule").performClick()
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { loans.getScheduledPayment(loan) } == null }
+    }
+
+    @Test
+    fun `the open loan dialog holds off the idle auto-lock`() {
+        loanAndChecking()
+        val busy = mutableListOf<Boolean>()
+        compose.setContent { MaterialTheme { AccountsScreen(onAccountClick = {}, onBusyChange = { busy += it }) } }
+        waitForText("Mortgage")
+        compose.onNodeWithContentDescription("Loan details").performClick()
+        waitForText("Owed: $200,000.00")
+        assertEquals(listOf(true), busy)
+        compose.onNodeWithText("Close").performClick()
+        compose.waitUntil(UI_WAIT_MS) { busy == listOf(true, false) }
+    }
 }
