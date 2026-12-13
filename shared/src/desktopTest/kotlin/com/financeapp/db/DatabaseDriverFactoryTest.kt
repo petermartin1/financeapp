@@ -5,6 +5,7 @@ import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.Holdings
+import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.SavingsGoals
 import com.financeapp.db.schema.SchemaMigrations
 import com.financeapp.db.schema.ScheduledTransactions
@@ -240,6 +241,38 @@ class DatabaseDriverFactoryTest {
         assertTrue("rollover" in reopened.columnNames(Budgets.tableName))
         val flags = transaction(reopened) { Budgets.selectAll().map { it[Budgets.rollover] } }
         assertEquals(listOf(false), flags)
+    }
+
+    @Test
+    fun `an older database gets the sale undo links, empty for sales already recorded`() {
+        val db = open()
+        val undoColumns = listOf("sale_group_id", "lot_id", "lot_notes", "cash_transaction_id")
+        transaction(db) {
+            val accountId = Accounts.insert {
+                it[Accounts.name] = "Brokerage"
+                it[Accounts.type] = "INVESTMENT"
+                it[Accounts.createdAt] = 0L
+                it[Accounts.updatedAt] = 0L
+            }[Accounts.id]
+            LotSales.insert {
+                it[LotSales.accountId] = accountId
+                it[LotSales.symbol] = "VTI"
+                it[LotSales.acquiredDate] = 0L
+                it[LotSales.saleDate] = 1L
+                it[LotSales.shares] = 1.0
+                it[LotSales.costBasis] = 100L
+                it[LotSales.proceeds] = 150L
+            }
+            undoColumns.forEach { exec("ALTER TABLE ${LotSales.tableName} DROP COLUMN $it") }
+        }
+        assertTrue(undoColumns.none { it in db.columnNames(LotSales.tableName) })
+
+        val reopened = open()
+        assertTrue(undoColumns.all { it in reopened.columnNames(LotSales.tableName) })
+        val links = transaction(reopened) {
+            LotSales.selectAll().map { listOf(it[LotSales.saleGroupId], it[LotSales.lotId], it[LotSales.lotNotes], it[LotSales.cashTransactionId]) }
+        }
+        assertEquals(listOf(listOf<Any?>(null, null, null, null)), links)
     }
 
     @Test

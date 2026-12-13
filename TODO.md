@@ -88,10 +88,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 3. Investments
 
-- [ ] **3.5 Low — Undo or edit a recorded sale.** 3.1 records sales but a mistaken one
-      can't be reversed: it would need to restore the lot shares/cost, delete the `LotSale` rows and
-      the "Sell SYMBOL" cash credit together. Also decide whether a fully sold holding (0 shares)
-      should be hidden from the portfolio list; today it stays, keeping its sales history reachable.
 - [ ] **3.6 Low — Capital-gains report follow-ups (after 3.2).** Reports > Capital Gains
       lists each lot sale as short- or long-term by tax year, with a CSV export. Not done: wash-sale
       adjustments (a loss disallowed by a repurchase within 30 days), the Form 8949 box

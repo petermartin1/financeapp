@@ -240,6 +240,24 @@ class HoldingDetailViewModelIntegrationTest {
     }
 
     @Test
+    fun `undoing a sale through the detail view puts the lot back, TODO 3-5`() = runTest {
+        val id = purchase("VTI", shares = 4.0, cost = 400_00L, price = 150_00L)
+        val vm = viewModel(id)
+        awaitValue(vm.lots) { it.size == 1 }
+        vm.sellShares(LocalDate(2025, 7, 1), 4.0, 600_00L, lotId = null, depositToCash = true)
+        val sale = awaitValue(vm.sales) { it.isNotEmpty() }.single()
+        awaitValue(vm.lots) { it.isEmpty() }
+
+        vm.undoSale(sale.id)
+
+        awaitValue(vm.sales) { it.isEmpty() }
+        val lot = awaitValue(vm.lots) { it.size == 1 }.single()
+        assertEquals(4.0, lot.shares, 1e-9)
+        assertEquals(400_00L, lot.costBasis)
+        assertEquals(4.0, investments.getHoldingById(id)!!.shares, 1e-9)
+    }
+
+    @Test
     fun `adding a lot updates the holding's performance figures`() = runTest {
         val id = purchase("VTI", shares = 1.0, cost = 100_00L, price = 100_00L)
         val vm = viewModel(id)

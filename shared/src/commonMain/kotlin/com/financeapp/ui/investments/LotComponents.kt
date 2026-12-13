@@ -50,11 +50,16 @@ fun ManageLotsDialog(
     // Recorded sales of this holding, newest first, and the sell action (TODO 3.1). The Sell
     // button shows only when [onSell] is given.
     sales: List<LotSale> = emptyList(),
-    onSell: ((SaleInput) -> Unit)? = null
+    onSell: ((SaleInput) -> Unit)? = null,
+    // Undoes the sale a row belongs to, given any of its row ids (TODO 3.5). Each sale row gets an
+    // Undo button, which asks first, only when this is given.
+    onUndoSale: ((Long) -> Unit)? = null
 ) {
     val lots = analytics.map { it.lot }
     var showEditor by remember { mutableStateOf(false) }
     var showSell by remember { mutableStateOf(false) }
+    var undoing by remember { mutableStateOf<LotSale?>(null) }
+    val undoAction: ((LotSale) -> Unit)? = onUndoSale?.let { { sale: LotSale -> undoing = sale } }
     var editingLot by remember { mutableStateOf<HoldingLot?>(null) }
 
     AlertDialog(
@@ -96,7 +101,7 @@ fun ManageLotsDialog(
                                     modifier = Modifier.padding(top = 8.dp)
                                 )
                             }
-                            items(sales) { sale -> SaleRow(sale) }
+                            items(sales) { sale -> SaleRow(sale, onUndo = undoAction?.let { { it(sale) } }) }
                         }
                     }
                 }
@@ -106,7 +111,7 @@ fun ManageLotsDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        items(sales) { sale -> SaleRow(sale) }
+                        items(sales) { sale -> SaleRow(sale, onUndo = undoAction?.let { { it(sale) } }) }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -139,6 +144,19 @@ fun ManageLotsDialog(
             }
         }
     )
+
+    val undoTarget = undoing
+    if (undoTarget != null && onUndoSale != null) {
+        UndoSaleDialog(
+            symbol = holding.symbol,
+            rows = rowsOfSale(undoTarget, sales),
+            onDismiss = { undoing = null },
+            onConfirm = {
+                onUndoSale(undoTarget.id)
+                undoing = null
+            }
+        )
+    }
 
     if (showSell && onSell != null) {
         SellSharesDialog(
@@ -500,15 +518,51 @@ private fun SaleLotOption(label: String, selected: Boolean, onSelect: () -> Unit
 internal fun saleSharesAvailable(lots: List<HoldingLot>, date: LocalDate, lotId: Long?): Double =
     lots.filter { (lotId == null || it.id == lotId) && it.acquiredDate.toLocalDate() <= date }.sumOf { it.shares }
 
-/** One recorded sale: shares, dates, proceeds and the realized gain or loss. */
+/**
+ * The rows of the sale [sale] belongs to (TODO 3.5): those sharing its group, or just [sale] for
+ * one recorded before undo support.
+ */
+internal fun rowsOfSale(sale: LotSale, sales: List<LotSale>): List<LotSale> =
+    if (sale.saleGroupId == null) listOf(sale) else sales.filter { it.saleGroupId == sale.saleGroupId }
+
+/** What undoing a sale will do, for the confirmation (TODO 3.5). */
+internal fun undoSaleMessage(symbol: String, rows: List<LotSale>): String {
+    val first = rows.first()
+    val lots = if (rows.size == 1) "the lot they came from" else "the ${rows.size} lots they came from"
+    val restore = "Puts the ${formatHoldingShares(rows.sumOf { it.shares })} shares of $symbol sold on " +
+        "${formatLotDate(first.saleDate)} back in $lots and deletes the sale's record."
+    val cash = when {
+        rows.any { it.cashTransactionId != null } ->
+            "The ${formatHoldingCurrency(rows.sumOf { it.proceeds })} \"Sell $symbol\" deposit is removed from this account's cash."
+        first.saleGroupId == null ->
+            "This sale was recorded before undo was available, so a \"Sell $symbol\" deposit it made stays in the register; delete it there if needed."
+        else -> "No cash deposit was recorded with this sale."
+    }
+    return "$restore\n\n$cash"
+}
+
+/** Asks before undoing a sale (TODO 3.5); [rows] are all the lot rows of that one sale. */
 @Composable
-fun SaleRow(sale: LotSale) {
+fun UndoSaleDialog(symbol: String, rows: List<LotSale>, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Undo Sale?") },
+        text = { Text(undoSaleMessage(symbol, rows)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Undo Sale") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** One recorded sale: shares, dates, proceeds and the realized gain or loss; [onUndo] adds an Undo button. */
+@Composable
+fun SaleRow(sale: LotSale, onUndo: (() -> Unit)? = null) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "Sold ${formatHoldingShares(sale.shares)} on ${formatLotDate(sale.saleDate)}",
                     style = MaterialTheme.typography.bodyMedium
@@ -527,6 +581,9 @@ fun SaleRow(sale: LotSale) {
                     style = MaterialTheme.typography.bodySmall,
                     color = if (gain >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
+            }
+            if (onUndo != null) {
+                TextButton(onClick = onUndo) { Text("Undo") }
             }
         }
     }

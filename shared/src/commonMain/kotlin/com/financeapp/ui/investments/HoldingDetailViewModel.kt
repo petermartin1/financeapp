@@ -233,6 +233,13 @@ class HoldingDetailViewModel(
         }
     }
 
+    /** Undoes the sale [saleId] belongs to: lots, sale record and Sell deposit together (TODO 3.5). */
+    fun undoSale(saleId: Long) {
+        viewModelScope.launchReporting("undo the sale") {
+            investmentRepository.undoSale(saleId)
+        }
+    }
+
     fun onDispose() {
         viewModelScope.cancel()
     }

@@ -260,7 +260,8 @@ fun InvestmentScreen(
                 viewModel.sellShares(
                     selectedHolding!!.holding.id, sale.date, sale.shares, sale.proceeds, sale.lotId, sale.depositToCash
                 )
-            }
+            },
+            onUndoSale = { saleId -> viewModel.undoSale(saleId) }
         )
     }
 }

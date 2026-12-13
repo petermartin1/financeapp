@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -378,6 +379,101 @@ class LotComponentsUiTest {
         compose.onNodeWithText("Bought February 29, 2024 · Roth").assertExists()
         compose.onNodeWithText("+$50.00").assertExists()
         compose.onNodeWithText("-$20.00").assertExists()
+    }
+
+    // --- undoing a sale (TODO 3.5) ---
+
+    private val soldOn = LocalDateTime(2025, 3, 3, 0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds()
+
+    private fun showSales(sales: List<LotSale>, undone: MutableList<Long>) {
+        compose.setContent {
+            MaterialTheme {
+                ManageLotsDialog(
+                    holding = vti,
+                    analytics = listOf(LotAnalytics(lot(id = 1), null, null, null)),
+                    onDismiss = {}, onAddLot = { _, _, _, _, _, _ -> }, onUpdateLot = { _, _, _, _, _, _ -> }, onDeleteLot = {},
+                    sales = sales,
+                    onSell = {},
+                    onUndoSale = { undone += it }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun undoingASaleConfirmsTheWholeSaleAndItsDepositFirst() {
+        val undone = mutableListOf<Long>()
+        showSales(listOf(
+            LotSale(id = 11, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = soldOn, shares = 1.0,
+                costBasis = 100_00L, proceeds = 150_00L, saleGroupId = 11, cashTransactionId = 40),
+            LotSale(id = 12, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = soldOn, shares = 0.5,
+                costBasis = 80_00L, proceeds = 60_00L, saleGroupId = 11, cashTransactionId = 40)
+        ), undone)
+
+        compose.onAllNodesWithText("Undo")[1].performClick()
+
+        compose.onNodeWithText("Undo Sale?").assertExists()
+        compose.onNodeWithText(
+            "Puts the 1.5000 shares of VTI sold on March 3, 2025 back in the 2 lots they came from and deletes the sale's record.",
+            substring = true
+        ).assertExists()
+        compose.onNodeWithText("The \$210.00 \"Sell VTI\" deposit is removed from this account's cash.", substring = true).assertExists()
+        compose.onNodeWithText("Undo Sale").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(12L), undone)
+        compose.onNodeWithText("Undo Sale?").assertDoesNotExist()
+    }
+
+    @Test
+    fun cancellingTheUndoKeepsTheSale() {
+        val undone = mutableListOf<Long>()
+        showSales(listOf(
+            LotSale(id = 11, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = soldOn, shares = 1.0,
+                costBasis = 100_00L, proceeds = 150_00L, saleGroupId = 11)
+        ), undone)
+
+        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("No cash deposit was recorded with this sale.", substring = true).assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+
+        assertEquals(emptyList(), undone)
+        compose.onNodeWithText("Undo Sale?").assertDoesNotExist()
+    }
+
+    @Test
+    fun aSaleFromBeforeUndoSupportSaysItsDepositStaysInTheRegister() {
+        val undone = mutableListOf<Long>()
+        showSales(listOf(
+            LotSale(id = 3, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = soldOn, shares = 1.0,
+                costBasis = 100_00L, proceeds = 150_00L)
+        ), undone)
+
+        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("back in the lot they came from", substring = true).assertExists()
+        compose.onNodeWithText("recorded before undo was available", substring = true).assertExists()
+        compose.onNodeWithText("Undo Sale").performClick()
+
+        assertEquals(listOf(3L), undone)
+    }
+
+    @Test
+    fun salesHaveNoUndoButtonWithoutAnUndoAction() {
+        compose.setContent {
+            MaterialTheme {
+                ManageLotsDialog(
+                    holding = vti,
+                    analytics = listOf(LotAnalytics(lot(id = 1), null, null, null)),
+                    onDismiss = {}, onAddLot = { _, _, _, _, _, _ -> }, onUpdateLot = { _, _, _, _, _, _ -> }, onDeleteLot = {},
+                    sales = listOf(LotSale(id = 3, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = soldOn,
+                        shares = 1.0, costBasis = 100_00L, proceeds = 150_00L))
+                )
+            }
+        }
+
+        compose.onNodeWithText("Sold 1.0000 on March 3, 2025").assertExists()
+        compose.onNodeWithText("Undo").assertDoesNotExist()
     }
 
     @Test

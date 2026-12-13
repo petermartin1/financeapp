@@ -207,6 +207,36 @@ class InvestmentViewModelTest {
     }
 
     @Test
+    fun `undoing a sale puts the shares back and removes the deposit, TODO 3-5`() = runTest {
+        val account = database.insertAccountRow()
+        val vm = viewModel()
+        vm.addHolding(account, "VTI", null, 4.0, 400_00L, LocalDate(2024, 1, 2), null, null)
+        val id = vm.awaitState { it.portfolio.holdings.isNotEmpty() }.portfolio.holdings.single().holding.id
+        vm.sellShares(id, LocalDate(2025, 3, 3), 1.0, 150_00L, lotId = null, depositToCash = true)
+        vm.awaitState { it.portfolio.holdings.singleOrNull()?.holding?.shares == 3.0 }
+        val sale = withContext(Dispatchers.Default) { withTimeout(5_000) { vm.observeSales(id).first { it.isNotEmpty() } } }.single()
+
+        vm.undoSale(sale.id)
+
+        vm.awaitState { it.portfolio.holdings.singleOrNull()?.holding?.shares == 4.0 }
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.observeSales(id).first { it.isEmpty() } } }
+        val credits = transaction(database) {
+            Transactions.selectAll().where { Transactions.accountId eq account.toInt() }.map { it[Transactions.amount] }
+        }
+        assertEquals(emptyList(), credits)
+    }
+
+    @Test
+    fun `a refused undo is reported to the user`() = runTest {
+        val vm = viewModel()
+        val message = async(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { AppErrorBus.messages.first() } }
+
+        vm.undoSale(9_999L)
+
+        assertTrue(message.await().startsWith("Couldn't undo the sale."), "the user is told the undo failed")
+    }
+
+    @Test
     fun `selling more than is held is reported to the user`() = runTest {
         val account = database.insertAccountRow()
         val vm = viewModel()
