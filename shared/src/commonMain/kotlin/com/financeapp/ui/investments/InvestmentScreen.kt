@@ -24,6 +24,7 @@ import com.financeapp.domain.model.AssetAllocation
 import com.financeapp.domain.investments.RebalancePlan
 import com.financeapp.domain.investments.RebalanceRow
 import com.financeapp.domain.investments.Rebalancing
+import com.financeapp.ui.components.AmountField
 import com.financeapp.ui.components.PercentageField
 import com.financeapp.ui.components.parseDecimalToCents
 import androidx.compose.ui.platform.testTag
@@ -37,6 +38,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.financeapp.ui.components.parsePositiveCents
 import com.financeapp.ui.components.parsePositiveShares
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -179,7 +181,7 @@ fun InvestmentScreen(
                             showPriceDialog = true
                         }
                     )
-                    1 -> AllocationChart(uiState.assetAllocation, uiState.rebalance, viewModel::setTarget)
+                    1 -> AllocationChart(uiState.assetAllocation, uiState.rebalance, viewModel::setTarget, viewModel::setMinTrade)
                     2 -> PerformanceTabContent(performanceViewModel)
                 }
             }
@@ -375,9 +377,10 @@ private fun HoldingItem(
 private fun AllocationChart(
     allocation: List<AssetAllocation>,
     plan: RebalancePlan,
-    onSetTarget: (symbol: String, basisPoints: Int?) -> Unit
+    onSetTarget: (symbol: String, basisPoints: Int?) -> Unit,
+    onSetMinTrade: (cents: Long) -> Unit
 ) {
-    if (allocation.isEmpty()) {
+    if (allocation.isEmpty() && plan.rows.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -393,6 +396,7 @@ private fun AllocationChart(
         Color(0xFF795548), Color(0xFF607D8B)
     )
     var editingTarget by remember { mutableStateOf<RebalanceRow?>(null) }
+    var editingMinTrade by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -400,8 +404,8 @@ private fun AllocationChart(
             .padding(16.dp)
             .testTag(ALLOCATION_LIST_TAG)
     ) {
-        // Pie chart
-        item {
+        // Pie chart (holdings only; uninvested cash is listed under Targets & Rebalancing)
+        if (allocation.isNotEmpty()) item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -473,7 +477,7 @@ private fun AllocationChart(
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
             )
             val hint = when {
-                !plan.hasTargets -> "Set a target % for each holding to see the trades that rebalance the portfolio."
+                !plan.hasTargets -> "Set a target % for each holding (and for cash, if you keep some) to see the trades that rebalance the portfolio."
                 !plan.isComplete -> "Targets add up to ${formatBasisPoints(plan.targetTotalBasisPoints)}. " +
                     "Make them total 100% to see trades."
                 else -> null
@@ -485,10 +489,38 @@ private fun AllocationChart(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (plan.cashCents != 0L) {
+                Text(
+                    text = "Percentages include ${formatCurrency(plan.cashCents)} of uninvested cash in the investment accounts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (plan.minTradeCents > 0) "Minimum trade: ${formatCurrency(plan.minTradeCents)}" else "No minimum trade",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { editingMinTrade = true }) {
+                    Icon(Icons.Default.Edit, contentDescription = "Set minimum trade")
+                }
+            }
         }
         items(plan.rows, key = { it.symbol }) { row ->
             RebalanceRowItem(row, onEdit = { editingTarget = row })
         }
+    }
+
+    if (editingMinTrade) {
+        MinTradeDialog(
+            currentCents = plan.minTradeCents,
+            onDismiss = { editingMinTrade = false },
+            onSave = { cents ->
+                onSetMinTrade(cents)
+                editingMinTrade = false
+            }
+        )
     }
 
     editingTarget?.let { row ->
@@ -513,15 +545,22 @@ private fun RebalanceRowItem(row: RebalanceRow, onEdit: () -> Unit) {
     val now = "Now ${String.format(Locale.ROOT, "%.1f", row.currentPercent)}%"
     val target = row.targetBasisPoints?.let { "Target ${formatBasisPoints(it)}" } ?: "No target"
     val drift = row.driftPercent?.let { " · Drift ${String.format(Locale.ROOT, "%+.1f", it)} pts" } ?: ""
+    val held = row.tradeCents?.takeIf { row.belowMinimum }?.let { skipped ->
+        " · ${if (skipped > 0) "Buy" else "Sell"} ${formatCurrency(abs(skipped))} is under the minimum trade"
+    } ?: ""
     ListItem(
-        headlineContent = { Text(row.symbol, fontWeight = FontWeight.Medium) },
-        supportingContent = { Text("$now · $target$drift", style = MaterialTheme.typography.bodySmall) },
+        headlineContent = { Text(row.displayName, fontWeight = FontWeight.Medium) },
+        supportingContent = { Text("$now · $target$drift$held", style = MaterialTheme.typography.bodySmall) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val trade = row.tradeCents
+                val trade = row.suggestedTradeCents
                 if (trade != null) {
                     Text(
                         text = when {
+                            row.isCash && trade < 0 -> "Invest ${formatCurrency(-trade)}"
+                            row.isCash && trade > 0 -> "Add ${formatCurrency(trade)} to cash"
+                            row.isCash -> "No change"
+                            row.belowMinimum -> "Hold"
                             trade > 0 -> "Buy ${formatCurrency(trade)}"
                             trade < 0 -> "Sell ${formatCurrency(-trade)}"
                             else -> "On target"
@@ -535,10 +574,37 @@ private fun RebalanceRowItem(row: RebalanceRow, onEdit: () -> Unit) {
                     )
                 }
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, contentDescription = "Set target for ${row.symbol}")
+                    Icon(Icons.Default.Edit, contentDescription = "Set target for ${row.displayName}")
                 }
             }
         }
+    )
+}
+
+/** The cash row reads "Cash"; a holding reads as its symbol. */
+private val RebalanceRow.displayName: String get() = if (isCash) "Cash" else symbol
+
+@Composable
+private fun MinTradeDialog(currentCents: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+    var text by remember { mutableStateOf(if (currentCents > 0) formatCentsToDecimal(currentCents) else "") }
+    // Blank means no minimum.
+    val cents = if (text.isBlank()) 0L else parseDecimalToCents(text)?.takeIf { it >= 0 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Minimum trade") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Trades smaller than this are held instead of suggested. Leave blank for no minimum.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                AmountField(value = text, onValueChange = { text = it }, label = "Minimum trade amount")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { cents?.let(onSave) }, enabled = cents != null) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
@@ -551,7 +617,7 @@ private fun TargetDialog(row: RebalanceRow, onDismiss: () -> Unit, onSave: (Int?
     val basisPoints = parseDecimalToCents(text)?.takeIf { it in 0..Rebalancing.FULL_BASIS_POINTS.toLong() }?.toInt()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Target for ${row.symbol}") },
+        title = { Text("Target for ${row.displayName}") },
         text = {
             PercentageField(
                 value = text,

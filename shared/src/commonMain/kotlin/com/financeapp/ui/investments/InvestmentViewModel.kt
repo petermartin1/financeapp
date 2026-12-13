@@ -66,13 +66,15 @@ class InvestmentViewModel(
     private fun loadData() {
         scope.launch {
             combine(
-                accountRepository.getAllAccounts(),
+                accountRepository.getAccountsWithBalances(),
                 investmentRepository.getPortfolio(),
-                targetAllocationRepository.observeTargets()
-            ) { accounts, holdings, targets ->
-                val investmentAccounts = accounts
-                    .filter { it.type == AccountType.INVESTMENT }
-                    .map { it.id to it.name }
+                targetAllocationRepository.observeTargets(),
+                targetAllocationRepository.observeMinTradeCents()
+            ) { accounts, holdings, targets, minTradeCents ->
+                val investment = accounts.filter { it.account.type == AccountType.INVESTMENT }
+                val investmentAccounts = investment.map { it.account.id to it.account.name }
+                // An investment account's register balance is its uninvested cash (TODO 3.8).
+                val cashCents = investment.sumOf { it.balance }
 
                 // Totals cover only holdings we can currently value; an unpriced
                 // holding shows "—" in its row rather than contributing a fake $0.
@@ -107,7 +109,7 @@ class InvestmentViewModel(
                 _uiState.value.copy(
                     portfolio = portfolio,
                     assetAllocation = allocation,
-                    rebalance = Rebalancing.plan(allocation, targets),
+                    rebalance = Rebalancing.plan(allocation, targets, cashCents, minTradeCents),
                     investmentAccounts = investmentAccounts,
                     isLoading = false
                 )
@@ -121,6 +123,13 @@ class InvestmentViewModel(
     fun setTarget(symbol: String, basisPoints: Int?) {
         scope.launchReporting("save the target") {
             targetAllocationRepository.setTarget(symbol, basisPoints)
+        }
+    }
+
+    /** Sets the smallest trade worth suggesting, in cents; 0 removes the minimum (TODO 3.8). */
+    fun setMinTrade(cents: Long) {
+        scope.launchReporting("save the minimum trade") {
+            targetAllocationRepository.setMinTradeCents(cents)
         }
     }
 
