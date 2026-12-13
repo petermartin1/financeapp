@@ -111,10 +111,9 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 4. Budgets, goals and subscriptions
 
-- [ ] **4.6 Low — Copy budgets into the next month.** Budgets are entered per month, so
-      rollover (done in 4.1) only shows once next month's budget for the category exists. A
-      "Copy last month's budgets" action (amounts and rollover flags) would make envelopes practical.
-      Annual budgets are still open too.
+- [ ] **4.6 Low — Annual budgets.** "Copy last month's budgets" (amounts and rollover flags,
+      never overwriting budgets already set) is done. Budgets are still entered per month; a
+      yearly amount spread across months is still open.
 - [ ] **4.7 Low — Alert settings.** Dashboard alerts (done in 4.2) use fixed rules: a
       $100 low-balance threshold for every checking/savings/cash account, a 7-day bill window, and
       no way to dismiss an alert. Add per-account thresholds and a dismiss/snooze if they get noisy.

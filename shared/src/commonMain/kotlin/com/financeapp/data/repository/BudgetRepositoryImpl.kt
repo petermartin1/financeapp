@@ -174,6 +174,34 @@ class BudgetRepositoryImpl(
         id
     }
 
+    override suspend fun copyBudgets(fromYear: Int, fromMonth: Int, toYear: Int, toMonth: Int): Int {
+        if (fromYear == toYear && fromMonth == toMonth) return 0
+        val copied = withContext(ioDispatcher) {
+            transaction(database) {
+                val already = Budgets.selectAll()
+                    .where { (Budgets.year eq toYear) and (Budgets.month eq toMonth) }
+                    .map { it[Budgets.categoryId].value }
+                    .toSet()
+                val source = Budgets.selectAll()
+                    .where { (Budgets.year eq fromYear) and (Budgets.month eq fromMonth) }
+                    .map { it.toDomain() }
+                    .filter { it.categoryId.toInt() !in already }
+                source.forEach { src ->
+                    Budgets.insert {
+                        it[categoryId] = src.categoryId.toInt()
+                        it[amount] = src.amount
+                        it[year] = toYear
+                        it[month] = toMonth
+                        it[rollover] = src.rollover
+                    }
+                }
+                source.size
+            }
+        }
+        if (copied > 0) notifyBudgetsChanged()
+        return copied
+    }
+
     override suspend fun updateBudget(budget: Budget): Unit = withContext(ioDispatcher) {
         transaction(database) {
             Budgets.update({ Budgets.id eq budget.id.toInt() }) {

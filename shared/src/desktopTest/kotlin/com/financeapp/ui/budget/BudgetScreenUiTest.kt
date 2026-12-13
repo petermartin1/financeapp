@@ -331,4 +331,19 @@ class BudgetScreenUiTest {
         compose.onNodeWithText("of the month gone", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Groceries: month pace").assertDoesNotExist()
     }
+
+    @Test
+    fun copyLastMonthsBudgetsButtonCopiesAmountsAndRolloverWithoutOverwriting() {
+        val fuel = runBlocking { categories.insertCategory(TestDataFactory.createTestCategory(name = "Fuel", type = CategoryType.EXPENSE)) }
+        budget(groceries, 40_000, year = 2024, month = 11, rollover = true)
+        budget(fuel, 15_000, year = 2024, month = 11)
+        budget(fuel, 99_000) // already set in December: must survive
+        show()
+        compose.onNodeWithText("Copy last month's budgets").performClick()
+        compose.waitForIdle()
+        val dec = savedBudget()
+        assertEquals(40_000, dec?.amount)
+        assertTrue(dec!!.rollover)
+        assertEquals(99_000, runBlocking { budgets.getBudgetForCategoryAndMonth(fuel, 2024, 12) }?.amount)
+    }
 }
