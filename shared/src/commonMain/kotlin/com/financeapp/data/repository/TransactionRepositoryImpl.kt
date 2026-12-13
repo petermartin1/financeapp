@@ -485,21 +485,8 @@ class TransactionRepositoryImpl(
 
     // Split lookup used inside an existing transaction(database) block (no dispatcher/transaction
     // wrapping, unlike the public getSplitsByTransactionIds).
-    private fun splitsByTransactionIds(transactionIds: List<Long>): Map<Long, List<SplitItem>> {
-        if (transactionIds.isEmpty()) return emptyMap()
-        return SplitItems
-            .selectAll().where { SplitItems.transactionId inList transactionIds.map { it.toInt() } }
-            .map {
-                SplitItem(
-                    id = it[SplitItems.id].value.toLong(),
-                    transactionId = it[SplitItems.transactionId].value.toLong(),
-                    categoryId = it[SplitItems.categoryId]?.value?.toLong(),
-                    amount = it[SplitItems.amount],
-                    memo = it[SplitItems.memo]
-                )
-            }
-            .groupBy { it.transactionId }
-    }
+    private fun splitsByTransactionIds(transactionIds: List<Long>): Map<Long, List<SplitItem>> =
+        loadSplitItems(transactionIds)
 
     override suspend fun markTransactionReconciled(id: Long, isReconciled: Boolean): Unit = withContext(ioDispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()

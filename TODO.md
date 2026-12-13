@@ -142,9 +142,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 7. Quality, polish and docs
 
-- [ ] **7.1 Med — Performance check on a large ledger.** Seed 20+ years of transactions and time
-      startup, the register, reports and import. A Quicken replacement has to stay fast with
-      decades of history.
 - [ ] **7.3 Low — Onboarding for first launch:** create a password, add an account, import a file.
 - [ ] **7.4 Low — User guide.** A short README section or help page.
 - [ ] **7.5 Low — UI polish:** error messages that suggest a fix, a spacing/typography pass on

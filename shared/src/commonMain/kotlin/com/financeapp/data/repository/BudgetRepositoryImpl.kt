@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
@@ -73,10 +74,17 @@ class BudgetRepositoryImpl(
                     it[Categories.id].value.toLong() to it[Categories.parentId]?.value?.toLong()
                 }
 
-                val spendingCache = HashMap<Pair<Int, Int>, Map<Long, Long>>()
-                fun spendingIn(y: Int, m: Int) = spendingCache.getOrPut(y to m) { spendingByCategory(y, m, parentOf) }
-                val spentThisMonth = spendingIn(year, month)
-                val carryovers = carryoversInto(budgets, ::spendingIn)
+                // One read of every month the rollover chains reach back to, instead of one query
+                // per month: five years of rolling budgets made the Budget screen take ~1 s (TODO 7.1).
+                val chains = rolloverChains(budgets)
+                val months = chains.values.flatten().mapTo(hashSetOf(year to month)) { it.year to it.month }
+                val spending = spendingByMonth(months, parentOf)
+                val spentThisMonth = spending[year to month].orEmpty()
+                val carryovers = chains.mapValues { (_, chain) ->
+                    chain.fold(0L) { carry, b ->
+                        b.amount + carry - (spending[b.year to b.month]?.get(b.categoryId) ?: 0L)
+                    }
+                }
                 val budgetedCategoryIds = budgets.map { it.categoryId }.toSet()
 
                     // Combine budgets with spending
@@ -193,59 +201,68 @@ class BudgetRepositoryImpl(
 
 
     /**
-     * Net outflow per category in the month, counting each line against its category and every
+     * Net outflow per category in each of [months], counting each line against its category and every
      * ancestor (so a "Housing" budget includes "Housing > Rent", as reports do). Refunds (inflows)
      * reduce it; a category whose refunds exceed its purchases counts as 0. Transfers are excluded.
-     * Runs inside the caller's transaction.
+     * Reads the span from the earliest to the latest month in one query. Runs inside the caller's
+     * transaction.
      */
-    private fun spendingByCategory(year: Int, month: Int, parentOf: Map<Long, Long?>): Map<Long, Long> {
-        val startMillis = LocalDate(year, month, 1).toStoredMillis()
-        val endMillis = (if (month == 12) LocalDate(year + 1, 1, 1) else LocalDate(year, month + 1, 1)).toStoredMillis()
+    private fun spendingByMonth(
+        months: Set<Pair<Int, Int>>,
+        parentOf: Map<Long, Long?>
+    ): Map<Pair<Int, Int>, Map<Long, Long>> {
+        if (months.isEmpty()) return emptyMap()
+        val first = months.minWith(compareBy({ it.first }, { it.second }))
+        val last = months.maxWith(compareBy({ it.first }, { it.second }))
+        val startMillis = LocalDate(first.first, first.second, 1).toStoredMillis()
+        val endMillis = nextMonth(last.first, last.second).let { (y, m) -> LocalDate(y, m, 1) }.toStoredMillis()
 
-        // Load the month's non-transfer transactions and expand any split transactions into
+        // Load the span's non-transfer transactions and expand any split transactions into
         // their per-category lines, so a split purchase counts against each split's budget.
         // Transfers move money between the user's own accounts and are not spending, so they
         // are excluded (consistent with the dashboard and the spending report).
-        val monthSources = Transactions
-            .select(Transactions.id, Transactions.categoryId, Transactions.amount)
+        val sourcesByMonth = Transactions
+            .select(Transactions.id, Transactions.categoryId, Transactions.amount, Transactions.date)
             .where {
                 (Transactions.date greaterEq startMillis) and
                 (Transactions.date less endMillis) and
                 Transactions.transferId.isNull()
             }
             .map {
-                SimpleSpendingSource(
+                val date = it[Transactions.date].toCalendarDate()
+                (date.year to date.monthNumber) to SimpleSpendingSource(
                     id = it[Transactions.id].value.toLong(),
                     categoryId = it[Transactions.categoryId]?.value?.toLong(),
                     amount = it[Transactions.amount],
                     transferId = null
                 )
             }
+            .filter { (ym, _) -> ym in months }
+            .groupBy({ it.first }, { it.second })
 
-        val splitsByTransactionId = loadSplits(monthSources.map { it.id })
+        val splitsByTransactionId = loadSplits(sourcesByMonth.values.flatten().map { it.id })
 
-        val netOutflowByCategory = HashMap<Long, Long>()
-        expandSpendingLines(monthSources, splitsByTransactionId)
-            .filter { it.categoryId != null }
-            .forEach { line ->
-                for (categoryId in selfAndAncestors(line.categoryId!!, parentOf)) {
-                    netOutflowByCategory[categoryId] = (netOutflowByCategory[categoryId] ?: 0L) - line.amount
+        return months.associateWith { ym ->
+            val netOutflowByCategory = HashMap<Long, Long>()
+            expandSpendingLines(sourcesByMonth[ym].orEmpty(), splitsByTransactionId)
+                .filter { it.categoryId != null }
+                .forEach { line ->
+                    for (categoryId in selfAndAncestors(line.categoryId!!, parentOf)) {
+                        netOutflowByCategory[categoryId] = (netOutflowByCategory[categoryId] ?: 0L) - line.amount
+                    }
                 }
-            }
-        return netOutflowByCategory.mapValues { (_, net) -> maxOf(0L, net) }
+            netOutflowByCategory.mapValues { (_, net) -> maxOf(0L, net) }
+        }
     }
 
     /**
-     * Carryover into each of [budgets] (all one month) from the same category's earlier budgets
-     * (TODO 4.1). Walks back over the unbroken run of previous months whose budget for the category
-     * rolls over, then forward: each month leaves (amount + carried in - spent) for the next. The run
-     * stops at a month with no budget for the category or one that doesn't roll over.
-     * Runs inside the caller's transaction.
+     * For each of [budgets] (all one month), the same category's earlier budgets that carry into it,
+     * oldest first (TODO 4.1): the unbroken run of previous months whose budget for the category rolls
+     * over. The run stops at a month with no budget for the category or one that doesn't roll over.
+     * Each month then leaves (amount + carried in - spent) for the next. Runs inside the caller's
+     * transaction.
      */
-    private fun carryoversInto(
-        budgets: List<Budget>,
-        spendingIn: (year: Int, month: Int) -> Map<Long, Long>
-    ): Map<Long, Long> {
+    private fun rolloverChains(budgets: List<Budget>): Map<Long, List<Budget>> {
         if (budgets.isEmpty()) return emptyMap()
         val rolloverBudgets = Budgets
             .selectAll().where {
@@ -264,13 +281,12 @@ class BudgetRepositoryImpl(
                 chain.add(previous)
                 previousMonth(y, m).let { (py, pm) -> y = py; m = pm }
             }
-            var carry = 0L
-            for (month in chain.asReversed()) {
-                carry = month.amount + carry - (spendingIn(month.year, month.month)[month.categoryId] ?: 0L)
-            }
-            budget.categoryId to carry
+            budget.categoryId to chain.asReversed()
         }
     }
+
+    private fun nextMonth(year: Int, month: Int): Pair<Int, Int> =
+        if (month == 12) (year + 1) to 1 else year to (month + 1)
 
     private fun previousMonth(year: Int, month: Int): Pair<Int, Int> =
         if (month == 1) (year - 1) to 12 else year to (month - 1)
@@ -288,21 +304,7 @@ class BudgetRepositoryImpl(
 
     // Loads split items for the given transaction ids, keyed by transaction id, within the caller's
     // existing transaction block. Transactions with no splits are simply absent from the map.
-    private fun loadSplits(transactionIds: List<Long>): Map<Long, List<SplitItem>> {
-        if (transactionIds.isEmpty()) return emptyMap()
-        return SplitItems
-            .selectAll().where { SplitItems.transactionId inList transactionIds.map { it.toInt() } }
-            .map {
-                SplitItem(
-                    id = it[SplitItems.id].value.toLong(),
-                    transactionId = it[SplitItems.transactionId].value.toLong(),
-                    categoryId = it[SplitItems.categoryId]?.value?.toLong(),
-                    amount = it[SplitItems.amount],
-                    memo = it[SplitItems.memo]
-                )
-            }
-            .groupBy { it.transactionId }
-    }
+    private fun loadSplits(transactionIds: List<Long>): Map<Long, List<SplitItem>> = loadSplitItems(transactionIds)
 
     private fun ResultRow.toDomain(): Budget {
         return Budget(
