@@ -1,0 +1,102 @@
+package com.financeapp.ui.transactions
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.financeapp.domain.model.MAX_ATTACHMENT_BYTES
+import com.financeapp.domain.model.TransactionWithDetails
+import com.financeapp.test.TestDataFactory
+import com.financeapp.ui.UI_WAIT_MS
+import com.financeapp.ui.UiTestEnv
+import kotlinx.coroutines.flow.first
+import org.junit.Rule
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** TODO 5.5: attaching a receipt from the Edit Transaction dialog, headless. */
+class AttachmentsUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+    private val env = UiTestEnv()
+    private val dir: File = Files.createTempDirectory("attachments-ui").toFile()
+
+    @AfterTest
+    fun tearDown() {
+        env.close()
+        dir.deleteRecursively()
+    }
+
+    private val txn: TransactionWithDetails = env.db {
+        val account = env.accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
+        val id = env.transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = account, memo = "Lunch"))
+        env.transactions.getTransactionsWithDetailsByAccount(account).first().single { it.transaction.id == id }
+    }
+
+    private fun show() {
+        compose.setContent {
+            MaterialTheme {
+                EditTransactionDialog(transaction = txn, onDismiss = {}, onSave = { _, _, _, _, _, _ -> }, onDelete = {})
+            }
+        }
+        waitForText("Attach file")
+    }
+
+    private fun waitForText(text: String, substring: Boolean = false) = compose.waitUntil(UI_WAIT_MS) {
+        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun attached() = env.db { env.attachments.getAttachments(txn.transaction.id) }
+
+    @Test
+    fun `the dialog states the size cap`() {
+        show()
+        compose.onNodeWithText("Up to 10 MB per file", substring = true).assertExists()
+    }
+
+    @Test
+    fun `attaching a receipt lists it, saving a copy writes it out, and removing it asks first`() {
+        val bytes = ByteArray(2048) { 3 }
+        val receipt = File(dir, "receipt.jpg").apply { writeBytes(bytes) }
+        env.pickAttachment = { receipt.absolutePath }
+        val copy = File(dir, "copy.jpg")
+        env.saveAttachmentTo = { copy.absolutePath }
+        show()
+
+        compose.onNodeWithText("Attach file").performScrollTo().performClick()
+        waitForText("receipt.jpg")
+        compose.onNodeWithText("2 KB", substring = true).assertExists()
+        assertEquals(listOf("receipt.jpg"), attached().map { it.fileName })
+
+        compose.onNodeWithContentDescription("Save a copy of receipt.jpg").performScrollTo().performClick()
+        compose.waitUntil(UI_WAIT_MS) { copy.exists() }
+        assertContentEquals(bytes, copy.readBytes())
+
+        compose.onNodeWithContentDescription("Remove receipt.jpg").performScrollTo().performClick()
+        waitForText("Remove attachment?")
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitUntil(UI_WAIT_MS) { attached().isEmpty() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("receipt.jpg").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `a file over the cap shows why it was refused`() {
+        val big = File(dir, "scan.pdf")
+        RandomAccessFile(big, "rw").use { it.setLength(MAX_ATTACHMENT_BYTES + 1) }
+        env.pickAttachment = { big.absolutePath }
+        show()
+
+        compose.onNodeWithText("Attach file").performScrollTo().performClick()
+        waitForText("is over the 10 MB limit", substring = true)
+        assertTrue(attached().isEmpty())
+    }
+}

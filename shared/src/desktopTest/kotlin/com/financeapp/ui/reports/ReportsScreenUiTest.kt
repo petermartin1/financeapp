@@ -76,6 +76,12 @@ class ReportsScreenUiTest {
                 single { CategoriesViewModel(categories) }
                 single { TagsViewModel(tags) }
                 single<TransactionRepository> { transactions }
+                factory {
+                    com.financeapp.ui.transactions.AttachmentsViewModel(
+                        com.financeapp.data.repository.AttachmentRepositoryImpl(database, dispatcher),
+                        chooseFile = { null }, chooseSavePath = { null }, ioDispatcher = dispatcher
+                    )
+                }
             })
         }
         checking = runBlocking { accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking")) }

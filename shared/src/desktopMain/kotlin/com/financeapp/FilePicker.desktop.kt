@@ -52,6 +52,14 @@ actual fun chooseSavePath(title: String, suggestedFilename: String): String? {
     return File(directory, filename).absolutePath
 }
 
+actual fun chooseAttachmentPath(): String? {
+    val dialog = FileDialog(null as Frame?, "Attach File", FileDialog.LOAD)
+    dialog.isVisible = true
+    val directory = dialog.directory ?: return null
+    val filename = dialog.file ?: return null
+    return File(directory, filename).absolutePath
+}
+
 actual fun chooseOpenPath(title: String, extension: String): String? {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
     dialog.setFilenameFilter { _, name -> name.lowercase().endsWith(".$extension") }

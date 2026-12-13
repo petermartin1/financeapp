@@ -133,8 +133,9 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **5.3 Low — Drag and drop files onto the window to import.** Small convenience. It was
       deferred because the Compose APIs were experimental; check whether they're stable now.
 - [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).
-- [ ] **5.5 Low — Transaction attachments** (receipts). Large files make the database and backups
-      bigger. Linking to a file path is cheaper.
+- [ ] **NEW (unnumbered) Low — Attachment follow-ups** (after 5.5). Attachments can be added, saved out and
+      removed in the Edit Transaction dialog. Not done: a paperclip marker in the register, an in-app
+      image/PDF preview (today the user saves a copy to view it), and drag and drop onto the dialog.
 
 ## 6. Security
 

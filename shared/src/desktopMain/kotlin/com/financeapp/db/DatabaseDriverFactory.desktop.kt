@@ -55,6 +55,7 @@ actual class DatabaseDriverFactory(
                 PayeeAliases,
                 Transactions,
                 SplitItems,
+                TransactionAttachments,
                 Tags,
                 TransactionTags,
                 Budgets,

@@ -82,6 +82,21 @@ object SplitItems : IntIdTable("SplitItem") {
     val memo = text("memo").nullable()
 }
 
+// Files attached to a transaction, e.g. receipts (TODO 5.5). The bytes live in the database so they
+// are encrypted at rest with it and carried by full backups; MAX_ATTACHMENT_BYTES caps each file.
+// Transaction and account deletes remove these rows first (FK on).
+object TransactionAttachments : IntIdTable("TransactionAttachment") {
+    val transactionId = reference("transaction_id", Transactions)
+    val fileName = varchar("file_name", 255)
+    val sizeBytes = long("size_bytes")
+    val data = blob("data")
+    val createdAt = long("created_at")
+
+    init {
+        index(false, transactionId)
+    }
+}
+
 // Tags
 object Tags : IntIdTable("Tag") {
     val name = varchar("name", 255).uniqueIndex()

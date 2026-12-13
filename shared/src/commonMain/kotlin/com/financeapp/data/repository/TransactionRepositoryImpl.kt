@@ -359,11 +359,13 @@ class TransactionRepositoryImpl(
 
                 TransactionTags.deleteWhere { TransactionTags.transactionId eq counterpartId.toInt() }
                 SplitItems.deleteWhere { SplitItems.transactionId eq counterpartId.toInt() }
+                deleteTransactionAttachments(counterpartId)
                 Transactions.deleteWhere { Transactions.id eq counterpartId.toInt() }
             }
 
             TransactionTags.deleteWhere { TransactionTags.transactionId eq id.toInt() }
             SplitItems.deleteWhere { SplitItems.transactionId eq id.toInt() }
+            deleteTransactionAttachments(id)
             Transactions.deleteWhere { Transactions.id eq id.toInt() }
         }
         notifyTransactionsChanged()
