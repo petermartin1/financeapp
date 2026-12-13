@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -508,7 +509,21 @@ private fun IncomeVsExpensesReport(
         Unit
     }
 
+    // A bar tap opens its month below the chart, so scroll the month into view once it is open.
+    val listState = rememberLazyListState()
+    var scrollToMonth by remember { mutableStateOf<YearMonth?>(null) }
+    LaunchedEffect(scrollToMonth, selectedMonth) {
+        val target = scrollToMonth ?: return@LaunchedEffect
+        if (target == selectedMonth) {
+            // Items: summary, chart, then the months newest first; the open month's lines follow it.
+            val position = report.monthlyTrends.reversed().indexOfFirst { YearMonth(it.year, it.month) == target }
+            if (position >= 0) listState.animateScrollToItem(2 + position)
+        }
+        scrollToMonth = null
+    }
+
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -577,6 +592,12 @@ private fun IncomeVsExpensesReport(
                     MonthlyTrendsChart(
                         trends = report.monthlyTrends,
                         monthNames = monthNames,
+                        selectedMonth = selectedMonth,
+                        // Same drill-down as clicking the month's row (TODO 2.7).
+                        onMonthClick = { month ->
+                            if (month != selectedMonth) scrollToMonth = month
+                            viewModel.selectIncomeExpenseMonth(month)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(350.dp)
@@ -642,6 +663,8 @@ internal fun monthlyTrendBarLabel(trend: MonthlyTrend, trends: List<MonthlyTrend
 private fun MonthlyTrendsChart(
     trends: List<MonthlyTrend>,
     monthNames: List<String>,
+    selectedMonth: YearMonth?,
+    onMonthClick: (YearMonth) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val chartData = trends.map { trend ->
@@ -667,7 +690,9 @@ private fun MonthlyTrendsChart(
         modifier = modifier,
         showGrid = true,
         showLabels = true,
-        showLegend = true
+        showLegend = true,
+        onGroupClick = { index -> trends.getOrNull(index)?.let { onMonthClick(YearMonth(it.year, it.month)) } },
+        selectedGroupIndex = trends.indexOfFirst { YearMonth(it.year, it.month) == selectedMonth }.takeIf { it >= 0 }
     )
 }
 

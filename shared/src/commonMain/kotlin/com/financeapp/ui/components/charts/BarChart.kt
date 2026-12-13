@@ -6,7 +6,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -129,16 +140,35 @@ fun BarChart(
 }
 
 /**
- * The value at the top of a grouped bar chart: 10% above the largest bar, and always positive so
- * all-zero or all-negative data never divides by zero or flips the bars.
+ * The value at the top of a grouped bar chart: 10% above the largest visible bar, and always
+ * positive so all-zero or all-negative data never divides by zero or flips the bars. Series in
+ * [hiddenSeries] (by position in each group) are ignored, so the visible bars fill the chart.
  */
-internal fun groupedBarChartMax(data: List<GroupedBarData>): Float {
-    val largest = data.flatMap { it.values }.maxOfOrNull { it.value } ?: 0f
+internal fun groupedBarChartMax(data: List<GroupedBarData>, hiddenSeries: Set<Int> = emptySet()): Float {
+    val largest = data.flatMap { group -> group.values.filterIndexed { i, _ -> i !in hiddenSeries } }
+        .maxOfOrNull { it.value } ?: 0f
     return if (largest > 0f) largest * 1.1f else 1f
 }
 
 /**
- * Grouped bar chart (multiple bars per category)
+ * The group under a tap at [x] on a plot [width] wide with [groupCount] groups, or null when the tap
+ * misses every group. Group i owns the column [i, i + 1) * width / (groupCount + 1), the same
+ * spacing the bars are drawn with, so a tap above a short bar still picks its month (TODO 2.7).
+ */
+internal fun groupedBarGroupAt(x: Float, width: Float, groupCount: Int): Int? {
+    if (groupCount <= 0 || width <= 0f || x < 0f) return null
+    val index = (x / (width / (groupCount + 1))).toInt()
+    return index.takeIf { it < groupCount }
+}
+
+/** Test tag on the grouped bar chart's plot area (the canvas that takes bar taps). */
+const val GROUPED_BAR_PLOT_TAG = "groupedBarPlot"
+
+/**
+ * Grouped bar chart (multiple bars per category).
+ *
+ * Tapping a group's column calls [onGroupClick] with its index; [selectedGroupIndex] shades that
+ * group. Clicking a legend entry hides or shows its series (the last visible one can't be hidden).
  */
 @Composable
 fun GroupedBarChart(
@@ -146,7 +176,9 @@ fun GroupedBarChart(
     modifier: Modifier = Modifier,
     showGrid: Boolean = true,
     showLabels: Boolean = true,
-    showLegend: Boolean = true
+    showLegend: Boolean = true,
+    onGroupClick: ((Int) -> Unit)? = null,
+    selectedGroupIndex: Int? = null
 ) {
     if (data.isEmpty()) {
         EmptyChartState(
@@ -156,38 +188,75 @@ fun GroupedBarChart(
         return
     }
 
-    val chartMax = groupedBarChartMax(data)
+    // Hidden series, by position; reset when the series themselves change.
+    val legends = data.first().values.map { it.legend }
+    var hiddenSeries by remember(legends) { mutableStateOf(emptySet<Int>()) }
+    val chartMax = groupedBarChartMax(data, hiddenSeries)
     val textMeasurer = rememberTextMeasurer()
+    val currentOnGroupClick by rememberUpdatedState(onGroupClick)
+    val selectionShade = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
     Column(modifier = modifier) {
-        // Legend
-        if (showLegend && data.isNotEmpty() && data.first().values.isNotEmpty()) {
+        // Legend: each entry toggles its series.
+        if (showLegend && data.first().values.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = Spacing.md),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md, Alignment.CenterHorizontally)
             ) {
-                data.first().values.forEach { barValue ->
+                data.first().values.forEachIndexed { seriesIndex, barValue ->
+                    val visible = seriesIndex !in hiddenSeries
+                    val onlyVisible = visible && hiddenSeries.size == data.first().values.size - 1
                     ChartLegendItem(
                         label = barValue.legend,
                         color = barValue.color,
-                        value = null
+                        value = null,
+                        modifier = Modifier
+                            .toggleable(
+                                value = visible,
+                                enabled = !onlyVisible,
+                                role = Role.Checkbox,
+                                onValueChange = { show ->
+                                    hiddenSeries = if (show) hiddenSeries - seriesIndex else hiddenSeries + seriesIndex
+                                }
+                            )
+                            .alpha(if (visible) 1f else 0.4f)
+                            .padding(horizontal = Spacing.xs)
                     )
                 }
             }
         }
 
+        val tapModifier = if (onGroupClick != null) {
+            Modifier.pointerInput(data.size) {
+                detectTapGestures { offset ->
+                    groupedBarGroupAt(offset.x, size.width.toFloat(), data.size)?.let { currentOnGroupClick?.invoke(it) }
+                }
+            }
+        } else Modifier
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(300.dp)
+                .testTag(GROUPED_BAR_PLOT_TAG)
+                .then(tapModifier) // before the padding: only x matters, and the whole column takes taps
                 .padding(vertical = Spacing.md)
         ) {
             val groupWidth = size.width / (data.size + 1)
             val barsPerGroup = data.firstOrNull()?.values?.size ?: 1
             val barWidth = groupWidth / (barsPerGroup + 1)
             val chartHeight = size.height * 0.85f
+
+            // Shade the selected group's column (its tap target).
+            if (selectedGroupIndex != null && selectedGroupIndex in data.indices) {
+                drawRect(
+                    color = selectionShade,
+                    topLeft = Offset(groupWidth * selectedGroupIndex, 0f),
+                    size = Size(groupWidth, chartHeight)
+                )
+            }
 
             // Draw grid lines
             if (showGrid) {
@@ -208,6 +277,7 @@ fun GroupedBarChart(
                 val groupX = groupWidth * (groupIndex + 0.5f)
 
                 group.values.forEachIndexed { barIndex, barValue ->
+                    if (barIndex in hiddenSeries) return@forEachIndexed
                     val x = groupX + barWidth * (barIndex - barsPerGroup / 2f)
                     // A negative value (e.g. a month whose refunds exceed its spending) draws no bar
                     // rather than a bar hanging down over the labels (0.21).

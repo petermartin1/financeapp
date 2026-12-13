@@ -4,7 +4,13 @@ import com.financeapp.ui.UI_WAIT_MS
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import com.financeapp.ui.components.charts.GROUPED_BAR_PLOT_TAG
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -306,6 +312,33 @@ class ReportsScreenUiTest {
         clickableRow("May 2026").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("CORNER SHOP").assertDoesNotExist()
+    }
+
+    // TODO 2.7: a bar in the chart opens the same drill-down as its month row.
+    @Test
+    fun `clicking a month's bars in the chart lists its income and expense lines`() {
+        val salary = category("Salary", CategoryType.INCOME)
+        val food = category("Food")
+        txn(+2_000_00, 15, salary, month = 5, payee = "ACME PAYROLL")
+        txn(-30_00, 20, food, month = 5, payee = "CORNER SHOP")
+        txn(-99_00, 1, food, payee = "JUNE STORE")
+        show()
+        compose.onNodeWithText("Income vs Expenses").performClick()
+        waitForText("Total Income:")
+
+        // Two months (May, June): May is the first of the chart's width / 3 columns.
+        val plot = compose.onNodeWithTag(GROUPED_BAR_PLOT_TAG)
+        plot.performTouchInput { click(Offset(width / 6f, height - 5f)) }
+        compose.waitForIdle()
+        waitForText("ACME PAYROLL")
+        compose.onNodeWithText("5/15/2026 · Checking · Salary").assertIsDisplayed()
+        compose.onNodeWithText("JUNE STORE").assertDoesNotExist()
+
+        // Tapping the same month again closes it, as clicking its row does.
+        scrollTo("Monthly Breakdown")
+        compose.onNodeWithTag(GROUPED_BAR_PLOT_TAG).performTouchInput { click(Offset(width / 6f, height - 5f)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("ACME PAYROLL").assertDoesNotExist()
     }
 
     @Test

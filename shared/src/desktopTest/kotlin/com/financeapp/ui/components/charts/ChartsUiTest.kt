@@ -13,7 +13,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -173,6 +177,81 @@ class BarAndLineChartUiTest {
         }
         compose.onNodeWithText("Income").assertExists()
         compose.onNodeWithText("Expenses").assertExists()
+    }
+
+    private val twoMonths = listOf(
+        GroupedBarData("Jan", listOf(BarValue(100f, Color.Green, "Income"), BarValue(40f, Color.Red, "Expenses"))),
+        GroupedBarData("Feb", listOf(BarValue(90f, Color.Green, "Income"), BarValue(120f, Color.Red, "Expenses")))
+    )
+
+    // TODO 2.7: a tap on a month's bars reports that month.
+    @Test
+    fun `tapping a group of bars reports its index, and taps past the last group are ignored`() {
+        val taps = mutableListOf<Int>()
+        compose.setContent {
+            MaterialTheme {
+                GroupedBarChart(twoMonths, Modifier.size(300.dp), showLegend = false, onGroupClick = { taps += it })
+            }
+        }
+        // 300dp wide, 2 groups: columns are 100dp wide (Jan 0-100, Feb 100-200, nothing after).
+        val plot = compose.onNodeWithTag(GROUPED_BAR_PLOT_TAG)
+        plot.performTouchInput { click(Offset(50.dp.toPx(), height - 5f)) }
+        plot.performTouchInput { click(Offset(150.dp.toPx(), 10f)) }
+        plot.performTouchInput { click(Offset(250.dp.toPx(), height - 5f)) }
+        compose.waitForIdle()
+        assertEquals(listOf(0, 1), taps)
+    }
+
+    @Test
+    fun `bar taps go to the latest callback after recomposition`() {
+        val calls = mutableListOf<String>()
+        var owner by mutableStateOf("first")
+        compose.setContent {
+            MaterialTheme {
+                val current = owner
+                GroupedBarChart(twoMonths, Modifier.size(300.dp), showLegend = false, onGroupClick = { calls += current })
+            }
+        }
+        owner = "second"
+        compose.waitForIdle()
+        compose.onNodeWithTag(GROUPED_BAR_PLOT_TAG).performTouchInput { click(Offset(50.dp.toPx(), height - 5f)) }
+        compose.waitForIdle()
+        assertEquals(listOf("second"), calls)
+    }
+
+    // TODO 2.7: clicking a legend entry hides or shows its series.
+    @Test
+    fun `clicking a legend entry hides its series and clicking again shows it`() {
+        compose.setContent {
+            MaterialTheme { GroupedBarChart(twoMonths, Modifier.size(300.dp)) }
+        }
+        assertTrue(countPixels(GROUPED_BAR_PLOT_TAG, Color.Red) > 100, "expense bars start visible")
+        compose.onNodeWithText("Expenses").assertIsOn()
+
+        compose.onNodeWithText("Expenses").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Expenses").assertIsOff()
+        assertEquals(0, countPixels(GROUPED_BAR_PLOT_TAG, Color.Red), "hidden series draws no bars")
+        assertTrue(countPixels(GROUPED_BAR_PLOT_TAG, Color.Green) > 100, "the other series still draws")
+
+        compose.onNodeWithText("Expenses").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Expenses").assertIsOn()
+        assertTrue(countPixels(GROUPED_BAR_PLOT_TAG, Color.Red) > 100, "shown again")
+    }
+
+    @Test
+    fun `the last visible series cannot be hidden`() {
+        compose.setContent {
+            MaterialTheme { GroupedBarChart(twoMonths, Modifier.size(300.dp)) }
+        }
+        compose.onNodeWithText("Income").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Expenses").assertIsNotEnabled()
+        compose.onNodeWithText("Expenses").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Expenses").assertIsOn()
+        assertTrue(countPixels(GROUPED_BAR_PLOT_TAG, Color.Red) > 100, "the chart never goes blank")
     }
 
     @Test
