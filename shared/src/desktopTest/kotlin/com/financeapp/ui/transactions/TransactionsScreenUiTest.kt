@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -431,5 +432,22 @@ class TransactionsScreenUiTest {
         waitForText("TV")
 
         compose.onAllNodesWithText("-$1,234.56")[0].assertExists()
+    }
+
+    // TODO 5.1: a paperclip marks rows that have attachments, and appears as soon as one is added.
+    @Test
+    fun rowsWithAttachmentsShowAPaperclip() {
+        val withReceipt = insert(-2_550, 2, memo = "Lunch")
+        insert(-1_000, 3, memo = "Coffee")
+        env.db { kotlinx.coroutines.runBlocking { env.attachments.addAttachment(withReceipt, "r.jpg", ByteArray(8) { 1 }) } }
+        show()
+        waitForText("Coffee")
+
+        val clips = { compose.onAllNodesWithContentDescription("Has attachments", useUnmergedTree = true).fetchSemanticsNodes().size }
+        assertEquals(1, clips())
+
+        val other = env.db { env.transactions.getTransactionsWithDetailsByAccount(checking).first().first { it.transaction.memo == "Coffee" }.transaction.id }
+        env.db { kotlinx.coroutines.runBlocking { env.attachments.addAttachment(other, "c.jpg", ByteArray(8) { 1 }) } }
+        compose.waitUntil(UI_WAIT_MS) { clips() == 2 }
     }
 }

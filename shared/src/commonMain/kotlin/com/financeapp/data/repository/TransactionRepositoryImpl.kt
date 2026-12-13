@@ -6,6 +6,7 @@ import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.SplitItems
+import com.financeapp.db.schema.TransactionAttachments
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.SplitItem
@@ -72,6 +73,7 @@ class TransactionRepositoryImpl(
                     val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                     val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
                     val splitIds = splitTransactionIds()
+                    val attachedIds = attachedTransactionIds()
                     val accountName = Accounts.selectAll().where { Accounts.id eq accountId.toInt() }
                         .singleOrNull()
                         ?.get(Accounts.name) ?: ""
@@ -83,7 +85,8 @@ class TransactionRepositoryImpl(
                             payeeName = txn.payeeId?.let { payees[it] },
                             categoryName = txn.categoryId?.let { categories[it] },
                             accountName = accountName,
-                            isSplit = txn.id in splitIds
+                            isSplit = txn.id in splitIds,
+                            hasAttachments = txn.id in attachedIds
                         )
                     }
                 }
@@ -104,6 +107,7 @@ class TransactionRepositoryImpl(
                     val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                     val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
                     val splitIds = splitTransactionIds()
+                    val attachedIds = attachedTransactionIds()
                     val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
                     // Map to details
@@ -113,7 +117,8 @@ class TransactionRepositoryImpl(
                             payeeName = txn.payeeId?.let { payees[it] },
                             categoryName = txn.categoryId?.let { categories[it] },
                             accountName = accounts[txn.accountId] ?: "",
-                            isSplit = txn.id in splitIds
+                            isSplit = txn.id in splitIds,
+                            hasAttachments = txn.id in attachedIds
                         )
                     }
                 }
@@ -154,6 +159,7 @@ class TransactionRepositoryImpl(
                 val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                 val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
                 val splitIds = splitTransactionIds()
+                    val attachedIds = attachedTransactionIds()
                 val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
                 transactions.map { txn ->
@@ -162,7 +168,8 @@ class TransactionRepositoryImpl(
                         payeeName = txn.payeeId?.let { payees[it] },
                         categoryName = txn.categoryId?.let { categories[it] },
                         accountName = accounts[txn.accountId] ?: "",
-                        isSplit = txn.id in splitIds
+                        isSplit = txn.id in splitIds,
+                            hasAttachments = txn.id in attachedIds
                     )
                 }
             }
@@ -384,6 +391,7 @@ class TransactionRepositoryImpl(
             val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
             val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
             val splitIds = splitTransactionIds()
+                    val attachedIds = attachedTransactionIds()
             val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
             transactions.map { txn ->
@@ -396,7 +404,8 @@ class TransactionRepositoryImpl(
                     payeeName = payeeName,
                     categoryName = categoryName,
                     accountName = accountName,
-                    isSplit = txn.id in splitIds
+                    isSplit = txn.id in splitIds,
+                            hasAttachments = txn.id in attachedIds
                 )
             }
         }
@@ -594,6 +603,12 @@ class TransactionRepositoryImpl(
             updatedAt = Instant.fromEpochMilliseconds(this[Transactions.updatedAt])
         )
     }
+
+    /** Ids of transactions that have attached files (TODO 5.1). Call inside a DB transaction. */
+    private fun attachedTransactionIds(): Set<Long> =
+        TransactionAttachments.select(TransactionAttachments.transactionId).withDistinct()
+            .map { it[TransactionAttachments.transactionId].value.toLong() }
+            .toSet()
 
     /** Ids of transactions that have split lines. Call inside a DB transaction. */
     private fun splitTransactionIds(): Set<Long> =

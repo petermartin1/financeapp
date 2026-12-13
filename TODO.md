@@ -120,9 +120,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 5. Transactions, import and search
 
-- [ ] **5.1 Low — Attachment follow-ups** (after 5.5). Attachments can be added, saved out and
-      removed in the Edit Transaction dialog. Not done: a paperclip marker in the register, an in-app
-      image/PDF preview (today the user saves a copy to view it), and drag and drop onto the dialog.
+- [ ] **5.1 Low — Attachment follow-ups** (after 5.5). The register now shows a paperclip on rows
+      with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
+      preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
+      and drop onto the dialog.
 
 ## 6. Security
 

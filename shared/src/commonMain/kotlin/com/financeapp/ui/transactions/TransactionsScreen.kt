@@ -772,6 +772,15 @@ private fun TransactionCard(
                     } else {
                         titleText(Modifier.weight(1f, fill = false))
                     }
+                    if (transaction.hasAttachments) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Default.AttachFile,
+                            contentDescription = "Has attachments",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     transaction.transaction.checkNumber?.let { num ->
                         Spacer(Modifier.width(6.dp))
                         Surface(

@@ -51,7 +51,7 @@ class UiTestEnv : AutoCloseable {
     val categories = CategoryRepositoryImpl(database, Dispatchers.Unconfined)
     val payees = PayeeRepositoryImpl(database, Dispatchers.Unconfined)
     val tags = TagRepositoryImpl(database, Dispatchers.Unconfined)
-    val attachments = AttachmentRepositoryImpl(database, Dispatchers.Unconfined)
+    val attachments = AttachmentRepositoryImpl(database, Dispatchers.Unconfined, transactions::notifyTransactionsChanged)
 
     /** Stand-ins for the attachment file dialogs (never open a real window in tests). */
     var pickAttachment: () -> String? = { null }

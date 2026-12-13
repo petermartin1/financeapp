@@ -2,6 +2,7 @@ package com.financeapp.ui.transactions
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -98,5 +99,44 @@ class AttachmentsUiTest {
         compose.onNodeWithText("Attach file").performScrollTo().performClick()
         waitForText("is over the 10 MB limit", substring = true)
         assertTrue(attached().isEmpty())
+    }
+
+    private fun png(): ByteArray {
+        val image = java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val out = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(image, "png", out)
+        return out.toByteArray()
+    }
+
+    // TODO 5.1
+    @Test
+    fun `an image attachment previews in the app and a PDF only offers save a copy`() {
+        env.db {
+            kotlinx.coroutines.runBlocking {
+                env.attachments.addAttachment(txn.transaction.id, "receipt.png", png())
+                env.attachments.addAttachment(txn.transaction.id, "statement.pdf", ByteArray(32) { 1 })
+            }
+        }
+        show()
+        waitForText("receipt.png")
+        compose.onNodeWithContentDescription("Preview statement.pdf").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Preview receipt.png").performScrollTo().performClick()
+        compose.waitUntil(UI_WAIT_MS) {
+            compose.onAllNodesWithContentDescription("Preview of receipt.png").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Close").performClick()
+        compose.waitUntil(UI_WAIT_MS) {
+            compose.onAllNodesWithContentDescription("Preview of receipt.png").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun `an image that cannot be decoded says so instead of crashing`() {
+        env.db { kotlinx.coroutines.runBlocking { env.attachments.addAttachment(txn.transaction.id, "broken.png", ByteArray(32) { 7 }) } }
+        show()
+        waitForText("broken.png")
+        compose.onNodeWithContentDescription("Preview broken.png").performScrollTo().performClick()
+        waitForText("Can't preview this image", substring = true)
     }
 }

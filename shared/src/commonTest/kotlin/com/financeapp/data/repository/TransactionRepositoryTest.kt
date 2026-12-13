@@ -874,6 +874,26 @@ class TransactionRepositoryTest {
         assertEquals(expected, flags(repository.getTransactionsWithDetailsByDateRange(date, date).first()))
     }
 
+    // TODO 5.1: the register shows a paperclip on rows that have attachments.
+    @Test
+    fun `transaction detail rows flag transactions that have attachments`() = runTest {
+        val attachments = com.financeapp.data.repository.AttachmentRepositoryImpl(database, testDispatcher)
+        val plainId = repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -500))
+        val clippedId = repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1000))
+        attachments.addAttachment(clippedId, "receipt.jpg", ByteArray(10) { 1 })
+        attachments.addAttachment(clippedId, "invoice.pdf", ByteArray(10) { 2 })
+
+        val flags = { rows: List<com.financeapp.domain.model.TransactionWithDetails> ->
+            rows.associate { it.transaction.id to it.hasAttachments }
+        }
+        val expected = mapOf(plainId to false, clippedId to true)
+        assertEquals(expected, flags(repository.getTransactionsWithDetailsByAccount(testAccountId).first()))
+        assertEquals(expected, flags(repository.getAllTransactionsWithDetails().first()))
+        assertEquals(expected, flags(repository.getRecentTransactions(10)))
+        val date = TestDataFactory.createTestTransaction(accountId = testAccountId).date
+        assertEquals(expected, flags(repository.getTransactionsWithDetailsByDateRange(date, date).first()))
+    }
+
     // TODO 0.70: moving an imported row into an account that already holds the same bank row.
     @Test
     fun `moving an imported transaction onto an account that already has its import id fails with a clear message`() = runTest {

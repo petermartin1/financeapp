@@ -3,6 +3,7 @@ package com.financeapp.ui.transactions
 import com.financeapp.domain.model.MAX_ATTACHMENT_BYTES
 import com.financeapp.domain.model.TransactionAttachment
 import com.financeapp.domain.model.formatFileSize
+import com.financeapp.domain.model.isPreviewableImage
 import com.financeapp.domain.repository.AttachmentRepository
 import com.financeapp.ui.launchReporting
 import com.financeapp.ui.supervisedViewModelScope
@@ -17,12 +18,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** An attachment opened in the in-app preview (TODO 5.1), with its original bytes. */
+class AttachmentPreview(val attachment: TransactionAttachment, val bytes: ByteArray)
+
 data class AttachmentsUiState(
     val transactionId: Long = 0,
     val isLoading: Boolean = true,
     val attachments: List<TransactionAttachment> = emptyList(),
     val error: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val preview: AttachmentPreview? = null
 )
 
 /**
@@ -99,6 +104,23 @@ class AttachmentsViewModel(
             else fail("Couldn't save ${out.name}.")
         }
     }
+
+    /** Opens an image attachment in the in-app preview. Other file types are only ever saved out. */
+    fun openPreview(attachment: TransactionAttachment) {
+        if (!isPreviewableImage(attachment.fileName)) return
+        _uiState.update { it.copy(error = null, message = null) }
+        scope.launchReporting("open the attachment") {
+            val bytes = repository.getAttachmentData(attachment.id)
+            if (bytes == null) {
+                fail("${attachment.fileName} is no longer attached.")
+                refresh()
+                return@launchReporting
+            }
+            _uiState.update { it.copy(preview = AttachmentPreview(attachment, bytes)) }
+        }
+    }
+
+    fun closePreview() = _uiState.update { it.copy(preview = null) }
 
     fun remove(attachment: TransactionAttachment) {
         _uiState.update { it.copy(error = null, message = null) }
