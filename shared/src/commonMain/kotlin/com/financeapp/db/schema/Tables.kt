@@ -340,7 +340,25 @@ object TargetAllocations : org.jetbrains.exposed.v1.core.Table("TargetAllocation
 object RebalanceSettings : org.jetbrains.exposed.v1.core.Table("RebalanceSetting") {
     val id = integer("id")
     val minTradeCents = long("min_trade_cents") // 0 = no minimum
+    // TargetMode name: SYMBOL (per-symbol targets) or ASSET_CLASS (TODO 3.8).
+    val targetMode = varchar("target_mode", 16).default("SYMBOL")
     override val primaryKey = PrimaryKey(id)
+}
+
+// Target share of the portfolio per asset class, for rebalancing by class (TODO 3.8). Kept apart
+// from the per-symbol targets so switching modes loses neither.
+object AssetClassTargets : org.jetbrains.exposed.v1.core.Table("AssetClassTarget") {
+    val assetClass = varchar("asset_class", 16) // AssetClass name
+    val targetBasisPoints = integer("target_basis_points")
+    override val primaryKey = PrimaryKey(assetClass)
+}
+
+// The asset class a symbol belongs to (TODO 3.8); a symbol with no row counts as stocks. Keyed by
+// symbol like TargetAllocations, so it covers the symbol across accounts and outlives selling it.
+object SymbolAssetClasses : org.jetbrains.exposed.v1.core.Table("SymbolAssetClass") {
+    val symbol = varchar("symbol", 20)
+    val assetClass = varchar("asset_class", 16) // AssetClass name
+    override val primaryKey = PrimaryKey(symbol)
 }
 
 // Named register searches (TODO 5.4). category_id has no foreign key on purpose: deleting a

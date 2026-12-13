@@ -21,7 +21,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.AssetAllocation
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import com.financeapp.domain.investments.AssetClass
+import com.financeapp.domain.investments.AssetClassRow
 import com.financeapp.domain.investments.RebalancePlan
+import com.financeapp.domain.investments.TargetMode
 import com.financeapp.domain.investments.RebalanceRow
 import com.financeapp.domain.investments.Rebalancing
 import com.financeapp.ui.components.AmountField
@@ -181,7 +186,17 @@ fun InvestmentScreen(
                             showPriceDialog = true
                         }
                     )
-                    1 -> AllocationChart(uiState.assetAllocation, uiState.rebalance, viewModel::setTarget, viewModel::setMinTrade)
+                    1 -> AllocationChart(
+                        uiState.assetAllocation,
+                        uiState.rebalance,
+                        AllocationActions(
+                            setTarget = viewModel::setTarget,
+                            setMinTrade = viewModel::setMinTrade,
+                            setTargetMode = viewModel::setTargetMode,
+                            setClassTarget = viewModel::setClassTarget,
+                            setAssetClass = viewModel::setAssetClass
+                        )
+                    )
                     2 -> PerformanceTabContent(performanceViewModel)
                 }
             }
@@ -374,12 +389,23 @@ private fun HoldingItem(
     HorizontalDivider()
 }
 
+/** What the Allocation tab can change (TODO 3.4, 3.8). */
+private class AllocationActions(
+    val setTarget: (symbol: String, basisPoints: Int?) -> Unit,
+    val setMinTrade: (cents: Long) -> Unit,
+    val setTargetMode: (TargetMode) -> Unit,
+    val setClassTarget: (AssetClass, basisPoints: Int?) -> Unit,
+    val setAssetClass: (symbol: String, AssetClass) -> Unit
+)
+
+/** A target being edited: what it is called, its current value and where a new one goes. */
+private class TargetEdit(val name: String, val currentBasisPoints: Int?, val save: (Int?) -> Unit)
+
 @Composable
 private fun AllocationChart(
     allocation: List<AssetAllocation>,
     plan: RebalancePlan,
-    onSetTarget: (symbol: String, basisPoints: Int?) -> Unit,
-    onSetMinTrade: (cents: Long) -> Unit
+    actions: AllocationActions
 ) {
     if (allocation.isEmpty() && plan.rows.isEmpty()) {
         Box(
@@ -396,8 +422,10 @@ private fun AllocationChart(
         Color(0xFFFF5722), Color(0xFF9C27B0), Color(0xFF00BCD4),
         Color(0xFF795548), Color(0xFF607D8B)
     )
-    var editingTarget by remember { mutableStateOf<RebalanceRow?>(null) }
+    var editingTarget by remember { mutableStateOf<TargetEdit?>(null) }
     var editingMinTrade by remember { mutableStateOf(false) }
+    var editingAssetClass by remember { mutableStateOf<RebalanceRow?>(null) }
+    val byClass = plan.mode == TargetMode.ASSET_CLASS
 
     LazyColumn(
         modifier = Modifier
@@ -477,7 +505,20 @@ private fun AllocationChart(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !byClass,
+                    onClick = { actions.setTargetMode(TargetMode.SYMBOL) },
+                    label = { Text("By symbol") }
+                )
+                FilterChip(
+                    selected = byClass,
+                    onClick = { actions.setTargetMode(TargetMode.ASSET_CLASS) },
+                    label = { Text("By asset class") }
+                )
+            }
             val hint = when {
+                !plan.hasTargets && byClass -> "Set a target % for each asset class to see the trades that rebalance the portfolio."
                 !plan.hasTargets -> "Set a target % for each holding (and for cash, if you keep some) to see the trades that rebalance the portfolio."
                 !plan.isComplete -> "Targets add up to ${formatBasisPoints(plan.targetTotalBasisPoints)}. " +
                     "Make them total 100% to see trades."
@@ -486,6 +527,13 @@ private fun AllocationChart(
             if (hint != null) {
                 Text(
                     text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (byClass) {
+                Text(
+                    text = "Within a class, trades are split across its holdings in proportion to their current value.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -508,8 +556,27 @@ private fun AllocationChart(
                 }
             }
         }
-        items(plan.rows, key = { it.symbol }) { row ->
-            RebalanceRowItem(row, onEdit = { editingTarget = row })
+        if (byClass) {
+            plan.classes.forEach { classRow ->
+                item(key = "class-${classRow.assetClass.name}") {
+                    AssetClassRowItem(classRow, onEdit = {
+                        editingTarget = TargetEdit(classRow.assetClass.label, classRow.targetBasisPoints) { basisPoints ->
+                            actions.setClassTarget(classRow.assetClass, basisPoints)
+                        }
+                    })
+                }
+                items(classRow.members, key = { "member-${it.symbol}" }) { row ->
+                    ClassMemberRowItem(row, classRow.assetClass, onEditClass = { editingAssetClass = row })
+                }
+            }
+        } else {
+            items(plan.rows, key = { it.symbol }) { row ->
+                RebalanceRowItem(row, onEdit = {
+                    editingTarget = TargetEdit(row.displayName, row.targetBasisPoints) { basisPoints ->
+                        actions.setTarget(row.symbol, basisPoints)
+                    }
+                })
+            }
         }
     }
 
@@ -518,22 +585,152 @@ private fun AllocationChart(
             currentCents = plan.minTradeCents,
             onDismiss = { editingMinTrade = false },
             onSave = { cents ->
-                onSetMinTrade(cents)
+                actions.setMinTrade(cents)
                 editingMinTrade = false
             }
         )
     }
 
-    editingTarget?.let { row ->
+    editingTarget?.let { edit ->
         TargetDialog(
-            row = row,
+            name = edit.name,
+            currentBasisPoints = edit.currentBasisPoints,
             onDismiss = { editingTarget = null },
             onSave = { basisPoints ->
-                onSetTarget(row.symbol, basisPoints)
+                edit.save(basisPoints)
                 editingTarget = null
             }
         )
     }
+
+    editingAssetClass?.let { row ->
+        val current = plan.classes.firstOrNull { c -> c.members.any { it.symbol == row.symbol } }?.assetClass
+            ?: AssetClass.DEFAULT
+        AssetClassDialog(
+            symbol = row.symbol,
+            current = current,
+            onDismiss = { editingAssetClass = null },
+            onSave = { assetClass ->
+                actions.setAssetClass(row.symbol, assetClass)
+                editingAssetClass = null
+            }
+        )
+    }
+}
+
+/** The tag on [assetClass]'s choice in the asset class dialog. */
+internal fun assetClassOptionTag(assetClass: AssetClass) = "assetClassOption_${assetClass.name}"
+
+/** What a trade reads as: a buy or sale for a holding or class, a change in cash for cash. */
+private fun tradeLabel(trade: Long, isCash: Boolean, held: Boolean = false): String = when {
+    isCash && trade < 0 -> "Invest ${formatCurrency(-trade)}"
+    isCash && trade > 0 -> "Add ${formatCurrency(trade)} to cash"
+    isCash -> "No change"
+    held -> "Hold"
+    trade > 0 -> "Buy ${formatCurrency(trade)}"
+    trade < 0 -> "Sell ${formatCurrency(-trade)}"
+    else -> "On target"
+}
+
+@Composable
+private fun tradeColor(trade: Long): Color = when {
+    trade > 0 -> Color(0xFF4CAF50)
+    trade < 0 -> Color(0xFFF44336)
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun percentText(percent: Double) = "${String.format(Locale.ROOT, "%.1f", percent)}%"
+
+@Composable
+private fun AssetClassRowItem(row: AssetClassRow, onEdit: () -> Unit) {
+    val target = row.targetBasisPoints?.let { "Target ${formatBasisPoints(it)}" } ?: "No target"
+    val drift = row.driftPercent?.let { " · Drift ${String.format(Locale.ROOT, "%+.1f", it)} pts" } ?: ""
+    val unplaced = if (row.unplacedCents > 0) {
+        " · No ${row.assetClass.label} holding to buy yet: set a holding's asset class to ${row.assetClass.label}, " +
+            "or the ${formatCurrency(row.unplacedCents)} stays in cash"
+    } else ""
+    ListItem(
+        headlineContent = { Text(row.assetClass.label, fontWeight = FontWeight.Bold) },
+        supportingContent = {
+            Text(
+                "Now ${percentText(row.currentPercent)} (${formatCurrency(row.marketValueCents)}) · $target$drift$unplaced",
+                style = MaterialTheme.typography.bodySmall
+            )
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                row.suggestedTradeCents?.let { trade ->
+                    Text(
+                        text = tradeLabel(trade, isCash = row.assetClass == AssetClass.CASH),
+                        fontWeight = FontWeight.Bold,
+                        color = tradeColor(trade)
+                    )
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = "Set target for ${row.assetClass.label}")
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun ClassMemberRowItem(row: RebalanceRow, assetClass: AssetClass, onEditClass: () -> Unit) {
+    val kind = if (row.isCash) "Uninvested cash" else "Asset class ${assetClass.label}"
+    val held = row.tradeCents?.takeIf { row.belowMinimum }?.let { skipped ->
+        " · ${if (skipped > 0) "Buy" else "Sell"} ${formatCurrency(abs(skipped))} is under the minimum trade"
+    } ?: ""
+    ListItem(
+        modifier = Modifier.padding(start = 24.dp),
+        headlineContent = { Text(row.displayName, fontWeight = FontWeight.Medium) },
+        supportingContent = {
+            Text("Now ${percentText(row.currentPercent)} · $kind$held", style = MaterialTheme.typography.bodySmall)
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                row.suggestedTradeCents?.let { trade ->
+                    Text(
+                        text = tradeLabel(trade, row.isCash, row.belowMinimum),
+                        fontWeight = FontWeight.Bold,
+                        color = tradeColor(trade)
+                    )
+                }
+                if (!row.isCash) {
+                    IconButton(onClick = onEditClass) {
+                        Icon(Icons.Default.Edit, contentDescription = "Set asset class for ${row.symbol}")
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun AssetClassDialog(symbol: String, current: AssetClass, onDismiss: () -> Unit, onSave: (AssetClass) -> Unit) {
+    var selected by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Asset class for $symbol") },
+        text = {
+            Column {
+                AssetClass.entries.forEach { assetClass ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = selected == assetClass, role = Role.RadioButton) { selected = assetClass }
+                            .testTag(assetClassOptionTag(assetClass))
+                    ) {
+                        RadioButton(selected = selected == assetClass, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(assetClass.label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(selected) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 internal const val ALLOCATION_LIST_TAG = "allocationList"
@@ -557,21 +754,9 @@ private fun RebalanceRowItem(row: RebalanceRow, onEdit: () -> Unit) {
                 val trade = row.suggestedTradeCents
                 if (trade != null) {
                     Text(
-                        text = when {
-                            row.isCash && trade < 0 -> "Invest ${formatCurrency(-trade)}"
-                            row.isCash && trade > 0 -> "Add ${formatCurrency(trade)} to cash"
-                            row.isCash -> "No change"
-                            row.belowMinimum -> "Hold"
-                            trade > 0 -> "Buy ${formatCurrency(trade)}"
-                            trade < 0 -> "Sell ${formatCurrency(-trade)}"
-                            else -> "On target"
-                        },
+                        text = tradeLabel(trade, row.isCash, row.belowMinimum),
                         fontWeight = FontWeight.Bold,
-                        color = when {
-                            trade > 0 -> Color(0xFF4CAF50)
-                            trade < 0 -> Color(0xFFF44336)
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        color = tradeColor(trade)
                     )
                 }
                 IconButton(onClick = onEdit) {
@@ -610,15 +795,15 @@ private fun MinTradeDialog(currentCents: Long, onDismiss: () -> Unit, onSave: (L
 }
 
 @Composable
-private fun TargetDialog(row: RebalanceRow, onDismiss: () -> Unit, onSave: (Int?) -> Unit) {
+private fun TargetDialog(name: String, currentBasisPoints: Int?, onDismiss: () -> Unit, onSave: (Int?) -> Unit) {
     var text by remember {
-        mutableStateOf(row.targetBasisPoints?.let { formatCentsToDecimal(it.toLong()) } ?: "")
+        mutableStateOf(currentBasisPoints?.let { formatCentsToDecimal(it.toLong()) } ?: "")
     }
     // Two-decimal percentages map onto basis points exactly as dollars map onto cents.
     val basisPoints = parseDecimalToCents(text)?.takeIf { it in 0..Rebalancing.FULL_BASIS_POINTS.toLong() }?.toInt()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Target for ${row.displayName}") },
+        title = { Text("Target for $name") },
         text = {
             PercentageField(
                 value = text,
@@ -632,7 +817,7 @@ private fun TargetDialog(row: RebalanceRow, onDismiss: () -> Unit, onSave: (Int?
         },
         dismissButton = {
             Row {
-                if (row.targetBasisPoints != null) {
+                if (currentBasisPoints != null) {
                     TextButton(onClick = { onSave(null) }) { Text("Clear Target") }
                 }
                 TextButton(onClick = onDismiss) { Text("Cancel") }

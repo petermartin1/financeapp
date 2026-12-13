@@ -14,8 +14,10 @@ import com.financeapp.domain.model.PortfolioSummary
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.repository.TargetAllocationRepository
+import com.financeapp.domain.investments.AssetClass
 import com.financeapp.domain.investments.RebalancePlan
 import com.financeapp.domain.investments.Rebalancing
+import com.financeapp.domain.investments.TargetMode
 import com.financeapp.domain.service.PriceRefreshService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,14 +65,30 @@ class InvestmentViewModel(
         loadData()
     }
 
+    /** Everything the rebalancing plan reads from the target repository. */
+    private data class RebalanceInputs(
+        val targets: Map<String, Int>,
+        val minTradeCents: Long,
+        val mode: TargetMode,
+        val classTargets: Map<AssetClass, Int>,
+        val assetClasses: Map<String, AssetClass>
+    )
+
     private fun loadData() {
+        val rebalanceInputs = combine(
+            targetAllocationRepository.observeTargets(),
+            targetAllocationRepository.observeMinTradeCents(),
+            targetAllocationRepository.observeTargetMode(),
+            targetAllocationRepository.observeClassTargets(),
+            targetAllocationRepository.observeAssetClasses(),
+            ::RebalanceInputs
+        )
         scope.launch {
             combine(
                 accountRepository.getAccountsWithBalances(),
                 investmentRepository.getPortfolio(),
-                targetAllocationRepository.observeTargets(),
-                targetAllocationRepository.observeMinTradeCents()
-            ) { accounts, holdings, targets, minTradeCents ->
+                rebalanceInputs
+            ) { accounts, holdings, inputs ->
                 val investment = accounts.filter { it.account.type == AccountType.INVESTMENT }
                 val investmentAccounts = investment.map { it.account.id to it.account.name }
                 // An investment account's register balance is its uninvested cash (TODO 3.8).
@@ -109,7 +127,12 @@ class InvestmentViewModel(
                 _uiState.value.copy(
                     portfolio = portfolio,
                     assetAllocation = allocation,
-                    rebalance = Rebalancing.plan(allocation, targets, cashCents, minTradeCents),
+                    rebalance = when (inputs.mode) {
+                        TargetMode.SYMBOL -> Rebalancing.plan(allocation, inputs.targets, cashCents, inputs.minTradeCents)
+                        TargetMode.ASSET_CLASS -> Rebalancing.planByClass(
+                            allocation, inputs.classTargets, inputs.assetClasses, cashCents, inputs.minTradeCents
+                        )
+                    },
                     investmentAccounts = investmentAccounts,
                     isLoading = false
                 )
@@ -130,6 +153,27 @@ class InvestmentViewModel(
     fun setMinTrade(cents: Long) {
         scope.launchReporting("save the minimum trade") {
             targetAllocationRepository.setMinTradeCents(cents)
+        }
+    }
+
+    /** Switches the Allocation tab between targets per symbol and per asset class (TODO 3.8). */
+    fun setTargetMode(mode: TargetMode) {
+        scope.launchReporting("save the target mode") {
+            targetAllocationRepository.setTargetMode(mode)
+        }
+    }
+
+    /** Sets [assetClass]'s target share in basis points, or clears it when null (TODO 3.8). */
+    fun setClassTarget(assetClass: AssetClass, basisPoints: Int?) {
+        scope.launchReporting("save the target") {
+            targetAllocationRepository.setClassTarget(assetClass, basisPoints)
+        }
+    }
+
+    /** Puts [symbol] in [assetClass] for targets by asset class (TODO 3.8). */
+    fun setAssetClass(symbol: String, assetClass: AssetClass) {
+        scope.launchReporting("save the asset class") {
+            targetAllocationRepository.setAssetClass(symbol, assetClass)
         }
     }
 

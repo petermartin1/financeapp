@@ -399,4 +399,31 @@ class InvestmentViewModelTest {
         assertTrue(state.rebalance.rows.all { it.belowMinimum })
         assertEquals(700_00L, targets.observeMinTradeCents().first())
     }
+
+    @Test
+    fun `asset-class mode plans from the stored class targets and asset classes (TODO 3_8)`() = runTest {
+        val account = database.insertAccountRow()
+        hold(account, "VTI", shares = 3.0, cost = 1L, price = 1_000_00L)
+        hold(account, "BND", shares = 1.0, cost = 1L, price = 1_000_00L)
+        targets.setTarget("VTI", 10_000)   // the symbol targets stay stored but unused in class mode
+        val vm = viewModel()
+        vm.awaitState { it.rebalance.isComplete }
+
+        vm.setTargetMode(com.financeapp.domain.investments.TargetMode.ASSET_CLASS)
+        vm.setAssetClass("BND", com.financeapp.domain.investments.AssetClass.BONDS)
+        vm.setClassTarget(com.financeapp.domain.investments.AssetClass.STOCKS, 6_000)
+        vm.setClassTarget(com.financeapp.domain.investments.AssetClass.BONDS, 4_000)
+
+        val state = vm.awaitState {
+            it.rebalance.mode == com.financeapp.domain.investments.TargetMode.ASSET_CLASS && it.rebalance.isComplete &&
+                it.rebalance.rows.any { r -> r.symbol == "BND" && r.tradeCents == 600_00L }
+        }
+        assertEquals(-600_00L, state.rebalance.rows.single { it.symbol == "VTI" }.tradeCents)
+        assertEquals(mapOf("VTI" to 10_000), targets.observeTargets().first())
+
+        // Back to symbol mode: the per-symbol plan is as before.
+        vm.setTargetMode(com.financeapp.domain.investments.TargetMode.SYMBOL)
+        val symbol = vm.awaitState { it.rebalance.mode == com.financeapp.domain.investments.TargetMode.SYMBOL }
+        assertEquals(listOf(1_000_00L, -1_000_00L), symbol.rebalance.rows.map { it.tradeCents })
+    }
 }
