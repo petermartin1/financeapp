@@ -115,9 +115,9 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       rollover (done in 4.1) only shows once next month's budget for the category exists. A
       "Copy last month's budgets" action (amounts and rollover flags) would make envelopes practical.
       Annual budgets are still open too.
-- [ ] **4.7 Low — Alert settings.** Dashboard alerts (done in 4.2) use fixed rules: a
-      $100 low-balance threshold for every checking/savings/cash account, a 7-day bill window, and
-      no way to dismiss an alert. Add per-account thresholds and a dismiss/snooze if they get noisy.
+- [x] **4.7 Low — Alert settings.** Done: per-account low-balance thresholds (Settings > Alert
+      settings, default $100) and Snooze 7d / Dismiss on each dashboard alert, persisted in the
+      preferences store. Remaining follow-up: make the 7-day bill window configurable.
 
 ## 5. Transactions, import and search
 

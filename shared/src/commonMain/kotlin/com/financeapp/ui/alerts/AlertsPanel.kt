@@ -15,6 +15,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,7 +58,14 @@ fun AlertsPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(alertIcon(alert), contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                    Text(alertText(alert), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(
+                        alertText(alert),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { viewModel.snooze(alert) }) { Text("Snooze 7d") }
+                    TextButton(onClick = { viewModel.dismiss(alert) }) { Text("Dismiss") }
                 }
             }
         }

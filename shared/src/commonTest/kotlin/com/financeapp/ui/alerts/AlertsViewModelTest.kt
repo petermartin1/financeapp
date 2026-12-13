@@ -73,6 +73,26 @@ class AlertsViewModelTest {
     }
 
     @Test
+    fun `dismissing, snoozing and a per-account threshold change the alert list`() = runBlocking<Unit> {
+        // Low balance setup: drop checking to 50.00.
+        transactions.insertTransaction(TestDataFactory.createTestTransaction(accountId = checkingId, amount = -1_950_00, date = LocalDate(2027, 3, 5)))
+        accounts.notifyBalancesChanged()
+        val low = vm.uiState.await { it.alerts.size == 1 }.alerts.single()
+        assertEquals(Alert.LowBalance(checkingId, "Checking", 50_00), low)
+
+        vm.setLowBalanceThreshold(checkingId, 10_00)
+        val after = vm.uiState.await { it.alerts.isEmpty() }
+        assertEquals(listOf(AccountThreshold(checkingId, "Checking", 10_00, true)), after.thresholds)
+
+        vm.setLowBalanceThreshold(checkingId, null)
+        vm.uiState.await { it.alerts.size == 1 }
+        vm.snooze(low, 3)
+        vm.uiState.await { it.alerts.isEmpty() }
+        vm.dismiss(low)
+        vm.uiState.await { it.alerts.isEmpty() && it.thresholds.single().thresholdCents == 100_00L }
+    }
+
+    @Test
     fun `a healthy ledger has no alerts`() = runBlocking<Unit> {
         assertEquals(emptyList(), vm.uiState.await { !it.isLoading }.alerts)
     }

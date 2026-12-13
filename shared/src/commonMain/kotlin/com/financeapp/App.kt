@@ -473,7 +473,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
                 Screen.SETTINGS -> SettingsScreen(
                     currentThemeMode = themeMode,
                     onThemeModeChange = { appViewModel.setThemeMode(it) },
-                    onBack = navigateBack
+                    onBack = navigateBack,
+                    alertsViewModel = alertsViewModel
                 )
             }
         }

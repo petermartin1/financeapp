@@ -18,13 +18,24 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.financeapp.domain.model.AccountWithBalance
+import com.financeapp.domain.model.BudgetWithSpending
+import com.financeapp.domain.model.DetectedSubscription
+import com.financeapp.domain.model.ScheduledTransactionWithDetails
+import com.financeapp.domain.model.Transaction
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 
+/** A cash account whose low-balance threshold the user can change; [thresholdCents] is the effective value. */
+data class AccountThreshold(val accountId: Long, val name: String, val thresholdCents: Long, val isCustom: Boolean)
+
 data class AlertsUiState(
     val alerts: List<Alert> = emptyList(),
+    val thresholds: List<AccountThreshold> = emptyList(),
     val isLoading: Boolean = true
 )
 
@@ -40,6 +51,7 @@ class AlertsViewModel(
     subscriptionRepository: SubscriptionRepository,
     transactionRepository: TransactionRepository,
     budgetRepository: BudgetRepository,
+    private val settingsRepository: AlertSettingsRepository = AlertSettingsRepository(),
     /** The user's local date; injectable so tests can pin "today". */
     private val today: () -> LocalDate = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
 ) {
@@ -50,6 +62,7 @@ class AlertsViewModel(
 
     init {
         scope.launch {
+            settingsRepository.load()
             // Re-check the date periodically so an app left open overnight moves bills into (or out
             // of) the due window and switches budgets to the new month.
             val currentDay = flow {
@@ -64,12 +77,44 @@ class AlertsViewModel(
                     scheduledTransactionRepository.getAllScheduledTransactions(),
                     budgetRepository.getBudgetsWithSpendingByMonth(day.year, day.monthNumber),
                     subscriptionRepository.getSubscriptions(),
-                    transactionRepository.getAllTransactionsWithDetails().map { list -> list.map { it.transaction } }
-                ) { accounts, scheduled, budgets, subscriptions, transactions ->
-                    AlertsUiState(computeAlerts(day, accounts, scheduled, budgets, subscriptions, transactions), isLoading = false)
+                    transactionRepository.getAllTransactionsWithDetails().map { list -> list.map { it.transaction } },
+                    settingsRepository.settings
+                ) { values ->
+                    @Suppress("UNCHECKED_CAST")
+                    val accounts = values[0] as List<AccountWithBalance>
+                    val settings = values[5] as AlertSettings
+                    AlertsUiState(
+                        alerts = computeAlerts(
+                            day, accounts, values[1] as List<ScheduledTransactionWithDetails>,
+                            values[2] as List<BudgetWithSpending>, values[3] as List<DetectedSubscription>,
+                            values[4] as List<Transaction>, settings
+                        ),
+                        thresholds = accounts
+                            .filter { it.account.isActive && it.account.type in LOW_BALANCE_ACCOUNT_TYPES }
+                            .map { AccountThreshold(it.account.id, it.account.name, settings.thresholdFor(it.account.id), it.account.id in settings.lowBalanceThresholds) },
+                        isLoading = false
+                    )
                 }
             }.collect { _uiState.value = it }
         }
+    }
+
+    /** Hides [alert] for good (until its next occurrence, which has a different key). */
+    fun dismiss(alert: Alert) {
+        scope.launch { settingsRepository.dismiss(alertKey(alert, today())) }
+    }
+
+    /** Hides [alert] for [days] days. */
+    fun snooze(alert: Alert, days: Int = DEFAULT_SNOOZE_DAYS) {
+        scope.launch {
+            val now = today()
+            settingsRepository.snooze(alertKey(alert, now), now.plus(days, DateTimeUnit.DAY), now)
+        }
+    }
+
+    /** Sets an account's low-balance threshold in cents; null restores the default. */
+    fun setLowBalanceThreshold(accountId: Long, cents: Long?) {
+        scope.launch { settingsRepository.setThreshold(accountId, cents) }
     }
 
     fun cleanup() {
@@ -78,5 +123,6 @@ class AlertsViewModel(
 
     private companion object {
         const val DAY_CHECK_INTERVAL_MS = 60_000L
+        const val DEFAULT_SNOOZE_DAYS = 7
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.financeapp.ui.alerts.AlertsViewModel
 import com.financeapp.ui.theme.ThemeMode
 import com.financeapp.ui.components.branding.AboutDialog
 
@@ -18,8 +19,10 @@ import com.financeapp.ui.components.branding.AboutDialog
 fun SettingsScreen(
     currentThemeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    alertsViewModel: AlertsViewModel? = null
 ) {
+    var showAlertSettings by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
@@ -54,6 +57,15 @@ fun SettingsScreen(
                 modifier = Modifier.clickable { showThemeDialog = true }
             )
             HorizontalDivider()
+
+            if (alertsViewModel != null) {
+                ListItem(
+                    headlineContent = { Text("Alert settings") },
+                    supportingContent = { Text("Low-balance threshold for each account") },
+                    modifier = Modifier.clickable { showAlertSettings = true }
+                )
+                HorizontalDivider()
+            }
 
             ListItem(
                 headlineContent = { Text("About") },
@@ -106,6 +118,10 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+
+    if (showAlertSettings && alertsViewModel != null) {
+        AlertSettingsDialog(alertsViewModel, onDismiss = { showAlertSettings = false })
     }
 
     if (showAboutDialog) {

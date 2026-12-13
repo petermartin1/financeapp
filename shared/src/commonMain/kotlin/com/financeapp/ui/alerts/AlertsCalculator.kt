@@ -49,10 +49,10 @@ sealed interface Alert {
 /** Bills due this many days ahead (inclusive) are shown. */
 const val BILL_DUE_WINDOW_DAYS = 7
 
-/** Checking, savings and cash accounts below this balance are flagged. */
+/** Default low-balance threshold; each account can override it in [AlertSettings]. */
 const val LOW_BALANCE_THRESHOLD_CENTS = 100_00L
 
-private val CASH_ACCOUNT_TYPES = setOf(AccountType.CHECKING, AccountType.SAVINGS, AccountType.CASH)
+internal val LOW_BALANCE_ACCOUNT_TYPES = setOf(AccountType.CHECKING, AccountType.SAVINGS, AccountType.CASH)
 
 /**
  * Builds the dashboard alert list, most urgent first: overdue bills, low balances, bills due
@@ -68,13 +68,14 @@ fun computeAlerts(
     scheduled: List<ScheduledTransactionWithDetails>,
     budgets: List<BudgetWithSpending>,
     subscriptions: List<DetectedSubscription>,
-    transactions: List<Transaction>
+    transactions: List<Transaction>,
+    settings: AlertSettings = AlertSettings()
 ): List<Alert> {
     val bills = billAlerts(today, scheduled, transactions)
     val (overdue, upcoming) = bills.partition { it.isOverdue }
 
     val lowBalances = accounts
-        .filter { it.account.isActive && it.account.type in CASH_ACCOUNT_TYPES && it.balance < LOW_BALANCE_THRESHOLD_CENTS }
+        .filter { it.account.isActive && it.account.type in LOW_BALANCE_ACCOUNT_TYPES && it.balance < settings.thresholdFor(it.account.id) }
         .sortedBy { it.balance }
         .map { Alert.LowBalance(it.account.id, it.account.name, it.balance) }
 
@@ -82,11 +83,24 @@ fun computeAlerts(
         .filter { it.spent > it.available }
         .map { Alert.BudgetOverspent(it.categoryName, it.spent, it.available) }
 
-    return overdue.sortedBy { it.dueDate } +
+    return (overdue.sortedBy { it.dueDate } +
         lowBalances +
         upcoming.sortedBy { it.dueDate } +
         overspent +
-        priceIncreaseAlerts(today, subscriptions, transactions)
+        priceIncreaseAlerts(today, subscriptions, transactions))
+        .filterNot { settings.isHidden(alertKey(it, today), today) }
+}
+
+/**
+ * Identifies one occurrence of an alert for dismiss/snooze (TODO 4.7): a bill by its due date, a
+ * budget or low balance by calendar month, a price increase by the charge date. The next occurrence
+ * gets a new key, so dismissing this month's alert doesn't silence future ones.
+ */
+fun alertKey(alert: Alert, today: LocalDate): String = when (alert) {
+    is Alert.BillDue -> "bill:${alert.scheduledId}:${alert.dueDate}"
+    is Alert.BudgetOverspent -> "budget:${alert.categoryName}:${today.year}-${today.monthNumber}"
+    is Alert.LowBalance -> "low:${alert.accountId}:${today.year}-${today.monthNumber}"
+    is Alert.SubscriptionPriceIncrease -> "price:${alert.name}:${alert.chargedOn}"
 }
 
 private fun billAlerts(
