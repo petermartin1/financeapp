@@ -63,6 +63,16 @@ interface InvestmentRepository {
         lotId: Long? = null,
         depositToCash: Boolean = false
     ): List<LotSale>
+    /**
+     * Undoes the sale [saleId] belongs to, every lot row of it (TODO 3.5), in one DB transaction:
+     * the shares and cost go back to the lots they came from (a used-up lot is re-created with its
+     * date, purpose and notes; a deleted holding is re-created), the [LotSale] rows are deleted, and
+     * so is the "Sell SYMBOL" cash credit written with it. A sale recorded before undo support has
+     * no link to its credit, so its cash is left alone. Throws [IllegalArgumentException], having
+     * changed nothing, when the sale is gone or its credit has been reconciled or made a transfer.
+     */
+    suspend fun undoSale(saleId: Long): Unit =
+        throw UnsupportedOperationException("Undoing a sale is not supported here")
     /** Sales recorded for the holding's account and symbol, newest first; re-emits after a sale. */
     fun getSales(holdingId: Long): Flow<List<LotSale>>
     /**

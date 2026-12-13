@@ -162,6 +162,14 @@ object LotSales : IntIdTable("LotSale") {
     val costBasis = long("cost_basis")         // cents: the part of the lot's cost that was sold
     val proceeds = long("proceeds")            // cents: this lot's share of the sale proceeds
     val lotPurpose = varchar("lot_purpose", 255).nullable()
+    // Undo support (TODO 3.5). Null on sales recorded before it. The rows of one sale share
+    // [saleGroupId] (its first row's id); [lotId] is the lot drawn on and [lotNotes] its notes, so
+    // a used-up lot can be put back as it was; [cashTransactionId] is the "Sell SYMBOL" credit.
+    // Plain ints, not foreign keys: the lot and the credit may be deleted on their own.
+    val saleGroupId = integer("sale_group_id").nullable()
+    val lotId = integer("lot_id").nullable()
+    val lotNotes = text("lot_notes").nullable()
+    val cashTransactionId = integer("cash_transaction_id").nullable()
 
     init {
         index(false, accountId, symbol, saleDate)

@@ -157,6 +157,19 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: undo support for recorded sales (TODO 3.5). Sales recorded before it
+                // keep nulls: each row undoes on its own and their cash credit is left alone.
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS sale_group_id INT")
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_id INT")
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_notes CLOB")
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS cash_transaction_id INT")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 

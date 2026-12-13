@@ -269,7 +269,8 @@ fun HoldingDetailScreen(
             sales = sales,
             onSell = { sale ->
                 viewModel.sellShares(sale.date, sale.shares, sale.proceeds, sale.lotId, sale.depositToCash)
-            }
+            },
+            onUndoSale = { saleId -> viewModel.undoSale(saleId) }
         )
     }
 }

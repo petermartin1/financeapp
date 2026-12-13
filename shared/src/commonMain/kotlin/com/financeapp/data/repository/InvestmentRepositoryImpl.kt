@@ -9,6 +9,8 @@ import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.SecurityPrices
+import com.financeapp.db.schema.SplitItems
+import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
@@ -260,14 +262,107 @@ class InvestmentRepositoryImpl(
             val symbol = holding[Holdings.symbol]
             ensureLotsExist(hid)
             val recorded = recordSale(hid, accountId, symbol, shares, proceeds, saleDate, lotId)
-            if (depositToCash) insertSellCredit(accountId, symbol, proceeds, saleDate)
-            recorded
+            val creditId = if (depositToCash) insertSellCredit(accountId, symbol, proceeds, saleDate) else null
+            linkSellCredit(recorded, creditId)
         }
         notifyLotsChanged()
         notifySalesChanged()
         notifyHoldingsChanged()
         if (depositToCash) onCashChanged()
         sales
+    }
+
+    override suspend fun undoSale(saleId: Long): Unit = withContext(ioDispatcher) {
+        val cashRemoved = transaction(database) {
+            val row = LotSales.selectAll().where { LotSales.id eq saleId.toInt() }.singleOrNull()
+                ?: throw IllegalArgumentException("That sale no longer exists.")
+            val group = row[LotSales.saleGroupId]
+            val rows = if (group == null) listOf(row) else {
+                LotSales.selectAll().where { LotSales.saleGroupId eq group }.orderBy(LotSales.id).toList()
+            }
+            val accountId = row[LotSales.accountId].value
+            val symbol = row[LotSales.symbol]
+
+            // Check the credit before writing anything. One deleted from the register is skipped.
+            val credits = rows.mapNotNull { it[LotSales.cashTransactionId] }.distinct().mapNotNull { id ->
+                Transactions.selectAll()
+                    .where { (Transactions.id eq id) and (Transactions.accountId eq accountId) }
+                    .singleOrNull()
+            }
+            for (credit in credits) {
+                require(!credit[Transactions.isReconciled]) {
+                    "The Sell $symbol deposit has been reconciled. Unreconcile it in the register before undoing the sale."
+                }
+                require(credit[Transactions.transferId] == null) {
+                    "The Sell $symbol deposit is now part of a transfer. Remove the transfer before undoing the sale."
+                }
+            }
+
+            val hid = Holdings.selectAll()
+                .where { (Holdings.accountId eq accountId) and (Holdings.symbol eq symbol) }
+                .singleOrNull()?.get(Holdings.id)?.value
+                ?: Holdings.insertAndGetId {
+                    it[Holdings.accountId] = accountId
+                    it[Holdings.symbol] = symbol
+                    it[Holdings.name] = null
+                    it[Holdings.shares] = 0.0
+                    it[Holdings.costBasis] = 0L
+                }.value
+            // Legacy shares without lots must become a lot first, or the totals below would drop them.
+            ensureLotsExist(hid)
+            val saleRowIds = rows.map { it[LotSales.id].value }
+            rows.forEach { restoreSoldLot(hid, it, saleRowIds) }
+            LotSales.deleteWhere { LotSales.id inList saleRowIds }
+            for (credit in credits) {
+                // FK on: the credit's tags, splits and attachments go first.
+                val creditId = credit[Transactions.id].value
+                TransactionTags.deleteWhere { TransactionTags.transactionId eq creditId }
+                SplitItems.deleteWhere { SplitItems.transactionId eq creditId }
+                deleteTransactionAttachments(creditId.toLong())
+                Transactions.deleteWhere { Transactions.id eq creditId }
+            }
+            recalculateHoldingTotals(hid)
+            credits.isNotEmpty()
+        }
+        notifyLotsChanged()
+        notifySalesChanged()
+        notifyHoldingsChanged()
+        if (cashRemoved) onCashChanged()
+    }
+
+    /**
+     * Puts one sale row's shares and cost back (TODO 3.5): into the lot it came from when that lot
+     * is still in holding [hid], else into a re-created lot with the sold lot's date, purpose and
+     * notes. Other sales of the old lot (not in [saleRowIds]) are re-pointed at the new one, so
+     * undoing them later adds to it rather than making another. Call inside a DB transaction.
+     */
+    private fun restoreSoldLot(hid: Int, sale: ResultRow, saleRowIds: List<Int>) {
+        val soldShares = sale[LotSales.shares]
+        val soldCost = sale[LotSales.costBasis]
+        val oldLotId = sale[LotSales.lotId]
+        val lot = oldLotId?.let { id ->
+            HoldingLots.selectAll().where { (HoldingLots.id eq id) and (HoldingLots.holdingId eq hid) }.singleOrNull()
+        }
+        if (lot != null) {
+            HoldingLots.update({ HoldingLots.id eq lot[HoldingLots.id] }) {
+                it[HoldingLots.shares] = lot[HoldingLots.shares] + soldShares
+                it[HoldingLots.costBasis] = lot[HoldingLots.costBasis] + soldCost
+            }
+            return
+        }
+        val newLotId = HoldingLots.insertAndGetId {
+            it[HoldingLots.holdingId] = hid
+            it[HoldingLots.acquiredDate] = sale[LotSales.acquiredDate]
+            it[HoldingLots.purpose] = sale[LotSales.lotPurpose]
+            it[HoldingLots.shares] = soldShares
+            it[HoldingLots.costBasis] = soldCost
+            it[HoldingLots.notes] = sale[LotSales.lotNotes]
+        }.value
+        if (oldLotId != null) {
+            LotSales.update({ (LotSales.lotId eq oldLotId) and (LotSales.id notInList saleRowIds) }) {
+                it[LotSales.lotId] = newLotId
+            }
+        }
     }
 
     override fun getSales(holdingId: Long): Flow<List<LotSale>> =
@@ -351,8 +446,8 @@ class InvestmentRepositoryImpl(
                     return "$what: sells ${formatShares(row.shares)} shares but only ${formatShares(held)} were held. " +
                         "Enter the earlier purchases, then import again."
                 }
-                recordSale(hid, accountId, symbol, row.shares, row.amount, date, lotId = null)
-                insertSellCredit(accountId, symbol, row.amount, date, row.fitId)
+                val recorded = recordSale(hid, accountId, symbol, row.shares, row.amount, date, lotId = null)
+                linkSellCredit(recorded, insertSellCredit(accountId, symbol, row.amount, date, row.fitId))
             }
             InvestmentAction.INCOME -> insertIncome(accountId, row, symbol, date, reinvested = false)
             InvestmentAction.REINVEST -> {
@@ -555,6 +650,8 @@ class InvestmentRepositoryImpl(
                 it[LotSales.costBasis] = cost
                 it[LotSales.proceeds] = lotProceeds
                 it[LotSales.lotPurpose] = sale.lotPurpose
+                it[LotSales.lotId] = lot[HoldingLots.id].value
+                it[LotSales.lotNotes] = lot[HoldingLots.notes]
             }[LotSales.id].value.toLong()
             recorded += sale.copy(id = saleId)
 
@@ -571,7 +668,18 @@ class InvestmentRepositoryImpl(
             proceedsLeft -= lotProceeds
         }
         recalculateHoldingTotals(hid)
-        return recorded.toList()
+        if (recorded.isEmpty()) return emptyList()
+        // The rows of one sale share its first row's id, so undo can find them all (TODO 3.5).
+        val groupId = recorded.first().id
+        LotSales.update({ LotSales.id inList recorded.map { it.id.toInt() } }) { it[LotSales.saleGroupId] = groupId.toInt() }
+        return recorded.map { it.copy(saleGroupId = groupId) }
+    }
+
+    /** Links a sale's rows to the "Sell SYMBOL" credit written with it, if any (TODO 3.5). Call inside a DB transaction. */
+    private fun linkSellCredit(sales: List<LotSale>, creditId: Int?): List<LotSale> {
+        if (creditId == null || sales.isEmpty()) return sales
+        LotSales.update({ LotSales.id inList sales.map { it.id.toInt() } }) { it[LotSales.cashTransactionId] = creditId }
+        return sales.map { it.copy(cashTransactionId = creditId.toLong()) }
     }
 
     private fun ResultRow.toHoldingDomain(): Holding {
@@ -606,7 +714,9 @@ class InvestmentRepositoryImpl(
         shares = this[LotSales.shares],
         costBasis = this[LotSales.costBasis],
         proceeds = this[LotSales.proceeds],
-        lotPurpose = this[LotSales.lotPurpose]
+        lotPurpose = this[LotSales.lotPurpose],
+        saleGroupId = this[LotSales.saleGroupId]?.toLong(),
+        cashTransactionId = this[LotSales.cashTransactionId]?.toLong()
     )
 
     private fun ResultRow.toPriceDomain(): SecurityPrice {
@@ -665,9 +775,9 @@ class InvestmentRepositoryImpl(
     private fun insertCashRow(
         accountId: Int, amount: Long, date: Long, memo: String?, type: String,
         categoryId: EntityID<Int>?, importId: String?
-    ) {
+    ): Int {
         val now = Clock.System.now().toEpochMilliseconds()
-        Transactions.insert {
+        return Transactions.insertAndGetId {
             it[Transactions.accountId] = accountId
             it[Transactions.date] = date
             it[Transactions.amount] = amount
@@ -677,7 +787,7 @@ class InvestmentRepositoryImpl(
             it[Transactions.transactionType] = type
             it[Transactions.createdAt] = now
             it[Transactions.updatedAt] = now
-        }
+        }.value
     }
 
     private fun Transaction.recalculateHoldingTotals(holdingId: Int) {

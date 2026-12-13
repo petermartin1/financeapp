@@ -225,6 +225,13 @@ class InvestmentViewModel(
         }
     }
 
+    /** Undoes the sale [saleId] belongs to: lots, sale record and Sell deposit together (TODO 3.5). */
+    fun undoSale(saleId: Long) {
+        scope.launchReporting("undo the sale") {
+            investmentRepository.undoSale(saleId)
+        }
+    }
+
     fun deleteLot(lotId: Long) {
         scope.launch {
             investmentRepository.deleteHoldingLot(lotId)

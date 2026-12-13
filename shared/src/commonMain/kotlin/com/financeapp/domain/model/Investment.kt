@@ -34,7 +34,14 @@ data class LotSale(
     val shares: Double,
     val costBasis: Long,  // in cents
     val proceeds: Long,   // in cents
-    val lotPurpose: String? = null
+    val lotPurpose: String? = null,
+    /**
+     * The sale this row belongs to: every row of one sale has the same id (TODO 3.5). Null for a
+     * sale recorded before undo support, which is then a sale of its own.
+     */
+    val saleGroupId: Long? = null,
+    /** The "Sell SYMBOL" cash credit written with the sale, if the proceeds were deposited (TODO 3.5). */
+    val cashTransactionId: Long? = null
 ) {
     /** Realized gain (negative for a loss), in cents. */
     val gainLoss: Long get() = proceeds - costBasis
