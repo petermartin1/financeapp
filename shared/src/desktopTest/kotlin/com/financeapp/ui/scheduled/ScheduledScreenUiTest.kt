@@ -102,6 +102,26 @@ class ScheduledScreenUiTest {
     private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
     @Test
+    fun `a loan payment schedule names the loan and says it splits itself`() {
+        val loan = runBlocking {
+            accounts.insertAccount(TestDataFactory.createTestAccount(name = "Mortgage", type = com.financeapp.domain.model.AccountType.LOAN))
+        }
+        runBlocking {
+            scheduled.insertScheduledTransaction(
+                ScheduledTransaction(
+                    accountId = checking.id, payeeId = null, categoryId = null, amount = -164_910, memo = "Loan payment to Mortgage",
+                    frequency = TransactionFrequency.MONTHLY, nextDate = LocalDate(2031, 1, 1), endDate = null, loanAccountId = loan
+                )
+            )
+        }
+        show()
+
+        waitForText("Loan payment to Mortgage")
+        compose.onNodeWithText("Splits into principal and interest", substring = true).assertExists()
+        compose.onNodeWithText("No Payee").assertDoesNotExist()
+    }
+
+    @Test
     fun `no schedules shows the empty state`() {
         show()
 

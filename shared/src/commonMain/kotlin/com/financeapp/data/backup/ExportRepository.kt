@@ -287,6 +287,10 @@ class ExportRepository(
     private fun ofxBankAccountType(localType: String): String = when (localType) {
         AccountType.SAVINGS.name -> "SAVINGS"
         AccountType.INVESTMENT.name -> "MONEYMRKT"   // the account's cash side
+        // OFX 1.02 has no loan statement (LOANMSGSRSV1/LOANACCTFROM arrived in OFX 2.1, so they can't
+        // appear in this VERSION:102 file). CREDITLINE is the 1.02 bank type for money owed, so
+        // importers treat the account as a liability with the same signs (TODO 2.9).
+        AccountType.LOAN.name -> "CREDITLINE"
         else -> "CHECKING"                           // CHECKING, CASH
     }
 

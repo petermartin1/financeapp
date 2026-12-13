@@ -75,6 +75,7 @@ actual class DatabaseDriverFactory(
                 DetectedSubscriptions,
                 SavingsGoals,
                 LoanTermsTable,
+                LoanRateChanges,
                 TargetAllocations,
                 RebalanceSettings,
                 AssetClassTargets,
@@ -181,6 +182,10 @@ actual class DatabaseDriverFactory(
             try {
                 // Migration: targets by asset class (TODO 3.8). Existing settings stay per symbol.
                 exec("ALTER TABLE ${RebalanceSettings.tableName} ADD COLUMN IF NOT EXISTS target_mode VARCHAR(16) DEFAULT 'SYMBOL' NOT NULL")
+                // Migration: loan follow-ups (TODO 2.9). Existing loans start with no escrow, and
+                // existing schedules pay no loan.
+                exec("ALTER TABLE ${LoanTermsTable.tableName} ADD COLUMN IF NOT EXISTS escrow_payment BIGINT DEFAULT 0 NOT NULL")
+                exec("ALTER TABLE ${ScheduledTransactions.tableName} ADD COLUMN IF NOT EXISTS loan_account_id INT REFERENCES ${Accounts.tableName}(id)")
             } catch (e: Exception) {
                 println("Warning: Migration may have already been applied: ${e.message}")
             }

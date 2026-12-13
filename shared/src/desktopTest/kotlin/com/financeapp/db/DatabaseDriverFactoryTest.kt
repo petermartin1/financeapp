@@ -8,6 +8,8 @@ import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.Holdings
+import com.financeapp.db.schema.LoanRateChanges
+import com.financeapp.db.schema.LoanTermsTable
 import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.SavingsGoals
 import com.financeapp.db.schema.SchemaMigrations
@@ -203,6 +205,37 @@ class DatabaseDriverFactoryTest {
         val reopened = open()
         assertTrue("imported_name" in reopened.columnNames(Transactions.tableName))
         assertTrue("day_of_month" in reopened.columnNames(ScheduledTransactions.tableName))
+    }
+
+    @Test
+    fun `an older database gets the loan escrow, ARM and scheduled-loan-payment storage`() {
+        val db = open()
+        transaction(db) {
+            val accountId = Accounts.insert {
+                it[Accounts.name] = "Mortgage"
+                it[Accounts.type] = "LOAN"
+                it[Accounts.currency] = "USD"
+                it[Accounts.createdAt] = 0L
+                it[Accounts.updatedAt] = 0L
+            }[Accounts.id]
+            LoanTermsTable.insert {
+                it[LoanTermsTable.accountId] = accountId
+                it[annualRateMilliPercent] = 6_000
+                it[monthlyPayment] = 119_910L
+                it[paymentDay] = 1
+            }
+            exec("ALTER TABLE ${LoanTermsTable.tableName} DROP COLUMN escrow_payment")
+            exec("ALTER TABLE ${ScheduledTransactions.tableName} DROP COLUMN loan_account_id")
+            exec("DROP TABLE ${LoanRateChanges.tableName}")
+        }
+        assertFalse("escrow_payment" in db.columnNames(LoanTermsTable.tableName))
+
+        val reopened = open()
+        assertTrue("escrow_payment" in reopened.columnNames(LoanTermsTable.tableName))
+        assertTrue("loan_account_id" in reopened.columnNames(ScheduledTransactions.tableName))
+        assertTrue("annual_rate_milli_percent" in reopened.columnNames(LoanRateChanges.tableName))
+        val escrow = transaction(reopened) { LoanTermsTable.selectAll().map { it[LoanTermsTable.escrowPayment] } }
+        assertEquals(listOf(0L), escrow, "existing loans start with no escrow")
     }
 
     @Test

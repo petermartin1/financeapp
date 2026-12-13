@@ -5,7 +5,9 @@ import com.financeapp.domain.loans.PayoffProjection
 import com.financeapp.domain.loans.parseRateMilliPercent
 import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.AccountType
+import com.financeapp.domain.model.LoanRateChange
 import com.financeapp.domain.model.LoanTerms
+import com.financeapp.domain.model.ScheduledLoanPayment
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.LoanRepository
 import com.financeapp.ui.components.formatCurrency
@@ -17,8 +19,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 
@@ -35,6 +39,10 @@ data class LoanUiState(
     val extraProjection: PayoffProjection? = null,
     /** Accounts a payment can come from (active, not loans). */
     val paymentAccounts: List<Account> = emptyList(),
+    /** Adjustable-rate changes, oldest first (TODO 2.9). */
+    val rateChanges: List<LoanRateChange> = emptyList(),
+    /** The schedule paying this loan each month, if any (TODO 2.9). */
+    val scheduledPayment: ScheduledLoanPayment? = null,
     val error: String? = null,
     val message: String? = null
 ) {
@@ -63,6 +71,8 @@ class LoanViewModel(
         val account = all.firstOrNull { it.id == accountId } ?: accountRepository.getAccountById(accountId)
         val owed = (-accountRepository.getAccountBalance(accountId)).coerceAtLeast(0)
         val terms = loanRepository.getTerms(accountId)
+        val rateChanges = loanRepository.getRateChanges(accountId)
+        val scheduled = loanRepository.getScheduledPayment(accountId)
         _uiState.update { current ->
             withProjections(
                 current.copy(
@@ -71,6 +81,8 @@ class LoanViewModel(
                     accountName = account?.name.orEmpty(),
                     owedCents = owed,
                     terms = terms,
+                    rateChanges = rateChanges,
+                    scheduledPayment = scheduled,
                     paymentAccounts = all.filter { it.id != accountId && it.isActive && it.type != AccountType.LOAN },
                     message = message
                 )
@@ -81,8 +93,9 @@ class LoanViewModel(
     private fun withProjections(state: LoanUiState): LoanUiState {
         val terms = state.terms ?: return state.copy(projection = null, extraProjection = null)
         val first = Amortization.nextPaymentDate(today(), terms.paymentDayOfMonth)
+        val changes = state.rateChanges.map { it.toRateChange() }
         fun project(extra: Long) =
-            Amortization.project(state.owedCents, terms.annualRateMilliPercent, terms.monthlyPaymentCents, first, extra)
+            Amortization.project(state.owedCents, terms.annualRateMilliPercent, terms.monthlyPaymentCents, first, extra, changes)
         return state.copy(
             projection = project(0),
             extraProjection = if (state.extraPrincipalCents > 0) project(state.extraPrincipalCents) else null
@@ -91,10 +104,17 @@ class LoanViewModel(
 
     /**
      * Validates and saves the terms. The payment may be left blank when [termMonthsText] gives the
-     * months remaining; it is then calculated from the amount owed. Returns false (with [LoanUiState.error]
+     * months remaining; it is then calculated from the amount owed. [escrowText] is the monthly
+     * tax/insurance escrow on top of the payment (blank = none). Returns false (with [LoanUiState.error]
      * set) if anything is invalid, including a payment that doesn't cover the monthly interest.
      */
-    fun saveTerms(rateText: String, paymentText: String, termMonthsText: String, paymentDayText: String): Boolean {
+    fun saveTerms(
+        rateText: String,
+        paymentText: String,
+        termMonthsText: String,
+        paymentDayText: String,
+        escrowText: String = ""
+    ): Boolean {
         val state = _uiState.value
         fun fail(msg: String): Boolean { _uiState.update { it.copy(error = msg) }; return false }
 
@@ -110,11 +130,14 @@ class LoanViewModel(
                 ?: return fail("Enter the monthly payment, or the months left to calculate it")
             Amortization.paymentFor(state.owedCents, rate, months)
         }
+        val escrow = if (escrowText.isBlank()) 0L else
+            com.financeapp.ui.components.parseDecimalToCents(escrowText)?.takeIf { it >= 0 }
+                ?: return fail("Enter the monthly escrow (taxes, insurance), e.g. 450.00, or leave it blank")
         val interest = Amortization.monthlyInterest(state.owedCents, rate)
         if (state.owedCents > 0 && payment <= interest) {
             return fail("A payment of ${formatCurrency(payment)} doesn't cover the ${formatCurrency(interest)} monthly interest, so the loan would never be paid off")
         }
-        val terms = LoanTerms(state.accountId, rate, payment, day)
+        val terms = LoanTerms(state.accountId, rate, payment, day, escrowCents = escrow)
         _uiState.update { withProjections(it.copy(terms = terms, error = null)) }
         scope.launchReporting("save the loan terms") { loanRepository.saveTerms(terms) }
         return true
@@ -129,25 +152,85 @@ class LoanViewModel(
 
     /**
      * Records the next scheduled payment, dated today, from [fromAccountId]: the interest on what is
-     * owed now goes to "Loan Interest" and the rest reduces the loan. The final payment is only
-     * what is still owed plus its interest.
+     * owed now goes to "Loan Interest", any escrow to "Loan Escrow", and the rest reduces the loan.
+     * The final payment is only what is still owed plus its interest (and the escrow).
      */
     fun recordNextPayment(fromAccountId: Long) {
         val state = _uiState.value
         val row = state.projection?.rows?.firstOrNull() ?: return
+        val escrow = state.terms?.escrowCents ?: 0L
         scope.launchReporting("record the loan payment") {
             loanRepository.recordPayment(
                 loanAccountId = state.accountId,
                 fromAccountId = fromAccountId,
                 date = today(),
                 paymentCents = row.paymentCents,
-                interestCents = row.interestCents
+                interestCents = row.interestCents,
+                escrowCents = escrow
             )
             accountRepository.notifyBalancesChanged()
+            val escrowPart = if (escrow > 0) ", ${formatCurrency(escrow)} escrow" else ""
             refresh(
                 state.accountId,
-                message = "Recorded ${formatCurrency(row.paymentCents)}: ${formatCurrency(row.principalCents)} principal, ${formatCurrency(row.interestCents)} interest"
+                message = "Recorded ${formatCurrency(row.paymentCents + escrow)}: ${formatCurrency(row.principalCents)} principal, ${formatCurrency(row.interestCents)} interest$escrowPart"
             )
+        }
+    }
+
+    /**
+     * Adds an adjustable-rate change (TODO 2.9): from [dateText] (YYYY-MM-DD) on, payments use the
+     * rate in [rateText] and, if [paymentText] isn't blank, that principal + interest payment.
+     * Returns false (with [LoanUiState.error] set) if anything is invalid.
+     */
+    fun addRateChange(dateText: String, rateText: String, paymentText: String): Boolean {
+        val state = _uiState.value
+        fun fail(msg: String): Boolean { _uiState.update { it.copy(error = msg) }; return false }
+        val date = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+            ?: return fail("Enter the date the new rate starts as YYYY-MM-DD, e.g. 2027-03-01")
+        val rate = parseRateMilliPercent(rateText)
+            ?: return fail("Enter the new interest rate as a percentage, e.g. 7.25")
+        val payment = if (paymentText.isBlank()) null else
+            com.financeapp.ui.components.parseDecimalToCents(paymentText)?.takeIf { it > 0 }
+                ?: return fail("Enter the new monthly payment, or leave it blank to keep the current one")
+        if (state.rateChanges.any { it.effectiveDate == date }) return fail("There is already a rate change on that date")
+        val change = LoanRateChange(accountId = state.accountId, effectiveDate = date, annualRateMilliPercent = rate, monthlyPaymentCents = payment)
+        _uiState.update { withProjections(it.copy(rateChanges = (it.rateChanges + change).sortedBy { c -> c.effectiveDate }, error = null)) }
+        scope.launchReporting("save the rate change") {
+            loanRepository.addRateChange(change)
+            refresh(state.accountId)
+        }
+        return true
+    }
+
+    fun deleteRateChange(id: Long) {
+        val accountId = _uiState.value.accountId
+        _uiState.update { withProjections(it.copy(rateChanges = it.rateChanges.filterNot { c -> c.id == id })) }
+        scope.launchReporting("delete the rate change") {
+            loanRepository.deleteRateChange(id)
+            refresh(accountId)
+        }
+    }
+
+    /**
+     * Schedules the monthly payment from [fromAccountId] (TODO 2.9). It starts at the first payment
+     * day after today, since today's payment may already have been recorded by hand. When entered
+     * from the Scheduled screen, each payment splits itself by the amortization.
+     */
+    fun schedulePayments(fromAccountId: Long) {
+        val state = _uiState.value
+        val terms = state.terms ?: return
+        val first = Amortization.nextPaymentDate(today().plus(1, DateTimeUnit.DAY), terms.paymentDayOfMonth)
+        scope.launchReporting("schedule the loan payment") {
+            loanRepository.schedulePayment(state.accountId, fromAccountId, first)
+            refresh(state.accountId, message = "Scheduled monthly from ${formatDateShort(first)}")
+        }
+    }
+
+    fun cancelScheduledPayments() {
+        val accountId = _uiState.value.accountId
+        scope.launchReporting("stop the loan payment schedule") {
+            loanRepository.cancelScheduledPayment(accountId)
+            refresh(accountId, message = "Payment schedule stopped")
         }
     }
 
@@ -155,3 +238,8 @@ class LoanViewModel(
         scope.cancel()
     }
 }
+
+private val SHORT_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+/** "Jan 1, 2027", as the loan dialog shows dates. */
+internal fun formatDateShort(date: LocalDate): String = "${SHORT_MONTHS[date.monthNumber - 1]} ${date.dayOfMonth}, ${date.year}"

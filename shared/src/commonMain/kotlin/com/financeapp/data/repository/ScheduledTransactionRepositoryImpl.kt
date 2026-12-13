@@ -42,6 +42,8 @@ class ScheduledTransactionRepositoryImpl(
                     // Batch load all payees and categories once
                     val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                     val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
+                    val accountNames = Accounts.select(Accounts.id, Accounts.name)
+                        .associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
                     // Map results using lookup tables (no nested transactions)
                     scheduledRows.map { row ->
@@ -50,7 +52,8 @@ class ScheduledTransactionRepositoryImpl(
                             scheduled = scheduled,
                             accountName = row[Accounts.name],
                             payeeName = scheduled.payeeId?.let { payees[it] },
-                            categoryName = scheduled.categoryId?.let { categories[it] }
+                            categoryName = scheduled.categoryId?.let { categories[it] },
+                            loanAccountName = scheduled.loanAccountId?.let { accountNames[it] }
                         )
                     }
                 }
@@ -93,6 +96,7 @@ class ScheduledTransactionRepositoryImpl(
                 // Anchor the day-of-month so MONTHLY/YEARLY schedules don't drift; default it from
                 // the start date when the caller didn't specify one.
                 it[dayOfMonth] = scheduledTransaction.dayOfMonth ?: scheduledTransaction.nextDate.dayOfMonth
+                it[loanAccountId] = scheduledTransaction.loanAccountId?.toInt()
             }[ScheduledTransactions.id].value.toLong()
         }
         notifyScheduledTransactionsChanged()
@@ -143,7 +147,8 @@ class ScheduledTransactionRepositoryImpl(
             nextDate = Instant.fromEpochMilliseconds(nextDateMillis).toLocalDateTime(TimeZone.UTC).date,
             endDate = endDateMillis?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date },
             isActive = this[ScheduledTransactions.isActive],
-            dayOfMonth = this[ScheduledTransactions.dayOfMonth]
+            dayOfMonth = this[ScheduledTransactions.dayOfMonth],
+            loanAccountId = this[ScheduledTransactions.loanAccountId]?.value?.toLong()
         )
     }
 

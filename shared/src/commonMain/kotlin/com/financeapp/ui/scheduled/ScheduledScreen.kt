@@ -196,7 +196,7 @@ private fun ScheduledTransactionCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        item.payeeName ?: "No Payee",
+                        item.loanAccountName?.let { "Loan payment to $it" } ?: item.payeeName ?: "No Payee",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
@@ -204,6 +204,14 @@ private fun ScheduledTransactionCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (item.loanAccountName != null) {
+                        // TODO 2.9: entering it records a split loan payment, not this flat amount.
+                        Text(
+                            "Splits into principal and interest (plus any escrow) when entered",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Text(
                     formatCurrency(item.scheduled.amount),

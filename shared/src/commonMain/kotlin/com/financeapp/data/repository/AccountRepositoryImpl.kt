@@ -11,6 +11,7 @@ import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.HoldingSnapshots
+import com.financeapp.db.schema.LoanRateChanges
 import com.financeapp.db.schema.LoanTermsTable
 import com.financeapp.db.schema.ReconciliationSessions
 import com.financeapp.db.schema.SavingsGoals
@@ -256,14 +257,17 @@ class AccountRepositoryImpl(
             // mirroring ScheduledTransactionRepository.deleteScheduledTransaction).
             val scheduledIds = ScheduledTransactions
                 .select(ScheduledTransactions.id)
-                .where { ScheduledTransactions.accountId eq id.toInt() }
+                // Including the schedule paying this account as a loan (TODO 2.9): it FK-references it too.
+                .where { (ScheduledTransactions.accountId eq id.toInt()) or (ScheduledTransactions.loanAccountId eq id.toInt()) }
                 .map { it[ScheduledTransactions.id].value }
             if (scheduledIds.isNotEmpty()) {
                 DetectedSubscriptions.update({ DetectedSubscriptions.scheduledTransactionId inList scheduledIds }) {
                     it[scheduledTransactionId] = null
                 }
             }
-            ScheduledTransactions.deleteWhere { ScheduledTransactions.accountId eq id.toInt() }
+            if (scheduledIds.isNotEmpty()) {
+                ScheduledTransactions.deleteWhere { ScheduledTransactions.id inList scheduledIds }
+            }
 
             // Nullify account references in templates (don't delete templates entirely)
             TransactionTemplates.update({ TransactionTemplates.accountId eq id.toInt() }) {
@@ -284,6 +288,7 @@ class AccountRepositoryImpl(
 
             // A loan's repayment terms FK-reference the account (TODO 2.3).
             LoanTermsTable.deleteWhere { LoanTermsTable.accountId eq id.toInt() }
+            LoanRateChanges.deleteWhere { LoanRateChanges.accountId eq id.toInt() }
 
             // So does a low-balance alert threshold (TODO 4.7).
             AlertThresholds.deleteWhere { AlertThresholds.accountId eq id.toInt() }

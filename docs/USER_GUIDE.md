@@ -20,6 +20,8 @@ Accounts are Checking, Savings, Credit Card, Investment, Cash and Loan / Mortgag
 
 **Loans:** a Loan account's opening balance is the principal you still owe. Open its **Loan details** to enter the interest rate and the monthly payment (or the months left, which calculates the payment) plus the payment day. The dialog then shows the next payment split into interest and principal, the payoff date, interest remaining and the full amortization schedule. Try an "extra principal each month" amount to see the payoff date and interest saved. **Record payment** posts a payment from a checking or savings account.
 
+Add an **escrow** amount with the terms (property tax and insurance paid with the payment): it is added to each payment, charged to the "Loan Escrow" expense category and doesn't reduce what you owe. For an adjustable-rate loan, add each **rate change** with the date it starts (YYYY-MM-DD), the new rate and, optionally, the new payment (blank keeps the current one); payments dated on or after that date use it, and the schedule and payoff date update. **Schedule monthly payment** creates a monthly entry in Scheduled from the chosen account, starting at the next payment day after today. Each time it is entered it splits itself by the amortization on its own date (interest on what was owed then, at the rate then, the rest to principal, plus escrow), and it stops by itself once the loan is paid off. Don't also use Record payment for a month the schedule enters, or that month is paid twice.
+
 ## 4. Importing transactions
 
 Open **Import**, pick the account, then choose a file. Supported formats:
@@ -105,7 +107,7 @@ On **Investments**, add holdings by hand (symbol, shares, total cost basis, acqu
 **Backup** has two parts:
 
 - **Full backup:** Create Backup writes a `.fabackup` file containing your encrypted database. Restore from Backup asks for the master password (or recovery key) that was in use when the backup was made. The restore happens at the next start, and your current data is kept in a pre-restore folder under `~/.financeapp`, not deleted. Bank logins in the OS keystore and app preferences are not part of a backup.
-- **Export:** write Transactions, Accounts, Categories or Budgets as CSV or OFX for use in other tools. Exports are plain, unencrypted files, so keep them safe.
+- **Export:** write Transactions, Accounts, Categories or Budgets as CSV or OFX for use in other tools. Exports are plain, unencrypted files, so keep them safe. In OFX, loan accounts are written as a credit line (CREDITLINE), because the OFX 1.02 format the export uses has no loan account type.
 
 Your data lives in `~/.financeapp`. Back up regularly and keep a copy off the machine.
 

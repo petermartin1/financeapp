@@ -119,6 +119,7 @@ val sharedModule = module {
         com.financeapp.data.repository.LoanRepositoryImpl(get(), onChanged = {
             get<TransactionRepository>().notifyTransactionsChanged()
             get<AccountRepository>().notifyBalancesChanged()
+            get<ScheduledTransactionRepository>().notifyScheduledTransactionsChanged()
         })
     }
     single<PreferencesRepository> { PreferencesRepositoryImpl(get()) }
@@ -197,7 +198,7 @@ val sharedModule = module {
     single { ImportViewModel(get(), get(), get(), get(), get(), get(), get()) }
     single { ConnectionsViewModel(get()) }
     factory { ReconcileViewModel(get<TransactionRepository>(), get<AccountRepository>()) }
-    single { ScheduledViewModel(get<ScheduledTransactionRepository>(), get<TransactionRepository>(), get<AccountRepository>(), get<PayeeRepository>()) }
+    single { ScheduledViewModel(get<ScheduledTransactionRepository>(), get<TransactionRepository>(), get<AccountRepository>(), get<PayeeRepository>(), get<com.financeapp.domain.repository.LoanRepository>()) }
     single { com.financeapp.ui.forecast.ForecastViewModel(get<AccountRepository>(), get<ScheduledTransactionRepository>(), get<SubscriptionRepository>(), get<TransactionRepository>()) }
     factory { BudgetViewModel(get()) }
     single { ReportsViewModel(get<TransactionRepository>(), get<AccountRepository>(), get<CategoryRepository>(), get<TagRepository>(), get<InvestmentRepository>(), get<PerformanceRepository>()) }

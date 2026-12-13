@@ -24,7 +24,9 @@ import org.koin.compose.koinInject
 @Composable
 fun AccountsScreen(
     onAccountClick: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // The loan dialog runs in its own window, which the idle auto-lock can't see activity in.
+    onBusyChange: (Boolean) -> Unit = {}
 ) {
     val viewModel: AccountsViewModel = koinInject()
     val uiState by viewModel.uiState.collectAsState()
@@ -83,6 +85,10 @@ fun AccountsScreen(
         // Injected only while open, so screens/tests without loans never need a LoanViewModel.
         val loanViewModel: LoanViewModel = koinInject()
         DisposableEffect(loanViewModel) { onDispose { loanViewModel.cleanup() } }
+        DisposableEffect(Unit) {
+            onBusyChange(true)
+            onDispose { onBusyChange(false) }
+        }
         LoanDetailsDialog(viewModel = loanViewModel, accountId = id, onDismiss = { loanAccountId = null })
     }
 

@@ -359,7 +359,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
                         selectedAccountId = accountId
                         navigateTo(Screen.TRANSACTIONS)
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    onBusyChange = { busy -> if (busy) vaultViewModel.beginBusy() else vaultViewModel.endBusy() }
                 )
                 Screen.TRANSACTIONS -> {
                     if (selectedAccountId != null) {
