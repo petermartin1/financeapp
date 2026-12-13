@@ -58,6 +58,8 @@ class AlertsPanelUiTest {
         override suspend fun setDashboardConfig(config: String) = Unit
         override suspend fun isSubscriptionInitialScanDone() = false
         override suspend fun markSubscriptionInitialScanDone() = Unit
+        override suspend fun isOnboardingDone() = true
+        override suspend fun markOnboardingDone() = Unit
     }
 
     @Before

@@ -57,6 +57,8 @@ class DashboardViewModelGoalsSubscriptionsTest {
         override suspend fun setDashboardConfig(config: String) { dashboard = config }
         override suspend fun isSubscriptionInitialScanDone() = false
         override suspend fun markSubscriptionInitialScanDone() = Unit
+        override suspend fun isOnboardingDone() = true
+        override suspend fun markOnboardingDone() = Unit
     }
 
     @BeforeTest

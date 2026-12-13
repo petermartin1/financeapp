@@ -71,13 +71,19 @@ class AppUiTest {
         Dispatchers.resetTestMain()
     }
 
-    private fun startApp(legacyKey: String? = null, legacyKeyProvider: () -> String? = { legacyKey }) {
+    /** [onboarded] false leaves the first-launch onboarding (TODO 7.3) to be shown on an empty database. */
+    private fun startApp(
+        legacyKey: String? = null,
+        onboarded: Boolean = true,
+        legacyKeyProvider: () -> String? = { legacyKey }
+    ) {
+        val prefs = MapPreferencesStore().apply { if (onboarded) values["onboarding_done"] = "true" }
         val testPlatform = module {
             single<VaultStore> { vaultStore }
             single { KeyVault(get(), cheap) }
             single { LegacyKeyMigration(get(), legacyKeyProvider = legacyKeyProvider, onMigrated = {}) }
             single<Database> { createTestDatabase() }
-            single<PreferencesStore> { MapPreferencesStore() }
+            single<PreferencesStore> { prefs }
         }
         koin = startKoin { allowOverride(true); modules(sharedModule, testPlatform) }.koin
         // A small density lets the whole navigation rail fit the 768px test window.
@@ -105,7 +111,7 @@ class AppUiTest {
 
     @Test
     fun `a first launch creates the vault, shows the recovery key once, then opens the app`() {
-        startApp()
+        startApp(onboarded = false)
         compose.waitUntil(UI_WAIT_MS) { shown("Create your master password") }
         field("Master password").performTextInput(password)
         field("Confirm password").performTextInput(password)
@@ -115,11 +121,40 @@ class AppUiTest {
         compose.onNode(isToggleable()).performClick()
         button("Done").performClick()
         compose.onNodeWithText("Save your recovery key").assertDoesNotExist()
+
+        // With no accounts yet, onboarding guides the next steps; skipping it opens the app.
+        compose.waitUntil(UI_WAIT_MS) { shown("Add your first account") }
+        button("Skip for now").performClick()
+        compose.waitUntil(UI_WAIT_MS) { appShown() }
         railItem("Accounts").assertIsSelected()
 
         // Post-unlock bootstrap ran against the new database.
         val categories = koin.get<CategoryRepository>()
         compose.waitUntil(UI_WAIT_MS) { runBlocking { categories.getAllCategories().first().isNotEmpty() } }
+    }
+
+    @Test
+    fun `onboarding adds the first account and opens Import for it`() {
+        startApp(onboarded = false)
+        compose.waitUntil(UI_WAIT_MS) { shown("Create your master password") }
+        field("Master password").performTextInput(password)
+        field("Confirm password").performTextInput(password)
+        button("Create").performClick()
+        compose.waitUntil(UI_WAIT_MS) { shown("Save your recovery key") }
+        compose.onNode(isToggleable()).performClick()
+        button("Done").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { shown("Add your first account") }
+        button("Add your first account").performClick()
+        field("Account Name").performTextInput("Everyday")
+        button("Add").performClick()
+        compose.waitUntil(UI_WAIT_MS) { shown("Import a file") }
+        button("Import a file").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { appShown() }
+        railItem("Import").assertIsSelected()
+        val accounts = runBlocking { koin.get<AccountRepository>().getAllAccounts().first() }
+        assertEquals(listOf("Everyday"), accounts.map { it.name })
     }
 
     @Test

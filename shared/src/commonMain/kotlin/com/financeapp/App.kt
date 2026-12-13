@@ -300,6 +300,21 @@ private fun MainContent(onRequestExit: () -> Unit) {
         Screen.SETTINGS -> "settings"
     }
 
+    // First launch (no accounts yet): guide the user through adding an account and an optional
+    // import before showing the app (TODO 7.3).
+    val onboardingViewModel: com.financeapp.ui.onboarding.OnboardingViewModel = koinInject()
+    val onboardingState by onboardingViewModel.uiState.collectAsState()
+    if (onboardingState.step != com.financeapp.ui.onboarding.OnboardingStep.HIDDEN) {
+        com.financeapp.ui.onboarding.OnboardingScreen(
+            viewModel = onboardingViewModel,
+            onImportFile = { accountId ->
+                importViewModel.selectAccount(accountId)
+                navigate("import")
+            }
+        )
+        return
+    }
+
     // A file dropped anywhere on the window opens Import with that file previewed (TODO 5.3).
     var dropHover by remember { mutableStateOf(false) }
     val dropTarget = remember {

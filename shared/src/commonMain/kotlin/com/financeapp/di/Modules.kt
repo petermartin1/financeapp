@@ -182,6 +182,7 @@ val sharedModule = module {
     single { AppViewModel(get(), get(), get(), get(), get()) }
     single { VaultViewModel(get(), get(), get()) }
     single { AccountsViewModel(get(), get<InvestmentRepository>()) }
+    single { com.financeapp.ui.onboarding.OnboardingViewModel(get(), get()) }
     factory { com.financeapp.ui.accounts.LoanViewModel(get(), get()) }
     single { TransactionsViewModel(get(), get(), get(), get(), get(), get()) }
     single { CategoriesViewModel(get()) }

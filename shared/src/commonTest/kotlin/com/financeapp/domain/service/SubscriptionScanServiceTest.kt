@@ -34,6 +34,8 @@ class SubscriptionScanServiceTest {
             markedAfterRescan = subs.rescans > 0
             done = true
         }
+        override suspend fun isOnboardingDone() = true
+        override suspend fun markOnboardingDone() {}
     }
 
     @Test
