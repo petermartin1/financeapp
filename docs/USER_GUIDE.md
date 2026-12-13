@@ -44,12 +44,14 @@ Open an account to see its transactions.
 - **Splits:** in the Add dialog, turn on the split option to divide one expense or income across several categories. The lines must add up to the total, and the dialog tells you if they don't.
 - **Search and filters:** the search box filters the open register. The filter sheet narrows by cleared status, category, amount range and dates. Use **Save search** to name the current filter and bring it back later from "Saved searches". The rail's magnifier searches all accounts by payee, memo, category, account or amount.
 - **Bulk actions:** select several transactions to categorize, tag, mark uncleared or delete them together.
-- **Attachments:** in the Edit Transaction dialog, **Attach file** stores a receipt or statement (up to 10 MB each) inside the encrypted database, so it is included in backups. Save a copy to view it, or remove it.
+- **Attachments:** in the Edit Transaction dialog, **Attach file** stores a receipt or statement (up to 10 MB each) inside the encrypted database, so it is included in backups. Images (PNG, JPEG, GIF, BMP, WebP) can be viewed in the app with **Preview**; other files, such as PDFs, are saved out as a copy to view. A paperclip in the register marks transactions that have attachments.
 - **Reconcile:** from the register's menu choose **Reconcile**. Enter the statement date and ending balance (balance owed for a credit card), tick the transactions that appear on the statement, and finish when the difference reaches zero. Reconciled transactions are marked, and editing one asks you to confirm because it changes your reconciled balance.
 
 ## 6. Budgets
 
 On **Budget**, add a monthly amount for a category. Each budget shows the amount budgeted, spent and remaining, a progress bar and a marker for how much of the month has passed. Turn on **Roll over to next month** for a budget and any unspent amount (or overspend) carries into the next month, shown as "Carried over".
+
+To start a new month quickly, **Copy last month's budgets** copies the previous month's amounts and rollover settings into the month you are viewing. Categories already budgeted in that month are left as they are.
 
 ## 7. Savings goals
 
@@ -61,7 +63,7 @@ On **Goals**, create a goal with a name, target amount, the account it tracks an
 
 ## 9. Dashboard and alerts
 
-The **Dashboard** shows net worth with a 12-month trend, accounts, recent transactions, monthly budget, spending, goals and subscriptions. **Customize** chooses which tiles appear. An alerts panel lists things that need attention: overdue or upcoming bills, accounts running low, overspent budgets and subscription price increases. Low-balance alerts open the account.
+The **Dashboard** shows net worth with a 12-month trend, accounts, recent transactions, monthly budget, spending, goals and subscriptions. **Customize** chooses which tiles appear. An alerts panel lists things that need attention: overdue or upcoming bills, accounts running low, overspent budgets and subscription price increases. Low-balance alerts open the account. Each alert can be **snoozed** for 7 days or **dismissed** until it next comes up (a bill's next due date, next month for budgets and balances, the next charge for a price increase). The low-balance level defaults to $100 and can be set per account under **Settings > Alert settings**.
 
 ## 10. Scheduled transactions and forecast
 
@@ -76,6 +78,7 @@ The **Forecast** tab projects each account's balance over the next 30, 60 or 90 
 - **Year over Year** compares the chosen period with the same dates a year earlier, by category.
 - **Tax Summary** totals income and expenses in categories you've marked tax-related.
 - **Capital Gains** lists realized gains from recorded sales by tax year, split into short- and long-term.
+- **Drill down:** on Income vs Expenses, click a month's row or its bars in the chart to list the transactions behind it. Click a legend entry to hide or show that series.
 - **Export CSV** saves the report you are viewing as a CSV file.
 
 ## 12. Investments
@@ -83,8 +86,8 @@ The **Forecast** tab projects each account's balance over the next 30, 60 or 90 
 On **Investments**, add holdings by hand (symbol, shares, total cost basis, acquisition date) or import a brokerage OFX file. The tabs are Holdings, Allocation and Performance. **Refresh Prices** fetches quotes from Yahoo Finance, the only feature that goes online besides Direct Connect. You can also set a price by hand with **Update Price**.
 
 - **Lots:** each holding is a set of purchase lots (**Manage Lots**). Edit a lot's shares, cost basis and date, or add one.
-- **Sells:** **Sell Shares** records a sale with the date, shares sold and proceeds after fees. It sells the oldest lots first (FIFO) or from a lot you choose, and can deposit the proceeds to the account's cash. The realized gain is stored and appears in the Capital Gains report.
-- **Allocation and rebalancing:** the Allocation tab shows your mix. Set a **target %** for each holding. When the targets total 100% it shows each holding's drift and the buy or sell amount that would restore your targets.
+- **Sells:** **Sell Shares** records a sale with the date, shares sold and proceeds after fees. It sells the oldest lots first (FIFO) or from a lot you choose, and can deposit the proceeds to the account's cash. The realized gain is stored and appears in the Capital Gains report. A mistaken sale can be reversed with **Undo** on its row in Manage Lots: the shares and cost go back into their lots and the "Sell" deposit is removed. A sale whose deposit has been reconciled must be unreconciled first.
+- **Allocation and rebalancing:** the Allocation tab shows your mix. Set a **target %** for each holding. When the targets total 100% it shows each holding's drift and the buy or sell amount that would restore your targets. Uninvested cash in your investment accounts is counted as a **Cash** row with its own target (with no cash target, the plan suggests investing it). Set a **Minimum trade** to hold back suggestions smaller than that amount.
 - **Performance:** create snapshots to track portfolio value over time, with the best and worst performers.
 
 ## 13. Backup and export
@@ -102,4 +105,4 @@ After 10 minutes with no activity the app locks itself and asks for the master p
 
 ## 15. Settings
 
-**Settings** lets you pick a Light, Dark or System theme and shows version information. The keyboard shortcut help opens with Ctrl+Shift+/ (Cmd+Shift+/ on macOS).
+**Settings** lets you pick a Light, Dark or System theme and shows version information. **Alert settings** sets each account's low-balance alert level. The keyboard shortcut help opens with Ctrl+Shift+/ (Cmd+Shift+/ on macOS).
