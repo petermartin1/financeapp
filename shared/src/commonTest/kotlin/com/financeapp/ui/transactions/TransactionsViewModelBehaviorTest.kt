@@ -6,6 +6,7 @@ import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.CategoryRepositoryImpl
 import com.financeapp.data.repository.PayeeRepositoryImpl
 import com.financeapp.data.repository.TagRepositoryImpl
+import com.financeapp.data.repository.SavedSearchRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
 import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.SplitItem
@@ -45,6 +46,7 @@ class TransactionsViewModelBehaviorTest {
     private lateinit var categories: CategoryRepositoryImpl
     private lateinit var payees: PayeeRepositoryImpl
     private lateinit var tags: TagRepositoryImpl
+    private lateinit var savedSearches: SavedSearchRepositoryImpl
     private lateinit var vm: TransactionsViewModel
     private var checking = 0L
     private var savings = 0L
@@ -61,7 +63,8 @@ class TransactionsViewModelBehaviorTest {
         categories = CategoryRepositoryImpl(database, dispatcher)
         payees = PayeeRepositoryImpl(database, dispatcher)
         tags = TagRepositoryImpl(database, dispatcher)
-        vm = TransactionsViewModel(transactions, accounts, categories, payees, tags)
+        savedSearches = SavedSearchRepositoryImpl(database, dispatcher)
+        vm = TransactionsViewModel(transactions, accounts, categories, payees, tags, savedSearches)
         runBlocking(dispatcher) {
             checking = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Checking"))
             savings = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Savings"))

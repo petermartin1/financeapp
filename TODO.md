@@ -134,7 +134,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       Today it only suggests during import, so old history stays uncategorized.
 - [ ] **5.3 Low — Drag and drop files onto the window to import.** Small convenience. It was
       deferred because the Compose APIs were experimental; check whether they're stable now.
-- [ ] **5.4 Low — Advanced search** (amount and date ranges, filters, saved searches).
 - [ ] **5.5 Low — Transaction attachments** (receipts). Large files make the database and backups
       bigger. Linking to a file path is cheaper.
 

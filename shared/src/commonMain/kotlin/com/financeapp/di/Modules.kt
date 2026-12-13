@@ -113,6 +113,9 @@ val sharedModule = module {
         })
     }
     single<PreferencesRepository> { PreferencesRepositoryImpl(get()) }
+    single<com.financeapp.domain.repository.SavedSearchRepository> {
+        com.financeapp.data.repository.SavedSearchRepositoryImpl(get())
+    }
     single<TemplateRepository> { TemplateRepositoryImpl(get()) }
     single<BudgetRepository> {
         BudgetRepositoryImpl(get(), transactionChanges = get<TransactionRepository>().transactionChanges)
@@ -177,7 +180,7 @@ val sharedModule = module {
     single { VaultViewModel(get(), get(), get()) }
     single { AccountsViewModel(get(), get<InvestmentRepository>()) }
     factory { com.financeapp.ui.accounts.LoanViewModel(get(), get()) }
-    single { TransactionsViewModel(get(), get(), get(), get(), get()) }
+    single { TransactionsViewModel(get(), get(), get(), get(), get(), get()) }
     single { CategoriesViewModel(get()) }
     single { ImportViewModel(get(), get(), get(), get(), get(), get(), get()) }
     single { ConnectionsViewModel(get()) }

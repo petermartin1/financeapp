@@ -49,6 +49,7 @@ class UiTestEnv : AutoCloseable {
     val categories = CategoryRepositoryImpl(database, Dispatchers.Unconfined)
     val payees = PayeeRepositoryImpl(database, Dispatchers.Unconfined)
     val tags = TagRepositoryImpl(database, Dispatchers.Unconfined)
+    val savedSearches = com.financeapp.data.repository.SavedSearchRepositoryImpl(database, Dispatchers.Unconfined)
 
     init {
         stopKoin()
