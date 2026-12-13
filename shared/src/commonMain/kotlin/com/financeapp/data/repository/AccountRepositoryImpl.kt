@@ -2,6 +2,7 @@ package com.financeapp.data.repository
 
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.AlertThresholds
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.ConnectedAccounts
 import com.financeapp.db.schema.DetectedSubscriptions
@@ -283,6 +284,9 @@ class AccountRepositoryImpl(
 
             // A loan's repayment terms FK-reference the account (TODO 2.3).
             LoanTermsTable.deleteWhere { LoanTermsTable.accountId eq id.toInt() }
+
+            // So does a low-balance alert threshold (TODO 4.7).
+            AlertThresholds.deleteWhere { AlertThresholds.accountId eq id.toInt() }
 
             // Finally delete the account
             Accounts.deleteWhere { Accounts.id eq id.toInt() }

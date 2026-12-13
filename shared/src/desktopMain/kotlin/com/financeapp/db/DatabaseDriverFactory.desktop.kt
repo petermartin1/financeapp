@@ -77,6 +77,9 @@ actual class DatabaseDriverFactory(
                 TargetAllocations,
                 RebalanceSettings,
                 SavedSearches,
+                // Created on existing databases too: create() skips tables that already exist.
+                AlertThresholds,
+                HiddenAlerts,
                 SchemaMigrations
             )
         }
