@@ -111,9 +111,13 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 4. Budgets, goals and subscriptions
 
-- [ ] **4.6 Low — Annual budgets.** "Copy last month's budgets" (amounts and rollover flags,
-      never overwriting budgets already set) is done. Budgets are still entered per month; a
-      yearly amount spread across months is still open.
+- [x] **4.6 Low — Annual budgets.** Done: "Copy last month's budgets" (amounts and rollover
+      flags, never overwriting budgets already set; says how many were copied or that there was
+      nothing to copy). A category can have a yearly amount instead of monthly budgets (not both
+      in one year); the Budget screen and dashboard budget tile show spent year to date against
+      the annual amount, the monthly pace (a twelfth) and an even pace by day. An annual budget
+      is alerted as overspent once spending this year passes the annual amount (running ahead
+      of pace is shown, not alerted). Budget CSV export gains a Period column.
 - [x] **4.7 Low — Alert settings.** Done: per-account low-balance thresholds (Settings > Alert
       settings, default $100) and Snooze 7d / Dismiss on each dashboard alert, persisted in the
       preferences store. Remaining follow-up: make the 7-day bill window configurable.

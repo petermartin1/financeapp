@@ -105,7 +105,10 @@ fun DashboardScreen(
                     DashboardWidgetType.BUDGET_PROGRESS -> {
                         BudgetProgressWidget(
                             spent = uiState.monthlyBudgetSpent,
-                            total = uiState.monthlyBudgetTotal
+                            total = uiState.monthlyBudgetTotal,
+                            annualSpent = uiState.annualBudgetSpent,
+                            annualTotal = uiState.annualBudgetTotal,
+                            annualPaceToDate = uiState.annualBudgetPaceToDate
                         )
                     }
                     DashboardWidgetType.SPENDING_BY_CATEGORY -> {
@@ -292,7 +295,13 @@ private fun RecentTransactionsWidget(transactions: List<TransactionWithDetails>)
 }
 
 @Composable
-private fun BudgetProgressWidget(spent: Long, total: Long) {
+private fun BudgetProgressWidget(
+    spent: Long,
+    total: Long,
+    annualSpent: Long = 0,
+    annualTotal: Long = 0,
+    annualPaceToDate: Long = 0
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -315,7 +324,31 @@ private fun BudgetProgressWidget(spent: Long, total: Long) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            } else {
+            }
+            // This year's annual budgets, spent so far against an even pace (TODO 4.6).
+            if (annualTotal > 0) {
+                if (total > 0) Spacer(modifier = Modifier.height(12.dp))
+                val annualProgress = (annualSpent.toFloat() / annualTotal).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { annualProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = if (annualSpent > annualTotal) MaterialTheme.colorScheme.error
+                    else if (annualSpent > annualPaceToDate) MaterialTheme.colorScheme.tertiary
+                    else MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Annual budgets: ${formatCurrency(annualSpent)} of ${formatCurrency(annualTotal)} this year",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Even pace by today: ${formatCurrency(annualPaceToDate)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (total <= 0 && annualTotal <= 0) {
                 Text(
                     text = "No budget set",
                     style = MaterialTheme.typography.bodyMedium,

@@ -3,8 +3,14 @@ package com.financeapp.ui.budget
 import com.financeapp.domain.model.monthTotals
 import com.financeapp.ui.supervisedViewModelScope
 
+import com.financeapp.domain.model.AnnualBudget
+import com.financeapp.domain.model.AnnualBudgetProgress
 import com.financeapp.domain.model.Budget
+import com.financeapp.domain.model.BudgetPeriodConflictException
 import com.financeapp.domain.model.BudgetSummary
+import com.financeapp.domain.model.BudgetTotals
+import com.financeapp.domain.model.annualBudgetPaceToDate
+import com.financeapp.domain.model.annualTotals
 import com.financeapp.domain.repository.BudgetRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -32,6 +38,7 @@ class BudgetViewModel(
     private val now = today()
     private val _selectedYear = MutableStateFlow(now.year)
     private val _selectedMonth = MutableStateFlow(now.monthNumber)
+    private val _message = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<BudgetUiState> = combine(
         _selectedYear,
@@ -39,8 +46,15 @@ class BudgetViewModel(
     ) { year, month ->
         year to month
     }.flatMapLatest { (year, month) ->
-        budgetRepository.getBudgetsWithSpendingByMonth(year, month)
-            .map { budgetsWithSpending ->
+        combine(
+            budgetRepository.getBudgetsWithSpendingByMonth(year, month),
+            budgetRepository.getAnnualBudgetsWithSpending(year, month),
+            _message
+        ) { budgetsWithSpending, annuals, message ->
+                val day = today()
+                val annualProgress = annuals
+                    .map { AnnualBudgetProgress(it, annualBudgetPaceToDate(it.budget.amount, year, month, day)) }
+                    .sortedByDescending { it.item.percentUsed }
                 val sortedBudgets = budgetsWithSpending.sortedByDescending { it.percentUsed }
 
                 val totals = budgetsWithSpending.monthTotals()
@@ -60,7 +74,11 @@ class BudgetViewModel(
                     selectedMonth = month,
                     summary = summary,
                     isLoading = false,
-                    monthElapsedPercent = monthElapsedPercent(today(), year, month)
+                    monthElapsedPercent = monthElapsedPercent(day, year, month),
+                    annualBudgets = annualProgress,
+                    annualTotals = annuals.annualTotals(),
+                    annualPaceToDate = annualProgress.filterNot { it.item.rolledIntoParentBudget }.sumOf { it.paceToDate },
+                    message = message
                 )
             }
     }.stateIn(
@@ -94,17 +112,45 @@ class BudgetViewModel(
         val year = _selectedYear.value
         val month = _selectedMonth.value
         scope.launch {
-            budgetRepository.insertOrUpdateBudget(
-                Budget(
-                    id = 0,
-                    categoryId = categoryId,
-                    amount = amount,
-                    year = year,
-                    month = month,
-                    rollover = rollover
+            try {
+                budgetRepository.insertOrUpdateBudget(
+                    Budget(
+                        id = 0,
+                        categoryId = categoryId,
+                        amount = amount,
+                        year = year,
+                        month = month,
+                        rollover = rollover
+                    )
                 )
-            )
+            } catch (e: BudgetPeriodConflictException) {
+                _message.value = "${e.message}. Delete it to budget by month."
+            }
         }
+    }
+
+    /**
+     * Sets [categoryId]'s annual budget for the viewed year (TODO 4.6). Refused, with a message, when
+     * the category has monthly budgets that year.
+     */
+    fun addAnnualBudget(categoryId: Long, amount: Long) {
+        val year = _selectedYear.value
+        scope.launch {
+            try {
+                budgetRepository.insertOrUpdateAnnualBudget(AnnualBudget(categoryId = categoryId, year = year, amount = amount))
+            } catch (e: BudgetPeriodConflictException) {
+                _message.value = "${e.message}. Delete them to set an annual budget."
+            }
+        }
+    }
+
+    fun deleteAnnualBudget(id: Long) {
+        scope.launch { budgetRepository.deleteAnnualBudget(id) }
+    }
+
+    /** Clears the message shown after copying budgets or a refused add. */
+    fun dismissMessage() {
+        _message.value = null
     }
 
     /** Turns carrying this budget's leftover (or overspend) into next month on or off (TODO 4.1). */
@@ -127,7 +173,8 @@ class BudgetViewModel(
 
     /**
      * Copies the previous month's budgets (amounts and rollover flags) into the selected month,
-     * skipping categories already budgeted there. [onResult] gets the number of budgets created (TODO 4.6).
+     * skipping categories already budgeted there (by month or by the year). [onResult] gets the number
+     * of budgets created, and the screen says how many were copied or that there was nothing to copy (TODO 4.6).
      */
     fun copyLastMonthsBudgets(onResult: (Int) -> Unit = {}) {
         val year = _selectedYear.value
@@ -135,7 +182,14 @@ class BudgetViewModel(
         val fromMonth = if (month == 1) 12 else month - 1
         val fromYear = if (month == 1) year - 1 else year
         scope.launch {
-            onResult(budgetRepository.copyBudgets(fromYear, fromMonth, year, month))
+            val copied = budgetRepository.copyBudgets(fromYear, fromMonth, year, month)
+            val from = "${MONTH_NAMES[fromMonth - 1]} $fromYear"
+            _message.value = when (copied) {
+                0 -> "Nothing to copy from $from"
+                1 -> "Copied 1 budget from $from"
+                else -> "Copied $copied budgets from $from"
+            }
+            onResult(copied)
         }
     }
 
@@ -169,7 +223,19 @@ data class BudgetUiState(
     val summary: BudgetSummary = BudgetSummary(0, 0, 0, emptyList()),
     val isLoading: Boolean = true,
     /** Share of the viewed month's days that have started, for the pace marker; null unless it is this month. */
-    val monthElapsedPercent: Int? = null
+    val monthElapsedPercent: Int? = null,
+    /** The viewed year's annual budgets, spent from January 1 through the viewed month (TODO 4.6). */
+    val annualBudgets: List<AnnualBudgetProgress> = emptyList(),
+    val annualTotals: BudgetTotals = BudgetTotals(0, 0),
+    /** What an even pace would have spent of the annual budgets by now (sum of their pace to date). */
+    val annualPaceToDate: Long = 0,
+    /** A one-off note for the user, such as how many budgets were copied; cleared by dismissMessage. */
+    val message: String? = null
+)
+
+internal val MONTH_NAMES = listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
 )
 
 /**

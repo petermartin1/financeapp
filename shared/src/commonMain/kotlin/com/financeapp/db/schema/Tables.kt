@@ -123,6 +123,17 @@ object Budgets : IntIdTable("Budget") {
     }
 }
 
+// Annual budgets: a yearly amount for a category instead of monthly budgets (TODO 4.6)
+object AnnualBudgets : IntIdTable("AnnualBudget") {
+    val categoryId = reference("category_id", Categories)
+    val year = integer("year")
+    val amount = long("amount") // cents for the whole year
+
+    init {
+        uniqueIndex(categoryId, year)
+    }
+}
+
 // Investment holdings
 object Holdings : IntIdTable("Holding") {
     val accountId = reference("account_id", Accounts)

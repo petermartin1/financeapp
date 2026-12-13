@@ -51,7 +51,9 @@ Open an account to see its transactions.
 
 On **Budget**, add a monthly amount for a category. Each budget shows the amount budgeted, spent and remaining, a progress bar and a marker for how much of the month has passed. Turn on **Roll over to next month** for a budget and any unspent amount (or overspend) carries into the next month, shown as "Carried over".
 
-To start a new month quickly, **Copy last month's budgets** copies the previous month's amounts and rollover settings into the month you are viewing. Categories already budgeted in that month are left as they are.
+To start a new month quickly, **Copy last month's budgets** copies the previous month's amounts and rollover settings into the month you are viewing. Categories already budgeted in that month are left as they are. A note then says how many budgets were copied, or that there was nothing to copy.
+
+For spending that doesn't come every month (gifts, travel, car repairs), choose **Annual** when adding a budget and enter one amount for the year you are viewing. Annual budgets are listed under **Annual budgets** with what was spent from January 1 through the month you are viewing, the monthly pace (the annual amount divided by 12), and how much an even pace through the year would have spent by now, shown as a marker on the bar. A budget spending faster than that says "Ahead of pace by", and one past its amount says "Over budget by". A category can be budgeted by month or by the year, not both in the same year: delete one to use the other. Annual budgets don't roll over, and they aren't part of the monthly totals above them. The dashboard's budget tile shows them on their own line, and an alert appears once a category's spending for the year passes its annual amount.
 
 ## 7. Savings goals
 

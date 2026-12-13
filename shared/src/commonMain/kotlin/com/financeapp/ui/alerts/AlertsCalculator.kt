@@ -2,6 +2,7 @@ package com.financeapp.ui.alerts
 
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
+import com.financeapp.domain.model.AnnualBudgetWithSpending
 import com.financeapp.domain.model.BudgetWithSpending
 import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.ScheduledTransactionWithDetails
@@ -31,8 +32,16 @@ sealed interface Alert {
         val isOverdue: Boolean
     ) : Alert
 
-    /** A budget for the current month whose spending is past what is available (budget plus carryover). */
-    data class BudgetOverspent(val categoryName: String, val spent: Long, val available: Long) : Alert
+    /**
+     * A budget for the current month whose spending is past what is available (budget plus carryover),
+     * or, with [annualYear] set, an annual budget whose spending this year is past the annual amount (TODO 4.6).
+     */
+    data class BudgetOverspent(
+        val categoryName: String,
+        val spent: Long,
+        val available: Long,
+        val annualYear: Int? = null
+    ) : Alert
 
     /** An active checking, savings or cash account below [LOW_BALANCE_THRESHOLD_CENTS]. */
     data class LowBalance(val accountId: Long, val accountName: String, val balance: Long) : Alert
@@ -58,7 +67,9 @@ internal val LOW_BALANCE_ACCOUNT_TYPES = setOf(AccountType.CHECKING, AccountType
  * Builds the dashboard alert list, most urgent first: overdue bills, low balances, bills due
  * soon (by date), overspent budgets, then subscription price increases.
  *
- * [budgets] should be the current month's. Overdue detection uses the same "already entered or
+ * [budgets] should be the current month's and [annualBudgets] the current year's, counted through
+ * the current month. An annual budget is overspent once spending this year passes the annual
+ * amount; spending ahead of the even pace is shown on the Budget screen, not alerted. Overdue detection uses the same "already entered or
  * imported" matching as the Scheduled screen's "Enter due", so a bill the bank import already
  * recorded is not reported.
  */
@@ -69,7 +80,8 @@ fun computeAlerts(
     budgets: List<BudgetWithSpending>,
     subscriptions: List<DetectedSubscription>,
     transactions: List<Transaction>,
-    settings: AlertSettings = AlertSettings()
+    settings: AlertSettings = AlertSettings(),
+    annualBudgets: List<AnnualBudgetWithSpending> = emptyList()
 ): List<Alert> {
     val bills = billAlerts(today, scheduled, transactions)
     val (overdue, upcoming) = bills.partition { it.isOverdue }
@@ -81,7 +93,10 @@ fun computeAlerts(
 
     val overspent = budgets
         .filter { it.spent > it.available }
-        .map { Alert.BudgetOverspent(it.categoryName, it.spent, it.available) }
+        .map { Alert.BudgetOverspent(it.categoryName, it.spent, it.available) } +
+        annualBudgets
+            .filter { it.spent > it.budget.amount }
+            .map { Alert.BudgetOverspent(it.categoryName, it.spent, it.budget.amount, annualYear = it.budget.year) }
 
     return (overdue.sortedBy { it.dueDate } +
         lowBalances +
@@ -93,12 +108,13 @@ fun computeAlerts(
 
 /**
  * Identifies one occurrence of an alert for dismiss/snooze (TODO 4.7): a bill by its due date, a
- * budget or low balance by calendar month, a price increase by the charge date. The next occurrence
+ * budget or low balance by calendar month (an annual budget by its year), a price increase by the charge date. The next occurrence
  * gets a new key, so dismissing this month's alert doesn't silence future ones.
  */
 fun alertKey(alert: Alert, today: LocalDate): String = when (alert) {
     is Alert.BillDue -> "bill:${alert.scheduledId}:${alert.dueDate}"
-    is Alert.BudgetOverspent -> "budget:${alert.categoryName}:${today.year}-${today.monthNumber}"
+    is Alert.BudgetOverspent -> if (alert.annualYear != null) "annual-budget:${alert.categoryName}:${alert.annualYear}"
+        else "budget:${alert.categoryName}:${today.year}-${today.monthNumber}"
     is Alert.LowBalance -> "low:${alert.accountId}:${today.year}-${today.monthNumber}"
     is Alert.SubscriptionPriceIncrease -> "price:${alert.name}:${alert.chargedOn}"
 }

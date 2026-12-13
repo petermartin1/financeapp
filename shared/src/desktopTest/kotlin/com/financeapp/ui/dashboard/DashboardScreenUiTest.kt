@@ -206,6 +206,21 @@ class DashboardScreenUiTest {
         scrollTo("No spending this month")
     }
 
+    // TODO 4.6: annual budgets on the budget tile
+    @Test
+    fun `budget widget shows this year's annual budgets year to date with the even pace`() {
+        val checking = account("Checking")
+        val gifts = expense("Gifts")
+        runBlocking { budgets.insertOrUpdateAnnualBudget(com.financeapp.domain.model.AnnualBudget(categoryId = gifts, year = today.year, amount = 1_000_00)) }
+        txn(checking, -50_00, categoryId = gifts)
+        show()
+        scrollTo("Annual budgets")
+        compose.onNodeWithText("Annual budgets: $50.00 of $1,000.00 this year").assertExists()
+        val pace = com.financeapp.domain.model.annualBudgetPaceToDate(1_000_00, today.year, today.monthNumber, today)
+        compose.onNodeWithText("Even pace by today: ${com.financeapp.ui.components.formatCurrency(pace)}").assertExists()
+        compose.onNodeWithText("No budget set").assertDoesNotExist()
+    }
+
     @Test
     fun `budget widget shows spent of budgeted for this month`() {
         val checking = account("Checking")

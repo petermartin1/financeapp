@@ -1,6 +1,8 @@
 package com.financeapp.ui.dashboard
 
 import com.financeapp.domain.model.monthTotals
+import com.financeapp.domain.model.annualBudgetPaceToDate
+import com.financeapp.domain.model.annualTotals
 import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.DashboardConfig
@@ -56,6 +58,10 @@ data class DashboardUiState(
     val dashboardConfig: DashboardConfig = DashboardConfig(),
     val monthlyBudgetSpent: Long = 0,
     val monthlyBudgetTotal: Long = 0,
+    /** This year's annual budgets (TODO 4.6): their total, spending year to date and an even pace's spending by today. */
+    val annualBudgetTotal: Long = 0,
+    val annualBudgetSpent: Long = 0,
+    val annualBudgetPaceToDate: Long = 0,
     val spendingByCategory: Map<String, Long> = emptyMap(),
     /** Unarchived savings goals, unfinished first (TODO 2.8). */
     val goals: List<GoalWithProgress> = emptyList(),
@@ -142,6 +148,24 @@ class DashboardViewModel(
                     delay(MONTH_CHECK_INTERVAL_MS)
                 }
             }.distinctUntilChanged()
+            launch {
+                currentMonth.flatMapLatest { (year, month) ->
+                    budgetRepository.getAnnualBudgetsWithSpending(year, month)
+                }.collect { annuals ->
+                    val day = today()
+                    val counted = annuals.filterNot { it.rolledIntoParentBudget }
+                    val totals = annuals.annualTotals()
+                    _uiState.update {
+                        it.copy(
+                            annualBudgetTotal = totals.budgeted,
+                            annualBudgetSpent = totals.spent,
+                            annualBudgetPaceToDate = counted.sumOf { a ->
+                                annualBudgetPaceToDate(a.budget.amount, a.budget.year, a.throughMonth, day)
+                            }
+                        )
+                    }
+                }
+            }
             combine(
                 accountRepository.getAccountsWithBalances(),
                 transactionRepository.getAllTransactionsWithDetails(),

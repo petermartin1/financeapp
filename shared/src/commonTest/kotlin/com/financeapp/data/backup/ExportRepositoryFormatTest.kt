@@ -304,10 +304,32 @@ class ExportRepositoryFormatTest {
         val (content, count) = export.exportBudgets()
         assertEquals(3, count)
         assertEquals(
-            "Category,Amount,Year,Month\n" +
-                "Groceries,0.05,2025,12\n" +
-                "Groceries,600.50,2026,1\n" +
-                "Rent,2500.00,2026,2\n",
+            "Category,Amount,Year,Month,Period\n" +
+                "Groceries,0.05,2025,12,Monthly\n" +
+                "Groceries,600.50,2026,1,Monthly\n" +
+                "Rent,2500.00,2026,2,Monthly\n",
+            content
+        )
+    }
+
+    // TODO 4.6
+    @Test
+    fun `annual budgets export after the monthly ones with a blank month`() {
+        val groceries = category("Groceries")
+        val gifts = category("Gifts, Cards")
+        val budgets = BudgetRepositoryImpl(database, dispatcher)
+        runBlocking {
+            budgets.insertOrUpdateBudget(Budget(categoryId = groceries, amount = 60_050, year = 2026, month = 1))
+            budgets.insertOrUpdateAnnualBudget(com.financeapp.domain.model.AnnualBudget(categoryId = gifts, year = 2026, amount = 1_200_01))
+            budgets.insertOrUpdateAnnualBudget(com.financeapp.domain.model.AnnualBudget(categoryId = gifts, year = 2025, amount = 5))
+        }
+        val (content, count) = export.exportBudgets()
+        assertEquals(3, count)
+        assertEquals(
+            "Category,Amount,Year,Month,Period\n" +
+                "Groceries,600.50,2026,1,Monthly\n" +
+                "\"Gifts, Cards\",0.05,2025,,Annual\n" +
+                "\"Gifts, Cards\",1200.01,2026,,Annual\n",
             content
         )
     }

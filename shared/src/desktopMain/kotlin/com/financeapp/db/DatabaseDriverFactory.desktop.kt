@@ -59,6 +59,7 @@ actual class DatabaseDriverFactory(
                 Tags,
                 TransactionTags,
                 Budgets,
+                AnnualBudgets, // TODO 4.6; created on existing databases too
                 Holdings,
                 HoldingLots,
                 LotSales,

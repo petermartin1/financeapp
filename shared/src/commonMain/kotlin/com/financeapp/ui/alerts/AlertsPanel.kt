@@ -86,7 +86,9 @@ internal fun alertText(alert: Alert): String = when (alert) {
         "${alert.description} (${formatCurrency(-alert.amount)}) is due ${formatForecastDate(alert.dueDate)} from ${alert.accountName}"
     }
     is Alert.LowBalance -> "${alert.accountName} balance is low: ${formatCurrency(alert.balance)}"
-    is Alert.BudgetOverspent ->
+    is Alert.BudgetOverspent -> if (alert.annualYear != null)
+        "${alert.categoryName} is over its ${alert.annualYear} annual budget: ${formatCurrency(alert.spent)} spent of ${formatCurrency(alert.available)}"
+    else
         "${alert.categoryName} is over budget: ${formatCurrency(alert.spent)} spent of ${formatCurrency(alert.available)}"
     is Alert.SubscriptionPriceIncrease ->
         "${alert.name} went up from ${formatCurrency(alert.previousAmount)} to ${formatCurrency(alert.newAmount)} on ${formatForecastDate(alert.chargedOn)}"

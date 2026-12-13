@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.financeapp.domain.model.AccountWithBalance
+import com.financeapp.domain.model.AnnualBudgetWithSpending
 import com.financeapp.domain.model.BudgetWithSpending
 import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.ScheduledTransactionWithDetails
@@ -78,7 +79,8 @@ class AlertsViewModel(
                     budgetRepository.getBudgetsWithSpendingByMonth(day.year, day.monthNumber),
                     subscriptionRepository.getSubscriptions(),
                     transactionRepository.getAllTransactionsWithDetails().map { list -> list.map { it.transaction } },
-                    settingsRepository.settings
+                    settingsRepository.settings,
+                    budgetRepository.getAnnualBudgetsWithSpending(day.year, day.monthNumber)
                 ) { values ->
                     @Suppress("UNCHECKED_CAST")
                     val accounts = values[0] as List<AccountWithBalance>
@@ -87,7 +89,8 @@ class AlertsViewModel(
                         alerts = computeAlerts(
                             day, accounts, values[1] as List<ScheduledTransactionWithDetails>,
                             values[2] as List<BudgetWithSpending>, values[3] as List<DetectedSubscription>,
-                            values[4] as List<Transaction>, settings
+                            values[4] as List<Transaction>, settings,
+                            annualBudgets = values[6] as List<AnnualBudgetWithSpending>
                         ),
                         thresholds = accounts
                             .filter { it.account.isActive && it.account.type in LOW_BALANCE_ACCOUNT_TYPES }
