@@ -342,6 +342,23 @@ object SavedSearches : IntIdTable("SavedSearch") {
     val endDate = long("end_date").nullable()        // calendar date (toStoredMillis)
 }
 
+// Per-account low-balance alert threshold overriding the default (TODO 4.7); cents. Account
+// deletion removes the row (FK), see AccountRepositoryImpl.deleteAccount.
+object AlertThresholds : org.jetbrains.exposed.v1.core.Table("AlertThreshold") {
+    val accountId = reference("account_id", Accounts)
+    val thresholdCents = long("threshold_cents")
+    override val primaryKey = PrimaryKey(accountId)
+}
+
+// Dashboard alerts the user dismissed or snoozed (TODO 4.7), keyed by alertKey(), which embeds
+// payee, subscription and category names, so it lives here and not in the preferences file.
+// hidden_until is the epoch day the alert comes back on; Long.MAX_VALUE means never.
+object HiddenAlerts : org.jetbrains.exposed.v1.core.Table("HiddenAlert") {
+    val alertKey = varchar("alert_key", 1024)
+    val hiddenUntil = long("hidden_until")
+    override val primaryKey = PrimaryKey(alertKey)
+}
+
 // One row per one-time data migration already applied to this database, so it never runs twice.
 object SchemaMigrations : org.jetbrains.exposed.v1.core.Table("SchemaMigration") {
     val name = varchar("name", 100)

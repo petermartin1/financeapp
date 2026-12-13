@@ -1,6 +1,8 @@
 package com.financeapp.db
 
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.AlertThresholds
+import com.financeapp.db.schema.HiddenAlerts
 import com.financeapp.db.schema.Budgets
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.HoldingLots
@@ -198,6 +200,20 @@ class DatabaseDriverFactoryTest {
         val reopened = open()
         assertTrue("imported_name" in reopened.columnNames(Transactions.tableName))
         assertTrue("day_of_month" in reopened.columnNames(ScheduledTransactions.tableName))
+    }
+
+    @Test
+    fun `an older database gets the alert settings tables`() {
+        val db = open()
+        transaction(db) {
+            exec("DROP TABLE ${AlertThresholds.tableName}")
+            exec("DROP TABLE ${HiddenAlerts.tableName}")
+        }
+        assertTrue(db.columnNames(AlertThresholds.tableName).isEmpty())
+
+        val reopened = open()
+        assertTrue("account_id" in reopened.columnNames(AlertThresholds.tableName))
+        assertTrue("alert_key" in reopened.columnNames(HiddenAlerts.tableName))
     }
 
     @Test

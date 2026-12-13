@@ -76,6 +76,9 @@ actual class DatabaseDriverFactory(
                 LoanTermsTable,
                 TargetAllocations,
                 SavedSearches,
+                // Created on existing databases too: create() skips tables that already exist.
+                AlertThresholds,
+                HiddenAlerts,
                 SchemaMigrations
             )
         }
