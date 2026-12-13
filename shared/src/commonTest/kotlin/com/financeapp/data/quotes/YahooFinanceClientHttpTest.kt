@@ -8,6 +8,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -108,7 +109,7 @@ class YahooFinanceClientHttpTest {
         val result = client.getQuote("AAPL")
 
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()!!.message!!.startsWith("Failed to fetch quote for AAPL"))
+        assertTrue(result.exceptionOrNull()!!.message!!.startsWith("Couldn't get a quote for AAPL"))
     }
 
     @Test
@@ -200,6 +201,7 @@ class YahooFinanceClientHttpTest {
 
         val result = client.getPriceHistory("VTI", 5)
 
-        assertTrue(result.exceptionOrNull()!!.message!!.contains("connection reset"))
+        assertTrue(result.exceptionOrNull()!!.message!!.startsWith("Couldn't get price history for VTI"))
+        assertFalse(result.exceptionOrNull()!!.message!!.contains("connection reset"))
     }
 }

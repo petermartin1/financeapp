@@ -44,7 +44,7 @@ class OfxParser {
 
             Result.success(blocks.map { (isCreditCard, block) -> parseStatement(block, isCreditCard) })
         } catch (e: Exception) {
-            Result.failure(ImportError.ParseError("Failed to parse OFX: ${e.message}"))
+            Result.failure(ImportError.ParseError("Couldn't read this OFX/QFX file. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check that it is a complete download from your bank and try again.")}"))
         }
     }
 
@@ -66,7 +66,7 @@ class OfxParser {
             val statementRegex = Regex("<INVSTMTRS>(.*?)</INVSTMTRS>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
             Result.success(statementRegex.findAll(normalized).map { parseInvestmentStatement(it.groupValues[1], securities) }.toList())
         } catch (e: Exception) {
-            Result.failure(ImportError.ParseError("Failed to parse OFX: ${e.message}"))
+            Result.failure(ImportError.ParseError("Couldn't read this OFX/QFX file. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check that it is a complete download from your bank and try again.")}"))
         }
     }
 

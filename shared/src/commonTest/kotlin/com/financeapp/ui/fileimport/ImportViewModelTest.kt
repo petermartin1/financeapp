@@ -137,7 +137,7 @@ class ImportViewModelTest {
         open()
         preview("not an ofx file", ImportFormat.OFX_QFX)
 
-        assertEquals("Failed to parse OFX: No <OFX> tag found", state.error)
+        assertEquals("Couldn't read this OFX/QFX file. No <OFX> tag found", state.error)
         assertEquals(emptyList(), state.previewTransactions)
         assertFalse(state.isImporting)
     }

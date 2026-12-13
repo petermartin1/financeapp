@@ -51,7 +51,7 @@ class YahooFinanceClient(
                 Result.failure(Exception("HTTP ${response.status.value}: Failed to fetch $symbol"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Failed to fetch quote for $symbol: ${e.message}", e))
+            Result.failure(Exception("Couldn't get a quote for $symbol. Check your internet connection and the ticker symbol, then try again.", e))
         }
     }
 
@@ -107,7 +107,7 @@ class YahooFinanceClient(
                 Result.failure(Exception("HTTP ${response.status.value}: Failed to fetch history for $symbol"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Failed to fetch history for $symbol: ${e.message}", e))
+            Result.failure(Exception("Couldn't get price history for $symbol. Check your internet connection and the ticker symbol, then try again.", e))
         }
     }
 }

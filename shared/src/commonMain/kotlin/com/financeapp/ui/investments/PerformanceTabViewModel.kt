@@ -76,7 +76,7 @@ class PerformanceTabViewModel(
         } catch (e: CancellationException) {
             throw e // superseded by a newer change; not an error
         } catch (e: Exception) {
-            _error.value = e.message ?: "Failed to load performance data"
+            _error.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't load performance data. Try again, or pick a different date range.")
         } finally {
             _isLoading.value = false
         }
@@ -104,7 +104,7 @@ class PerformanceTabViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _error.value = e.message ?: "Failed to load time range data"
+            _error.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't load data for that date range. Try a different range or try again.")
         }
     }
 
@@ -122,7 +122,7 @@ class PerformanceTabViewModel(
                 performanceRepository.createPortfolioSnapshot(SnapshotType.DAILY)
                 loadPerformanceData()
             } catch (e: Exception) {
-                _error.value = e.message ?: "Failed to create snapshot"
+                _error.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't save the snapshot. Try again in a moment.")
             }
         }
     }

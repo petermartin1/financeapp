@@ -143,7 +143,7 @@ class ImportViewModel(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isImporting = false,
-                    error = result.exceptionOrNull()?.message ?: "Preview failed"
+                    error = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull(), "Couldn't preview this file. Check that it is a supported format (CSV, QIF or OFX) and try again.")
                 )
             }
         }
@@ -182,7 +182,7 @@ class ImportViewModel(
                 onFailure = {
                     _uiState.value = _uiState.value.copy(
                         isImporting = false,
-                        error = "Couldn't read ${file.name}: ${it.message ?: it::class.simpleName}"
+                        error = "Couldn't read ${file.name}. ${com.financeapp.ui.error.ErrorMessages.describe(it, "Check that the file isn't open in another program and try again.")}"
                     )
                 }
             )
@@ -245,7 +245,7 @@ class ImportViewModel(
                         fileContent = null
                     )
                 },
-                onFailure = { _uiState.value.copy(isImporting = false, error = it.message ?: "Import failed") }
+                onFailure = { _uiState.value.copy(isImporting = false, error = com.financeapp.ui.error.ErrorMessages.describe(it, "The import didn't finish. Nothing was lost; check the file and try again.")) }
             )
         }
     }
@@ -352,7 +352,7 @@ class ImportViewModel(
             } else {
                 _uiState.value = _uiState.value.copy(
                     payeeMappingStep = PayeeMappingStep.None,
-                    error = result.exceptionOrNull()?.message ?: "Payee analysis failed"
+                    error = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull(), "Couldn't analyze the payees in this file. Go back and try the import again.")
                 )
             }
         }
@@ -575,7 +575,7 @@ class ImportViewModel(
                 _uiState.value = _uiState.value.copy(
                     payeeMappingStep = PayeeMappingStep.None,
                     isImporting = false,
-                    error = result.exceptionOrNull()?.message ?: "Import failed",
+                    error = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull(), "The import didn't finish. Nothing was lost; check the file and try again."),
                     recentlyCreatedPayees = emptyList()
                 )
             }
@@ -622,7 +622,7 @@ class ImportViewModel(
             } else {
                 _uiState.value = _uiState.value.copy(
                     isImporting = false,
-                    error = result.exceptionOrNull()?.message ?: "Import failed"
+                    error = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull(), "The import didn't finish. Nothing was lost; check the file and try again.")
                 )
             }
         }

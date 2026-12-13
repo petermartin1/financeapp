@@ -109,7 +109,7 @@ class BackupViewModelExportTest {
         val result = assertNotNull(awaitDone().lastResult)
 
         assertFalse(result.success)
-        assertTrue(result.message.startsWith("Export failed: "), result.message)
+        assertTrue(result.message.startsWith("Export failed. "), result.message)
         assertTrue(saved.isEmpty())
     }
 
@@ -143,7 +143,7 @@ class BackupViewModelExportTest {
         val result = assertNotNull(awaitDone().lastResult)
 
         assertFalse(result.success)
-        assertTrue(result.message.contains("disk full"), result.message)
+        assertTrue(result.message.contains("permission"), result.message)
     }
 
     @Test

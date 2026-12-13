@@ -80,7 +80,7 @@ class AttachmentsViewModel(
             try {
                 repository.addAttachment(transactionId, name, bytes)
             } catch (e: IllegalArgumentException) {
-                fail(e.message ?: "Couldn't attach $name.")
+                fail(com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't attach $name. Check that the file exists and isn't open elsewhere, then try again."))
                 return@launchReporting
             }
             refresh(message = "Attached $name")

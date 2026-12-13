@@ -293,7 +293,7 @@ class ImportScreenUiTest {
 
         pickFile("this is not OFX")
 
-        waitForText("Failed to parse OFX: No <OFX> tag found")
+        waitForText("Couldn't read this OFX/QFX file. No <OFX> tag found")
     }
 
     @Test

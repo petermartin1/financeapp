@@ -74,7 +74,7 @@ class PriceRefreshService(
 
             if (failureCount > 0) {
                 val errorMessages = results.filter { it.value.isFailure }
-                    .map { "${it.key}: ${it.value.exceptionOrNull()?.message}" }
+                    .map { "${it.key}: ${com.financeapp.ui.error.ErrorMessages.describe(it.value.exceptionOrNull(), "price unavailable")}" }
                     .take(3) // Only keep first 3 errors
                     .joinToString(", ")
                 _lastError.value = errorMessages
@@ -90,7 +90,7 @@ class PriceRefreshService(
 
             RefreshResult.Success(successCount, failureCount)
         } catch (e: Exception) {
-            _lastError.value = e.message
+            _lastError.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't refresh prices. Check your internet connection and try again.")
             RefreshResult.Failure(e)
         } finally {
             _isRefreshing.value = false

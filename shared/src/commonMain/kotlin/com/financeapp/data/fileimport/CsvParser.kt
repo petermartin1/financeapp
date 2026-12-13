@@ -27,7 +27,7 @@ class CsvParser {
 
             Result.success(ParsedImport(raw.withStableFitIds("CSV"), skippedRows = dataRows.size - raw.size))
         } catch (e: Exception) {
-            Result.failure(ImportError.ParseError("Failed to parse CSV: ${e.message}"))
+            Result.failure(ImportError.ParseError("Couldn't read this CSV file. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check that it has a header row and consistent columns, then try again.")}"))
         }
     }
 
