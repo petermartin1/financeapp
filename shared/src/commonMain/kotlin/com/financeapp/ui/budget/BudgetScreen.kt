@@ -56,6 +56,9 @@ fun BudgetScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = { viewModel.copyLastMonthsBudgets() }) {
+                        Text("Copy last month's budgets")
+                    }
                     IconButton(onClick = { showAddDialog = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Add Budget")
                     }

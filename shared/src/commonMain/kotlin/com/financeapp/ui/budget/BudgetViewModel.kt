@@ -125,6 +125,20 @@ class BudgetViewModel(
         }
     }
 
+    /**
+     * Copies the previous month's budgets (amounts and rollover flags) into the selected month,
+     * skipping categories already budgeted there. [onResult] gets the number of budgets created (TODO 4.6).
+     */
+    fun copyLastMonthsBudgets(onResult: (Int) -> Unit = {}) {
+        val year = _selectedYear.value
+        val month = _selectedMonth.value
+        val fromMonth = if (month == 1) 12 else month - 1
+        val fromYear = if (month == 1) year - 1 else year
+        scope.launch {
+            onResult(budgetRepository.copyBudgets(fromYear, fromMonth, year, month))
+        }
+    }
+
     fun deleteBudget(budgetId: Long) {
         scope.launch {
             budgetRepository.deleteBudget(budgetId)
