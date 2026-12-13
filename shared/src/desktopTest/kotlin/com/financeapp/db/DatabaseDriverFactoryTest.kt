@@ -12,6 +12,7 @@ import com.financeapp.db.schema.SavingsGoals
 import com.financeapp.db.schema.SchemaMigrations
 import com.financeapp.db.schema.ScheduledTransactions
 import com.financeapp.db.schema.Transactions
+import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -289,6 +290,30 @@ class DatabaseDriverFactoryTest {
             LotSales.selectAll().map { listOf(it[LotSales.saleGroupId], it[LotSales.lotId], it[LotSales.lotNotes], it[LotSales.cashTransactionId]) }
         }
         assertEquals(listOf(listOf<Any?>(null, null, null, null)), links)
+    }
+
+    @Test
+    fun `an older database gets the rebalancing target mode, by symbol, keeping its minimum trade`() {
+        val db = open()
+        transaction(db) {
+            com.financeapp.db.schema.RebalanceSettings.insert {
+                it[com.financeapp.db.schema.RebalanceSettings.id] = 1
+                it[com.financeapp.db.schema.RebalanceSettings.minTradeCents] = 250_00L
+            }
+            exec("ALTER TABLE ${com.financeapp.db.schema.RebalanceSettings.tableName} DROP COLUMN target_mode")
+            exec("DROP TABLE ${com.financeapp.db.schema.AssetClassTargets.tableName}")
+            exec("DROP TABLE ${com.financeapp.db.schema.SymbolAssetClasses.tableName}")
+        }
+        assertFalse("target_mode" in db.columnNames(com.financeapp.db.schema.RebalanceSettings.tableName))
+
+        val reopened = open()
+        val repo = com.financeapp.data.repository.TargetAllocationRepositoryImpl(reopened)
+        kotlinx.coroutines.runBlocking {
+            assertEquals(com.financeapp.domain.investments.TargetMode.SYMBOL, repo.observeTargetMode().first())
+            assertEquals(250_00L, repo.observeMinTradeCents().first())
+            assertTrue(repo.observeClassTargets().first().isEmpty())
+            assertTrue(repo.observeAssetClasses().first().isEmpty())
+        }
     }
 
     @Test

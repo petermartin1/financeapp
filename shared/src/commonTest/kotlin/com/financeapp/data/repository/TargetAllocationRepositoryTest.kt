@@ -1,6 +1,8 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.investments.AssetClass
 import com.financeapp.domain.investments.Rebalancing
+import com.financeapp.domain.investments.TargetMode
 import com.financeapp.test.clearAllTables
 import com.financeapp.test.createTestDatabase
 import kotlinx.coroutines.flow.first
@@ -95,5 +97,62 @@ class TargetAllocationRepositoryTest {
     fun `a negative minimum trade is rejected`() = runTest {
         assertFailsWith<IllegalArgumentException> { repo.setMinTradeCents(-1L) }
         assertEquals(0L, repo.observeMinTradeCents().first())
+    }
+
+    // --- Asset-class targets (TODO 3.8) ---
+
+    @Test
+    fun `the target mode starts by symbol and is stored without touching the minimum trade`() = runTest {
+        val flow = repo.observeTargetMode()
+        assertEquals(TargetMode.SYMBOL, flow.first())
+
+        repo.setTargetMode(TargetMode.ASSET_CLASS)
+        assertEquals(TargetMode.ASSET_CLASS, flow.first { it == TargetMode.ASSET_CLASS })
+        assertEquals(0L, repo.observeMinTradeCents().first())
+
+        repo.setMinTradeCents(50_00L)
+        assertEquals(TargetMode.ASSET_CLASS, repo.observeTargetMode().first())
+
+        repo.setTargetMode(TargetMode.SYMBOL)
+        assertEquals(TargetMode.SYMBOL, repo.observeTargetMode().first())
+        assertEquals(50_00L, repo.observeMinTradeCents().first())
+    }
+
+    @Test
+    fun `class targets are stored per class, replaced and cleared`() = runTest {
+        val flow = repo.observeClassTargets()
+        assertTrue(flow.first().isEmpty())
+
+        repo.setClassTarget(AssetClass.STOCKS, 6_000)
+        repo.setClassTarget(AssetClass.BONDS, 3_000)
+        repo.setClassTarget(AssetClass.STOCKS, 7_000)
+        assertEquals(mapOf(AssetClass.STOCKS to 7_000, AssetClass.BONDS to 3_000), flow.first { it.size == 2 && it[AssetClass.STOCKS] == 7_000 })
+
+        repo.setClassTarget(AssetClass.BONDS, null)
+        assertEquals(mapOf(AssetClass.STOCKS to 7_000), repo.observeClassTargets().first())
+        // Symbol targets are kept apart.
+        assertTrue(repo.observeTargets().first().isEmpty())
+    }
+
+    @Test
+    fun `class targets outside 0 to 100 percent are rejected`() = runTest {
+        assertFailsWith<IllegalArgumentException> { repo.setClassTarget(AssetClass.STOCKS, 10_001) }
+        assertFailsWith<IllegalArgumentException> { repo.setClassTarget(AssetClass.STOCKS, -1) }
+        assertTrue(repo.observeClassTargets().first().isEmpty())
+    }
+
+    @Test
+    fun `an asset class is stored per upper-cased symbol and can be cleared`() = runTest {
+        val flow = repo.observeAssetClasses()
+        assertTrue(flow.first().isEmpty())
+
+        repo.setAssetClass(" bnd ", AssetClass.BONDS)
+        repo.setAssetClass("GLD", AssetClass.OTHER)
+        repo.setAssetClass("BND", AssetClass.CASH)
+        assertEquals(mapOf("BND" to AssetClass.CASH, "GLD" to AssetClass.OTHER), flow.first { it["BND"] == AssetClass.CASH })
+
+        repo.setAssetClass("GLD", null)
+        assertEquals(mapOf("BND" to AssetClass.CASH), repo.observeAssetClasses().first())
+        assertFailsWith<IllegalArgumentException> { repo.setAssetClass("  ", AssetClass.BONDS) }
     }
 }

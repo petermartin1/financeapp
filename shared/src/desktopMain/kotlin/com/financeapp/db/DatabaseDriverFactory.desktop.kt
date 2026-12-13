@@ -76,6 +76,8 @@ actual class DatabaseDriverFactory(
                 LoanTermsTable,
                 TargetAllocations,
                 RebalanceSettings,
+                AssetClassTargets,
+                SymbolAssetClasses,
                 SavedSearches,
                 // Created on existing databases too: create() skips tables that already exist.
                 AlertThresholds,
@@ -169,6 +171,15 @@ actual class DatabaseDriverFactory(
                 exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_id INT")
                 exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_notes CLOB")
                 exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS cash_transaction_id INT")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
+        transaction(db) {
+            try {
+                // Migration: targets by asset class (TODO 3.8). Existing settings stay per symbol.
+                exec("ALTER TABLE ${RebalanceSettings.tableName} ADD COLUMN IF NOT EXISTS target_mode VARCHAR(16) DEFAULT 'SYMBOL' NOT NULL")
             } catch (e: Exception) {
                 println("Warning: Migration may have already been applied: ${e.message}")
             }

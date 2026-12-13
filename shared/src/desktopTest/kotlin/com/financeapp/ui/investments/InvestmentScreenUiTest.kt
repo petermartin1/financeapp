@@ -411,6 +411,49 @@ class InvestmentScreenUiTest {
         waitFor { env.targets.observeTargets().first()[com.financeapp.domain.investments.Rebalancing.CASH_KEY] == 1_000 }
     }
 
+    @Test
+    fun assetClassTargetsSuggestTradesPerClass() {
+        val account = env.account()
+        env.purchase(account, "VTI", shares = 3.0, cost = 1L, price = 1_000_00L)
+        env.purchase(account, "BND", shares = 1.0, cost = 1L, price = 1_000_00L)
+        show()
+        waitForText("VTI")
+        compose.onNodeWithText("Allocation").performClick()
+
+        scrollTo(hasText("By asset class"))
+        compose.onNodeWithText("By asset class").performClick()
+        waitFor { env.targets.observeTargetMode().first() == com.financeapp.domain.investments.TargetMode.ASSET_CLASS }
+        scrollTo(hasText("Within a class, trades are split across its holdings in proportion to their current value."))
+
+        // BND is a bond fund; VTI keeps the default, Stocks.
+        scrollTo(hasContentDescription("Set asset class for BND"))
+        compose.onNodeWithContentDescription("Set asset class for BND").performClick()
+        compose.onNodeWithTag(assetClassOptionTag(com.financeapp.domain.investments.AssetClass.BONDS)).performClick()
+        compose.onNodeWithText("Save").performClick()
+        waitFor { env.targets.observeAssetClasses().first() == mapOf("BND" to com.financeapp.domain.investments.AssetClass.BONDS) }
+
+        setTarget("Stocks", "60")
+        scrollTo(hasText("Targets add up to 60.00%. Make them total 100% to see trades."))
+        setTarget("Bonds", "40")
+        waitFor {
+            env.targets.observeClassTargets().first() == mapOf(
+                com.financeapp.domain.investments.AssetClass.STOCKS to 6_000,
+                com.financeapp.domain.investments.AssetClass.BONDS to 4_000
+            )
+        }
+
+        // $4,000 at 75/25: sell $600 of stocks (all VTI), buy $600 of bonds (all BND).
+        scrollTo(hasText("Sell $600.00"))
+        scrollTo(hasText("Buy $600.00"))
+        assertEquals(emptyMap(), runBlocking { env.targets.observeTargets().first() })
+
+        // Back to per-symbol targets.
+        scrollTo(hasText("By symbol"))
+        compose.onNodeWithText("By symbol").performClick()
+        waitFor { env.targets.observeTargetMode().first() == com.financeapp.domain.investments.TargetMode.SYMBOL }
+        scrollTo(hasContentDescription("Set target for VTI"))
+    }
+
     private fun scrollTo(matcher: androidx.compose.ui.test.SemanticsMatcher) {
         compose.waitUntil(UI_WAIT_MS) {
             runCatching { compose.onNodeWithTag(ALLOCATION_LIST_TAG).performScrollToNode(matcher) }.isSuccess
