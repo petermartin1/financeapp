@@ -130,7 +130,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 5. Transactions, import and search
 
-- [ ] **NEW (unnumbered) Low — Attachment follow-ups** (after 5.5). Attachments can be added, saved out and
+- [ ] **5.1 Low — Attachment follow-ups** (after 5.5). Attachments can be added, saved out and
       removed in the Edit Transaction dialog. Not done: a paperclip marker in the register, an in-app
       image/PDF preview (today the user saves a copy to view it), and drag and drop onto the dialog.
 
