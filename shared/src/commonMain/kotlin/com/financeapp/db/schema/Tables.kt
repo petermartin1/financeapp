@@ -328,6 +328,13 @@ object TargetAllocations : org.jetbrains.exposed.v1.core.Table("TargetAllocation
     override val primaryKey = PrimaryKey(symbol)
 }
 
+// Portfolio-wide rebalancing settings (TODO 3.8): a single row, id = 1, written on first change.
+object RebalanceSettings : org.jetbrains.exposed.v1.core.Table("RebalanceSetting") {
+    val id = integer("id")
+    val minTradeCents = long("min_trade_cents") // 0 = no minimum
+    override val primaryKey = PrimaryKey(id)
+}
+
 // Named register searches (TODO 5.4). category_id has no foreign key on purpose: deleting a
 // category needs no clean-up here, and a saved search whose category is gone applies without it.
 object SavedSearches : IntIdTable("SavedSearch") {

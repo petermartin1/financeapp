@@ -9,4 +9,10 @@ interface TargetAllocationRepository {
 
     /** Sets [symbol]'s target (upper-cased) to [basisPoints], 0..10000; null removes it. */
     suspend fun setTarget(symbol: String, basisPoints: Int?)
+
+    /** Trades smaller than this many cents are held (0 = no minimum); emits again after a change (TODO 3.8). */
+    fun observeMinTradeCents(): Flow<Long>
+
+    /** Sets the minimum trade; 0 removes it. Negative amounts are rejected. */
+    suspend fun setMinTradeCents(cents: Long)
 }

@@ -88,4 +88,134 @@ class RebalancingTest {
         assertEquals(100_01L, plan.rows.sumOf { it.targetValueCents!! })
         assertEquals(0L, plan.rows.sumOf { it.tradeCents!! })
     }
+
+    // --- Uninvested cash and a minimum trade (TODO 3.8) ---
+
+    @Test
+    fun `the accounts' cash is a row of its own and counts toward the total`() {
+        // $3,000 of A plus $1,000 cash, target A 100%: invest the cash.
+        val plan = Rebalancing.plan(listOf(alloc("A", 3_000_00L, 3_000_00L)), mapOf("A" to 10_000), cashCents = 1_000_00L)
+
+        assertTrue(plan.isComplete)
+        assertEquals(listOf("A", Rebalancing.CASH_KEY), plan.rows.map { it.symbol })
+        val (a, cash) = plan.rows
+        assertTrue(cash.isCash)
+        assertFalse(a.isCash)
+        assertEquals(1_000_00L, cash.marketValueCents)
+        assertEquals(75.0, a.currentPercent, 1e-9)
+        assertEquals(25.0, cash.currentPercent, 1e-9)
+        assertEquals(4_000_00L, a.targetValueCents)
+        assertEquals(1_000_00L, a.tradeCents)
+        assertEquals(0L, cash.targetValueCents)
+        assertEquals(-1_000_00L, cash.tradeCents)       // cash goes down by what is bought
+        assertEquals(25.0, cash.driftPercent!!, 1e-9)   // no cash target counts as 0%
+    }
+
+    @Test
+    fun `a cash target keeps that share of the portfolio in cash`() {
+        val plan = Rebalancing.plan(
+            listOf(alloc("A", 3_000_00L, 3_000_00L)),
+            mapOf("A" to 9_000, Rebalancing.CASH_KEY to 1_000),
+            cashCents = 1_000_00L
+        )
+
+        val bySymbol = plan.rows.associateBy { it.symbol }
+        assertEquals(600_00L, bySymbol.getValue("A").tradeCents)
+        assertEquals(400_00L, bySymbol.getValue(Rebalancing.CASH_KEY).targetValueCents)
+        assertEquals(-600_00L, bySymbol.getValue(Rebalancing.CASH_KEY).tradeCents)
+        assertEquals(1_000, bySymbol.getValue(Rebalancing.CASH_KEY).targetBasisPoints)
+    }
+
+    @Test
+    fun `no cash and no cash target means no cash row`() {
+        val plan = Rebalancing.plan(listOf(alloc("A", 100L, 100L)), mapOf("A" to 10_000), cashCents = 0L)
+
+        assertEquals(listOf("A"), plan.rows.map { it.symbol })
+    }
+
+    @Test
+    fun `a cash target with no cash shows a zero cash row that sales fill`() {
+        val plan = Rebalancing.plan(
+            listOf(alloc("A", 1_000_00L, 1_000_00L)),
+            mapOf("A" to 8_000, Rebalancing.CASH_KEY to 2_000)
+        )
+
+        val cash = plan.rows.single { it.isCash }
+        assertEquals(0L, cash.marketValueCents)
+        assertEquals(200_00L, cash.tradeCents)
+        assertEquals(-200_00L, plan.rows.single { it.symbol == "A" }.tradeCents)
+    }
+
+    @Test
+    fun `negative cash is a shortfall the sales cover`() {
+        // $1,000 of A with the cash account $200 overdrawn: sell $200 to bring cash back to 0.
+        val plan = Rebalancing.plan(listOf(alloc("A", 1_000_00L, 1_000_00L)), mapOf("A" to 10_000), cashCents = -200_00L)
+
+        assertEquals(-200_00L, plan.rows.single { it.symbol == "A" }.tradeCents)
+        assertEquals(200_00L, plan.rows.single { it.isCash }.tradeCents)
+    }
+
+    @Test
+    fun `no trades when cash and holdings net to nothing`() {
+        val plan = Rebalancing.plan(listOf(alloc("A", 100_00L, 100_00L)), mapOf("A" to 10_000), cashCents = -100_00L)
+
+        assertFalse(plan.isComplete)
+        assertTrue(plan.rows.all { it.tradeCents == null })
+    }
+
+    @Test
+    fun `trades under the minimum are held and the rest still net to zero`() {
+        // 75/25 of $4,000 against 60/40: both trades are $600, under a $700 minimum.
+        val plan = Rebalancing.plan(
+            listOf(alloc("BIG", 3_000_00L, 4_000_00L), alloc("SMALL", 1_000_00L, 4_000_00L)),
+            mapOf("BIG" to 6_000, "SMALL" to 4_000),
+            minTradeCents = 700_00L
+        )
+
+        assertTrue(plan.isComplete)
+        assertEquals(listOf(-600_00L, 600_00L), plan.rows.map { it.tradeCents })   // what reaching target takes
+        assertTrue(plan.rows.all { it.belowMinimum })
+        assertEquals(listOf(0L, 0L), plan.rows.map { it.suggestedTradeCents })
+    }
+
+    @Test
+    fun `a trade exactly at the minimum is made`() {
+        val plan = Rebalancing.plan(
+            listOf(alloc("BIG", 3_000_00L, 4_000_00L), alloc("SMALL", 1_000_00L, 4_000_00L)),
+            mapOf("BIG" to 6_000, "SMALL" to 4_000),
+            minTradeCents = 600_00L
+        )
+
+        assertTrue(plan.rows.none { it.belowMinimum })
+        assertEquals(listOf(-600_00L, 600_00L), plan.rows.map { it.suggestedTradeCents })
+    }
+
+    @Test
+    fun `with cash counted a held trade leaves its amount in cash`() {
+        // A $2,900, B $2,000, cash $100; target A 60 / B 40: buy $100 of A from cash.
+        // A $200 minimum holds that buy, so the cash stays put.
+        val holdings = listOf(alloc("A", 2_900_00L, 4_900_00L), alloc("B", 2_000_00L, 4_900_00L))
+        val targets = mapOf("A" to 6_000, "B" to 4_000)
+
+        val noMinimum = Rebalancing.plan(holdings, targets, cashCents = 100_00L)
+        assertEquals(listOf(100_00L, 0L, -100_00L), noMinimum.rows.map { it.suggestedTradeCents })
+
+        val withMinimum = Rebalancing.plan(holdings, targets, cashCents = 100_00L, minTradeCents = 200_00L)
+        val a = withMinimum.rows.single { it.symbol == "A" }
+        assertTrue(a.belowMinimum)
+        assertEquals(100_00L, a.tradeCents)
+        assertEquals(0L, a.suggestedTradeCents)
+        val cash = withMinimum.rows.single { it.isCash }
+        assertFalse(cash.belowMinimum)                 // the cash row is never held back
+        assertEquals(0L, cash.suggestedTradeCents)     // nothing bought, so cash is unchanged
+        assertEquals(-100_00L, cash.tradeCents)
+    }
+
+    @Test
+    fun `an on-target row is not flagged as under the minimum`() {
+        val plan = Rebalancing.plan(listOf(alloc("A", 100_00L, 100_00L)), mapOf("A" to 10_000), minTradeCents = 50_00L)
+
+        assertFalse(plan.rows.single().belowMinimum)
+        assertEquals(0L, plan.rows.single().suggestedTradeCents)
+    }
 }

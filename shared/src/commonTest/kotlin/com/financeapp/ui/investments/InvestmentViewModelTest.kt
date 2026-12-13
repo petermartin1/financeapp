@@ -38,6 +38,7 @@ import kotlinx.datetime.toInstant
 import com.financeapp.db.schema.Transactions
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.AfterTest
@@ -325,5 +326,47 @@ class InvestmentViewModelTest {
 
         vm.setTarget("VTI", null)
         assertTrue(vm.awaitState { !it.rebalance.hasTargets }.rebalance.rows.single().targetBasisPoints == null)
+    }
+
+    private fun deposit(accountId: Long, cents: Long) = transaction(database) {
+        Transactions.insert {
+            it[Transactions.accountId] = accountId.toInt()
+            it[date] = 0L
+            it[amount] = cents
+            it[createdAt] = 0L
+            it[updatedAt] = 0L
+        }
+    }
+
+    @Test
+    fun `the plan counts the investment accounts' uninvested cash (TODO 3_8)`() = runTest {
+        val brokerage = database.insertAccountRow()
+        hold(brokerage, "VTI", shares = 3.0, cost = 1L, price = 1_000_00L)
+        deposit(brokerage, 1_000_00L)
+        deposit(database.insertAccountRow("Checking", "CHECKING"), 5_000_00L)   // not investment cash
+        targets.setTarget("VTI", 10_000)
+
+        val state = viewModel().awaitState { it.rebalance.isComplete && it.rebalance.cashCents != 0L }
+
+        assertEquals(1_000_00L, state.rebalance.cashCents)
+        assertEquals(listOf(1_000_00L, -1_000_00L), state.rebalance.rows.map { it.tradeCents })
+        assertTrue(state.rebalance.rows.last().isCash)
+    }
+
+    @Test
+    fun `the stored minimum trade holds small trades (TODO 3_8)`() = runTest {
+        val account = database.insertAccountRow()
+        hold(account, "BIG", shares = 3.0, cost = 1L, price = 1_000_00L)
+        hold(account, "SMALL", shares = 1.0, cost = 1L, price = 1_000_00L)
+        targets.setTarget("BIG", 6_000)
+        targets.setTarget("SMALL", 4_000)
+        val vm = viewModel()
+        vm.awaitState { it.rebalance.isComplete }
+
+        vm.setMinTrade(700_00L)
+
+        val state = vm.awaitState { it.rebalance.minTradeCents == 700_00L }
+        assertTrue(state.rebalance.rows.all { it.belowMinimum })
+        assertEquals(700_00L, targets.observeMinTradeCents().first())
     }
 }

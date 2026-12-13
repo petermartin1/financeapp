@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.investments.Rebalancing
 import com.financeapp.test.clearAllTables
 import com.financeapp.test.createTestDatabase
 import kotlinx.coroutines.flow.first
@@ -64,5 +65,35 @@ class TargetAllocationRepositoryTest {
         assertFailsWith<IllegalArgumentException> { repo.setTarget("VTI", 10_001) }
         assertFailsWith<IllegalArgumentException> { repo.setTarget("VTI", -1) }
         assertFailsWith<IllegalArgumentException> { repo.setTarget("  ", 100) }
+    }
+
+    // --- Cash target and minimum trade (TODO 3.8) ---
+
+    @Test
+    fun `the cash target is stored under its reserved key`() = runTest {
+        repo.setTarget(Rebalancing.CASH_KEY, 500)
+
+        assertEquals(mapOf(Rebalancing.CASH_KEY to 500), repo.observeTargets().first())
+    }
+
+    @Test
+    fun `the minimum trade starts at zero and is stored`() = runTest {
+        val flow = repo.observeMinTradeCents()
+        assertEquals(0L, flow.first())
+
+        repo.setMinTradeCents(250_00L)
+        assertEquals(250_00L, flow.first { it != 0L })
+
+        repo.setMinTradeCents(100_00L)
+        assertEquals(100_00L, repo.observeMinTradeCents().first())
+
+        repo.setMinTradeCents(0L)
+        assertEquals(0L, repo.observeMinTradeCents().first())
+    }
+
+    @Test
+    fun `a negative minimum trade is rejected`() = runTest {
+        assertFailsWith<IllegalArgumentException> { repo.setMinTradeCents(-1L) }
+        assertEquals(0L, repo.observeMinTradeCents().first())
     }
 }

@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.db.schema.RebalanceSettings
 import com.financeapp.db.schema.TargetAllocations
 import com.financeapp.domain.investments.Rebalancing
 import com.financeapp.domain.repository.TargetAllocationRepository
@@ -55,5 +56,34 @@ class TargetAllocationRepositoryImpl(
             }
         }
         changes.value++
+    }
+
+    override fun observeMinTradeCents(): Flow<Long> = changes.map {
+        transaction(database) {
+            RebalanceSettings.selectAll().where { RebalanceSettings.id eq SETTINGS_ROW }
+                .singleOrNull()?.get(RebalanceSettings.minTradeCents) ?: 0L
+        }
+    }.flowOn(ioDispatcher)
+
+    override suspend fun setMinTradeCents(cents: Long) {
+        require(cents >= 0) { "A minimum trade can't be negative" }
+        withContext(ioDispatcher) {
+            transaction(database) {
+                val updated = RebalanceSettings.update({ RebalanceSettings.id eq SETTINGS_ROW }) {
+                    it[minTradeCents] = cents
+                }
+                if (updated == 0) {
+                    RebalanceSettings.insert {
+                        it[id] = SETTINGS_ROW
+                        it[minTradeCents] = cents
+                    }
+                }
+            }
+        }
+        changes.value++
+    }
+
+    private companion object {
+        const val SETTINGS_ROW = 1
     }
 }

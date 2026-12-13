@@ -26,6 +26,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.asCoroutineDispatcher
 import java.util.concurrent.Executors
+import org.jetbrains.exposed.v1.jdbc.insert
 
 /**
  * Real repositories over an in-memory H2 database plus a mocked Yahoo endpoint, for the
@@ -60,6 +61,19 @@ class InvestmentUiTestEnv {
             if (price != null) investments.updatePrice(symbol, price, System.currentTimeMillis())
             id
         }
+
+    /** Puts [cents] of uninvested cash in the account's register. */
+    fun deposit(accountId: Long, cents: Long) {
+        org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+            com.financeapp.db.schema.Transactions.insert {
+                it[com.financeapp.db.schema.Transactions.accountId] = accountId.toInt()
+                it[date] = 0L
+                it[amount] = cents
+                it[createdAt] = 0L
+                it[updatedAt] = 0L
+            }
+        }
+    }
 
     fun legacyHolding(accountId: Long, symbol: String, shares: Double, cost: Long): Long = runBlocking {
         investments.insertHolding(Holding(accountId = accountId, symbol = symbol, name = null, shares = shares, costBasis = cost))

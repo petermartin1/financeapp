@@ -105,9 +105,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       counted as skipped; QIF `!Type:Invst` sections are still skipped (0.14); per-lot sale selection from the
       file (`<SELLTYPE>`/specific-lot instructions) is ignored in favour of FIFO.
 - [ ] **3.8 Low — Rebalancing follow-ups (after 3.4).** Investments &gt; Allocation now
-      stores a target % per symbol and lists each symbol's drift and the buy/sell (in dollars) that
-      brings it to target once the targets total 100%. Not done: targets by asset class (stocks/bonds/
-      cash) instead of symbol, counting the accounts' uninvested cash, and a minimum-trade threshold.
+      stores a target % per symbol, counts the investment accounts' uninvested cash (register
+      balance) as a "Cash" row that takes its own target (no target = invest it all), and holds
+      trades under a stored minimum-trade amount (the cash row shows the change after the trades
+      actually made). Not done: targets by asset class (stocks/bonds/cash) instead of symbol.
 
 ## 4. Budgets, goals and subscriptions
 

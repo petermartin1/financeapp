@@ -380,6 +380,37 @@ class InvestmentScreenUiTest {
         waitFor { env.targets.observeTargets().first() == mapOf("BIG" to 6_000) }
     }
 
+    @Test
+    fun allocationTabCountsUninvestedCashAndHoldsTradesUnderTheMinimum() {
+        val account = env.account()
+        env.purchase(account, "VTI", shares = 3.0, cost = 1L, price = 1_000_00L)
+        env.deposit(account, 1_000_00L)
+        runBlocking { env.targets.setTarget("VTI", 10_000) }
+        show()
+        waitForText("VTI")
+        compose.onNodeWithText("Allocation").performClick()
+
+        // $1,000 of cash beside $3,000 of VTI targeted at 100%: invest the cash in VTI.
+        scrollTo(hasText("Buy $1,000.00"))
+        scrollTo(hasText("Invest $1,000.00"))
+        compose.onNodeWithText("Percentages include $1,000.00 of uninvested cash in the investment accounts.").assertExists()
+
+        // A $1,500 minimum holds the buy, so the cash stays.
+        scrollTo(hasContentDescription("Set minimum trade"))
+        compose.onNodeWithContentDescription("Set minimum trade").performClick()
+        compose.onNodeWithText("Minimum trade amount").performTextInput("1500")
+        compose.onNodeWithText("Save").performClick()
+
+        scrollTo(hasText("Hold"))
+        scrollTo(hasText("No change"))
+        compose.onNodeWithText("Minimum trade: $1,500.00").assertExists()
+        assertEquals(1_500_00L, runBlocking { env.targets.observeMinTradeCents().first() })
+
+        // Cash takes a target of its own.
+        setTarget("Cash", "10")
+        waitFor { env.targets.observeTargets().first()[com.financeapp.domain.investments.Rebalancing.CASH_KEY] == 1_000 }
+    }
+
     private fun scrollTo(matcher: androidx.compose.ui.test.SemanticsMatcher) {
         compose.waitUntil(UI_WAIT_MS) {
             runCatching { compose.onNodeWithTag(ALLOCATION_LIST_TAG).performScrollToNode(matcher) }.isSuccess
