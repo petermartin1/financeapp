@@ -175,7 +175,8 @@ class VaultViewModel(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             com.financeapp.ui.error.CrashLog.record(what, e)
-            _error.value = "$what: ${com.financeapp.ui.error.ErrorMessages.describe(e, "an unexpected problem occurred")}. Please try again."
+            val reason = com.financeapp.ui.error.ErrorMessages.describe(e, "Something unexpected went wrong.").trimEnd('.')
+            _error.value = if (reason.contains("try again", ignoreCase = true)) "$what: $reason." else "$what: $reason. Please try again."
             null
         }
 

@@ -175,7 +175,7 @@ class PerformanceTabViewModelTest {
 
         vm.createSnapshot()
 
-        assertEquals("disk full", awaitValue(vm.error) { it != null })
+        assertEquals("Your disk is full. Free up some space, then try again.", awaitValue(vm.error) { it != null })
     }
 
     @Test
