@@ -125,6 +125,26 @@ class AlertsPanelUiTest {
     }
 
     @Test
+    fun `dismissing an alert removes it from the panel`() {
+        account("Checking", 40_00)
+        show()
+        waitForText("Checking balance is low")
+        compose.onNodeWithText("Dismiss").performClick()
+        compose.waitUntil(5_000) { alertsVm.uiState.value.alerts.isEmpty() }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Checking balance is low", substring = true).fetchSemanticsNodes().let { assertEquals(0, it.size) }
+    }
+
+    @Test
+    fun `snoozing an alert removes it from the panel`() {
+        account("Checking", 40_00)
+        show()
+        waitForText("Checking balance is low")
+        compose.onNodeWithText("Snooze 7d").performClick()
+        compose.waitUntil(5_000) { alertsVm.uiState.value.alerts.isEmpty() }
+    }
+
+    @Test
     fun `a healthy ledger shows no alerts panel`() {
         account("Checking", 5_000_00)
         show()
