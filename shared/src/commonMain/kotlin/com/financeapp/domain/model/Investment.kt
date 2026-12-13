@@ -108,14 +108,26 @@ enum class InvestmentAction {
     /** Income used straight away to buy more of the security. */
     REINVEST,
     /** Plain cash movement: deposit, withdrawal, fee. */
-    CASH
+    CASH,
+    /** Stock split (TODO 3.7): lots held before it get [ImportedInvestmentTransaction.splitRatio] times the shares, same cost. */
+    SPLIT,
+    /** Return of capital (TODO 3.7): cash paid that lowers the cost basis of the shares held instead of being income. */
+    RETURN_OF_CAPITAL,
+    /** Shares moved into the account in kind (TODO 3.7): a new lot at the given cost, no cash. */
+    SHARES_IN,
+    /** Shares moved out of the account in kind (TODO 3.7): oldest lots leave first, no cash and no sale. */
+    SHARES_OUT
 }
 
 /**
- * One row of an imported brokerage statement (OFX INVSTMTRS). [amount] is in cents: for BUY the
- * total cost paid (positive, fees included), for SELL the net proceeds (positive), for INCOME and
- * REINVEST the income, and for CASH the signed change to the cash. [symbol] is the ticker, or the
- * CUSIP when the file gives no ticker; null for rows with no security.
+ * One row of an imported brokerage statement (OFX INVSTMTRS or QIF !Type:Invst). [amount] is in
+ * cents: for BUY the total cost paid (positive, fees included), for SELL the net proceeds
+ * (positive), for INCOME and REINVEST the income, for CASH the signed change to the cash, for
+ * RETURN_OF_CAPITAL the cash paid, for SPLIT any cash paid in lieu of a fractional share (else 0),
+ * for SHARES_IN the total cost basis of the shares and for SHARES_OUT 0. [symbol] is the ticker,
+ * or the CUSIP when the file gives no ticker (the security's name in a QIF file without a
+ * security list); null for rows with no security. For SPLIT, [shares] is the share count the file
+ * says is held after the split (0 when it doesn't say).
  */
 data class ImportedInvestmentTransaction(
     val fitId: String,
@@ -127,8 +139,23 @@ data class ImportedInvestmentTransaction(
     val amount: Long,
     /** OFX INCOMETYPE (DIV, INTEREST, CGLONG, CGSHORT, MISC) for INCOME and REINVEST rows. */
     val incomeType: String? = null,
-    val memo: String? = null
+    val memo: String? = null,
+    /** SPLIT only: new shares per old share (2.0 for 2-for-1, 0.5 for 1-for-2). */
+    val splitRatio: Double? = null,
+    /** SHARES_IN only: when the shares were first bought, if the file says; else [date]. */
+    val acquiredDate: LocalDate? = null
 )
+
+/** A split ratio as people say it: 2.0 is "2-for-1", 0.5 is "1-for-2", 1.5 is "3-for-2". */
+fun formatSplitRatio(ratio: Double): String {
+    // The smallest whole new:old pair that gives the ratio (to 1e-6), up to 1000 old shares.
+    for (old in 1..1000) {
+        val new = ratio * old
+        val whole = kotlin.math.round(new)
+        if (whole >= 1 && kotlin.math.abs(new - whole) < 1e-6 * old) return "${whole.toLong()}-for-$old"
+    }
+    return java.math.BigDecimal(ratio).setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "-for-1"
+}
 
 /**
  * What importing brokerage rows did. [notApplied] explains each row that couldn't be applied (such

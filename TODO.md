@@ -92,14 +92,18 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       lists each lot sale as short- or long-term by tax year, with a CSV export. Not done: wash-sale
       adjustments (a loss disallowed by a repurchase within 30 days), the Form 8949 box
       (covered/noncovered basis) and a TXF export for tax software.
-- [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Import &gt; OFX/QFX now reads
-      `INVSTMTRS` statements: buys add lots, sells draw lots down FIFO (a sale of shares not held is listed
-      and skipped until the purchase is entered), income and reinvestments credit "Dividend/Interest Income",
-      cash rows go to the register, all deduped by FITID. Not done: bank sync (OFX Direct Connect) of an
-      investment connection still goes through `importOfxFileUnattended`, which reads only the cash
-      (`INVBANKTRAN`) rows; transfers in kind, stock splits, return of capital, options and journal rows are
-      counted as skipped; QIF `!Type:Invst` sections are still skipped (0.14); per-lot sale selection from the
-      file (`<SELLTYPE>`/specific-lot instructions) is ignored in favour of FIFO.
+- [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Done: bank sync (OFX Direct Connect)
+      of an investment connection now runs the same `INVSTMTRS` import as Import > OFX/QFX; OFX `SPLIT`
+      (lot shares scaled, cost kept, cash in lieu sold as the fraction), `RETOFCAP` (lot cost lowered by
+      shares, cash credited as a transfer) and `TRANSFER` in/out (lot added at AVGCOSTBASIS x units and
+      DTPURCHASE / oldest lots removed, no sale) are applied; QIF `!Type:Invst` imports (Buy, Sell, Div,
+      IntInc, CGLong/CGShort, MiscInc, Reinv*, ShrsIn/ShrsOut, StkSplit as Q/10, RtrnCap, XIn/XOut, Cash,
+      MiscExp, MargInt, and the X variants' offsetting cash) with tickers from `!Type:Security`. Not done:
+      options (`BUYOPT`/`SELLOPT`/`CLOSUREOPT`), journal rows (`JRNLFUND`/`JRNLSEC`) and OFX
+      `INVEXPENSE`/`MARGININTEREST` are still counted as skipped, as are QIF Grant/Vest/Exercise/Expire,
+      ShtSell/CvrShrt, CGMid/ReinvMd and ContribX/WithdrwX; per-lot sale selection (`<SELLTYPE>`/specific
+      lots) is ignored in favour of FIFO; a return of capital above a lot's cost and cash in lieu that doesn't
+      match the file's post-split share count are refused (listed) rather than booked as a gain.
 - [x] **3.8 Low — Rebalancing follow-ups (after 3.4).** Done: Investments &gt; Allocation stores a
       target % per symbol, counts the investment accounts' uninvested cash (register balance) as a
       "Cash" row that takes its own target (no target = invest it all), and holds trades under a

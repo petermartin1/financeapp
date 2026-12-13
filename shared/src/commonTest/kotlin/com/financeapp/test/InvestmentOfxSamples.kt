@@ -51,4 +51,27 @@ object InvestmentOfxSamples {
     fun cash(fitId: String, date: String, amount: String, name: String, type: String = "CREDIT") =
         "<INVBANKTRAN><STMTTRN><TRNTYPE>$type<DTPOSTED>$date<TRNAMT>$amount<FITID>$fitId<NAME>$name</STMTTRN>" +
             "<SUBACCTFUND>CASH</INVBANKTRAN>"
+
+    /** A stock split (TODO 3.7): [numerator]-for-[denominator], with cash in lieu of fractional shares if [fracCash]. */
+    fun split(
+        fitId: String, date: String, cusip: String, oldUnits: String, newUnits: String,
+        numerator: String? = null, denominator: String? = null, fracCash: String? = null
+    ) = "<SPLIT><INVTRAN><FITID>$fitId<DTTRADE>$date</INVTRAN>" +
+        "<SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID><SUBACCTSEC>CASH<OLDUNITS>$oldUnits<NEWUNITS>$newUnits" +
+        (numerator?.let { "<NUMERATOR>$it" } ?: "") + (denominator?.let { "<DENOMINATOR>$it" } ?: "") +
+        (fracCash?.let { "<FRACCASH>$it<SUBACCTFUND>CASH" } ?: "") + "</SPLIT>"
+
+    /** A return of capital paid in cash (TODO 3.7). */
+    fun returnOfCapital(fitId: String, date: String, cusip: String, total: String) =
+        "<RETOFCAP><INVTRAN><FITID>$fitId<DTTRADE>$date</INVTRAN>" +
+            "<SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID><TOTAL>$total<SUBACCTSEC>CASH<SUBACCTFUND>CASH</RETOFCAP>"
+
+    /** Shares transferred in or out in kind (TODO 3.7); [avgCostBasis] is per share. */
+    fun transfer(
+        fitId: String, date: String, cusip: String, units: String, action: String,
+        avgCostBasis: String? = null, purchased: String? = null
+    ) = "<TRANSFER><INVTRAN><FITID>$fitId<DTTRADE>$date</INVTRAN>" +
+        "<SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID><SUBACCTSEC>CASH<UNITS>$units<TFERACTION>$action<POSTYPE>LONG" +
+        (avgCostBasis?.let { "<AVGCOSTBASIS>$it" } ?: "") + "<UNITPRICE>150.00" +
+        (purchased?.let { "<DTPURCHASE>$it" } ?: "") + "</TRANSFER>"
 }

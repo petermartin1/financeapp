@@ -195,6 +195,34 @@ class OfxRepositoryTest {
     }
 
     @Test
+    fun `syncing an investment account imports its trades into holdings and its cash rows into the register`() = runTest {
+        val id = connected()
+        val brokerage = localAccount("Brokerage")
+        repo.linkAccount(id, brokerage, "INV-1", OfxAccountType.INVESTMENT)
+        val samples = com.financeapp.test.InvestmentOfxSamples
+        bank = { body ->
+            if ("INV-1" in body) samples.statement(
+                samples.cash("C1", "20240102", "2000.00", "Deposit") +
+                    samples.buy("B1", "20240105", samples.AAPL, "10", "150.00", "-1501.00"),
+                acctId = "INV-1"
+            ) else SIGNON_OK
+        }
+
+        val summary = repo.syncConnection(id, LocalDate(2024, 1, 1), LocalDate(2024, 1, 31)).getOrThrow()
+
+        assertEquals(SyncSummary(imported = 2, duplicates = 0, failedAccounts = 0), summary)
+        val holding = stack.investmentRepository.getHoldingsByAccount(brokerage).first().single()
+        assertEquals("AAPL", holding.symbol)
+        assertEquals(10.0, holding.shares)
+        assertEquals(1501_00L, holding.costBasis)
+        assertEquals(listOf(2000_00L, -1501_00L), stack.database.storedTransactions().map { it.amount })
+
+        val second = repo.syncConnection(id, LocalDate(2024, 1, 1), LocalDate(2024, 1, 31)).getOrThrow()
+        assertEquals(SyncSummary(imported = 0, duplicates = 2, failedAccounts = 0), second)
+        assertEquals(10.0, stack.investmentRepository.getHoldingsByAccount(brokerage).first().single().shares)
+    }
+
+    @Test
     fun `the sync request asks for exactly the requested date window`() = runTest {
         val id = connected()
         repo.linkAccount(id, localAccount("Checking"), "CHK-1", OfxAccountType.CHECKING)

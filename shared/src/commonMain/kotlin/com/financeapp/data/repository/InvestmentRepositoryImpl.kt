@@ -20,6 +20,7 @@ import com.financeapp.domain.model.InvestmentAction
 import com.financeapp.domain.model.InvestmentImportResult
 import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.SecurityPrice
+import com.financeapp.domain.model.formatSplitRatio
 import com.financeapp.domain.repository.InvestmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -289,6 +290,21 @@ class InvestmentRepositoryImpl(
                     .where { (Transactions.id eq id) and (Transactions.accountId eq accountId) }
                     .singleOrNull()
             }
+            // A split or return of capital since the sale changed what its shares are and cost
+            // (TODO 3.7); putting the sold shares back as they were would get both wrong.
+            val saleDate = row[LotSales.saleDate]
+            val laterAdjustment = Transactions.selectAll()
+                .where {
+                    (Transactions.accountId eq accountId) and (Transactions.date greater saleDate) and
+                        (((Transactions.transactionType eq "SPLIT") and (Transactions.memo like "Split $symbol %")) or
+                            ((Transactions.transactionType eq "RETOFCAP") and (Transactions.memo eq "Return of capital $symbol")))
+                }
+                .limit(1).singleOrNull()
+            require(laterAdjustment == null) {
+                val kind = if (laterAdjustment!![Transactions.transactionType] == "SPLIT") "split" else "return of capital"
+                "$symbol has had a $kind since this sale, so its shares can't be put back as they were. " +
+                    "Adjust the lots by hand instead."
+            }
             for (credit in credits) {
                 require(!credit[Transactions.isReconciled]) {
                     "The Sell $symbol deposit has been reconciled. Unreconcile it in the register before undoing the sale."
@@ -402,8 +418,9 @@ class InvestmentRepositoryImpl(
             val fresh = rows.filter { taken.add(it.fitId) }
             val notApplied = mutableListOf<String>()
             var imported = 0
-            // Date order, and a day's sales after its buys, so a sale finds the shares bought before it.
-            for (row in fresh.sortedWith(compareBy({ it.date }, { it.action == InvestmentAction.SELL }))) {
+            // Date order, and within a day: shares coming in, then splits and returns of capital,
+            // then shares going out, so a sale finds the shares bought before it (post-split).
+            for (row in fresh.sortedWith(compareBy({ it.date }, { sameDayOrder(it.action) }))) {
                 val problem = applyImportedRow(account, row)
                 if (problem == null) imported++ else notApplied += problem
             }
@@ -422,8 +439,7 @@ class InvestmentRepositoryImpl(
     private fun Transaction.applyImportedRow(accountId: Int, row: ImportedInvestmentTransaction): String? {
         val date = row.date.toStoredMillis()
         val symbol = row.symbol?.let(::normalizeSymbol)?.ifEmpty { null }
-        val action = row.action.name.lowercase().replaceFirstChar { it.uppercase() }
-        val what = listOfNotNull(action, symbol, "on ${row.date}").joinToString(" ")
+        val what = listOfNotNull(actionLabel(row.action), symbol, "on ${row.date}").joinToString(" ")
         val noSecurity = "$what: the file gives no security or share count."
         when (row.action) {
             InvestmentAction.BUY -> {
@@ -458,8 +474,151 @@ class InvestmentRepositoryImpl(
                 insertBuyDebit(accountId, symbol, row.amount, date, row.fitId + REINVEST_BUY_SUFFIX)
             }
             InvestmentAction.CASH -> insertCashRow(accountId, row.amount, date, row.memo, "CASH", null, row.fitId)
+            InvestmentAction.SPLIT -> {
+                if (symbol == null) return noSecurity
+                return applySplit(accountId, symbol, row, date, what)
+            }
+            InvestmentAction.RETURN_OF_CAPITAL -> {
+                if (symbol == null || row.amount <= 0L) return "$what: the file gives no security or amount."
+                return applyReturnOfCapital(accountId, symbol, row, date, what)
+            }
+            InvestmentAction.SHARES_IN -> {
+                if (symbol == null || row.shares <= 0.0) return noSecurity
+                if (row.amount < 0L) return "$what: the file gives a negative cost basis."
+                val acquired = (row.acquiredDate ?: row.date).toStoredMillis()
+                recordPurchase(accountId, symbol, row.securityName, row.shares, row.amount, acquired, null, IMPORTED_NOTE)
+                insertCashRow(accountId, 0L, date, "Shares in $symbol", "SHRSIN", transferCategoryId(), row.fitId)
+            }
+            InvestmentAction.SHARES_OUT -> {
+                if (symbol == null || row.shares <= 0.0) return noSecurity
+                val hid = heldHoldingId(accountId, symbol)
+                    ?: return "$what: no $symbol is held in this account. Enter the purchase, then import again."
+                val held = lotsOn(hid, date, strictlyBefore = false).sumOf { it[HoldingLots.shares] }
+                if (row.shares > held + SHARE_EPSILON) {
+                    return "$what: moves out ${formatShares(row.shares)} shares but only ${formatShares(held)} were held. " +
+                        "Enter the earlier purchases, then import again."
+                }
+                removeSharesFifo(hid, row.shares, date)
+                insertCashRow(accountId, 0L, date, "Shares out $symbol", "SHRSOUT", transferCategoryId(), row.fitId)
+            }
         }
         return null
+    }
+
+    /** The holding of [symbol] in the account, with any legacy shares made into a lot; null if none. */
+    private fun Transaction.heldHoldingId(accountId: Int, symbol: String): Int? {
+        val hid = Holdings.selectAll()
+            .where { (Holdings.accountId eq accountId) and (Holdings.symbol eq symbol) }
+            .singleOrNull()?.get(Holdings.id)?.value ?: return null
+        ensureLotsExist(hid)
+        return hid
+    }
+
+    /** The holding's lots acquired by [date] (before it, if [strictlyBefore]), oldest first. */
+    private fun lotsOn(hid: Int, date: Long, strictlyBefore: Boolean): List<ResultRow> =
+        HoldingLots.selectAll()
+            .where {
+                (HoldingLots.holdingId eq hid) and
+                    (if (strictlyBefore) HoldingLots.acquiredDate less date else HoldingLots.acquiredDate lessEq date)
+            }
+            .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
+            .toList()
+
+    /**
+     * A stock split (TODO 3.7): every lot bought before the split date gets [ImportedInvestmentTransaction.splitRatio]
+     * times its shares at the same cost (shares bought on the date are already post-split). Cash
+     * paid in lieu of a fractional share is recorded as a sale of that fraction, FIFO, and only
+     * when the file's post-split share count leaves less than one share over; anything else is
+     * refused rather than guessed. Returns why it couldn't be applied, or null.
+     */
+    private fun Transaction.applySplit(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
+        val ratio = row.splitRatio?.takeIf { it > 0.0 && it.isFinite() } ?: return "$what: the file gives no split ratio."
+        val hid = heldHoldingId(accountId, symbol)
+        val lots = hid?.let { lotsOn(it, date, strictlyBefore = true) }.orEmpty()
+        if (hid == null || lots.isEmpty()) {
+            return "$what: no $symbol was held before the split. Enter the purchases, then import again."
+        }
+        val heldAfter = lots.sumOf { it[HoldingLots.shares] } * ratio
+        val fraction = heldAfter - row.shares
+        if (row.amount > 0L && (row.shares <= 0.0 || fraction <= SHARE_EPSILON || fraction >= 1.0)) {
+            return "$what: pays cash in lieu, but ${formatShares(heldAfter)} shares after the split don't leave " +
+                "a fraction of a share against the file's ${formatShares(row.shares)}. Enter the split by hand."
+        }
+        if (row.amount < 0L) return "$what: the file gives a negative cash amount."
+        for (lot in lots) {
+            HoldingLots.update({ HoldingLots.id eq lot[HoldingLots.id] }) { it[HoldingLots.shares] = lot[HoldingLots.shares] * ratio }
+        }
+        recalculateHoldingTotals(hid)
+        // The split's own row has no cash effect; it lists the split in the register and marks it imported.
+        insertCashRow(accountId, 0L, date, "Split $symbol ${formatSplitRatio(ratio)}", "SPLIT", transferCategoryId(), row.fitId)
+        if (row.amount > 0L) {
+            // A sale of the fraction, with its own deposit, so undoing that sale leaves the split in place.
+            val sales = recordSale(hid, accountId, symbol, fraction, row.amount, date, lotId = null)
+            val creditId = insertCashRow(
+                accountId, row.amount, date, "Cash in lieu $symbol", "SELL", transferCategoryId(), row.fitId + CASH_IN_LIEU_SUFFIX
+            )
+            linkSellCredit(sales, creditId)
+        }
+        return null
+    }
+
+    /**
+     * A return of capital (TODO 3.7): the cash is credited (not as income) and lowers the cost of
+     * the lots held before the payment date, split by shares to the cent. Refused when it would
+     * take any lot's cost below zero (the excess would be a gain, which is left to the user).
+     */
+    private fun Transaction.applyReturnOfCapital(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
+        val hid = heldHoldingId(accountId, symbol)
+        val lots = hid?.let { lotsOn(it, date, strictlyBefore = true) }.orEmpty()
+        val shares = lots.sumOf { it[HoldingLots.shares] }
+        if (hid == null || lots.isEmpty() || shares <= SHARE_EPSILON) {
+            return "$what: no $symbol was held before the payment. Enter the purchases, then import again."
+        }
+        // Cumulative rounding: each lot's cut is never negative and the cuts add up to the cent.
+        var sharesSoFar = 0.0
+        var cutSoFar = 0L
+        val reductions = lots.mapIndexed { i, lot ->
+            sharesSoFar += lot[HoldingLots.shares]
+            val through = if (i == lots.lastIndex) row.amount else kotlin.math.round(row.amount * (sharesSoFar / shares)).toLong()
+            val cut = through - cutSoFar
+            cutSoFar = through
+            lot to cut
+        }
+        if (reductions.any { (lot, cut) -> cut > lot[HoldingLots.costBasis] }) {
+            return "$what: ${formatCents(row.amount)} is more than the cost of the shares held. Enter it by hand."
+        }
+        for ((lot, cut) in reductions) {
+            HoldingLots.update({ HoldingLots.id eq lot[HoldingLots.id] }) { it[HoldingLots.costBasis] = lot[HoldingLots.costBasis] - cut }
+        }
+        recalculateHoldingTotals(hid)
+        insertCashRow(accountId, row.amount, date, "Return of capital $symbol", "RETOFCAP", transferCategoryId(), row.fitId)
+        return null
+    }
+
+    /**
+     * Takes [shares] out of the holding's lots acquired by [date], oldest first, each lot keeping
+     * the cost of the shares left in it (TODO 3.7). Not a sale: no proceeds and no gain. Call after
+     * checking the shares were held.
+     */
+    private fun Transaction.removeSharesFifo(hid: Int, shares: Double, date: Long) {
+        var left = shares
+        for (lot in lotsOn(hid, date, strictlyBefore = false)) {
+            if (left <= SHARE_EPSILON) break
+            val lotShares = lot[HoldingLots.shares]
+            val take = minOf(lotShares, left)
+            val id = lot[HoldingLots.id]
+            if (lotShares - take <= SHARE_EPSILON) {
+                HoldingLots.deleteWhere { HoldingLots.id eq id }
+            } else {
+                val lotCost = lot[HoldingLots.costBasis]
+                HoldingLots.update({ HoldingLots.id eq id }) {
+                    it[HoldingLots.shares] = lotShares - take
+                    it[HoldingLots.costBasis] = lotCost - kotlin.math.round(lotCost * (take / lotShares)).toLong()
+                }
+            }
+            left -= take
+        }
+        recalculateHoldingTotals(hid)
     }
 
     /** The cash credit of an income row, filed under the matching income category, plus the holding's dividend record. */
@@ -814,6 +973,30 @@ class InvestmentRepositoryImpl(
         const val IMPORTED_NOTE = "Imported from brokerage statement"
         // Import id of a reinvestment's Buy row; the income row carries the FITID itself.
         const val REINVEST_BUY_SUFFIX = ":reinvest-buy"
+        // Import id of the deposit for cash paid in lieu of a fractional share on a split (TODO 3.7).
+        const val CASH_IN_LIEU_SUFFIX = ":cash-in-lieu"
+
+        /** Within one day: shares in first, then splits and returns of capital, then shares out. */
+        fun sameDayOrder(action: InvestmentAction): Int = when (action) {
+            InvestmentAction.SPLIT, InvestmentAction.RETURN_OF_CAPITAL -> 1
+            InvestmentAction.SELL, InvestmentAction.SHARES_OUT -> 2
+            else -> 0
+        }
+
+        fun actionLabel(action: InvestmentAction): String = when (action) {
+            InvestmentAction.BUY -> "Buy"
+            InvestmentAction.SELL -> "Sell"
+            InvestmentAction.INCOME -> "Income"
+            InvestmentAction.REINVEST -> "Reinvest"
+            InvestmentAction.CASH -> "Cash"
+            InvestmentAction.SPLIT -> "Split"
+            InvestmentAction.RETURN_OF_CAPITAL -> "Return of capital"
+            InvestmentAction.SHARES_IN -> "Shares in"
+            InvestmentAction.SHARES_OUT -> "Shares out"
+        }
+
+        fun formatCents(cents: Long): String =
+            java.math.BigDecimal.valueOf(cents, 2).toPlainString()
 
         fun formatShares(shares: Double): String =
             java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

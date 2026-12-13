@@ -18,6 +18,7 @@ import com.financeapp.test.payeeNames
 import com.financeapp.test.storedTransactions
 import com.financeapp.test.tagIdsOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -61,6 +62,35 @@ class ImportRepositoryIntegrationTest {
         "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>$date<TRNAMT>$amount<FITID>$fitId<NAME>$name</STMTTRN>"
 
     // --- direct (legacy / bank-sync) OFX path ---
+
+    @Test
+    fun `a QIF brokerage export imported directly is applied as trades, and again as duplicates`() = runTest {
+        val acct = account("Brokerage")
+        val qif = "!Type:Invst\nD01/05'24\nNBuy\nYAAPL\nQ10\nT1,501.00\n^\nD01/06'24\nNGrant\nYAAPL\nQ5\n^\n"
+
+        val first = repo.importQifFile(qif, acct).getOrThrow()
+        val second = repo.importQifFile(qif, acct).getOrThrow()
+
+        assertEquals(1, first.imported)
+        assertEquals(1, first.errors) // the unsupported Grant
+        assertEquals(2, first.totalInFile)
+        assertEquals(0, second.imported)
+        assertEquals(1, second.duplicates)
+        val holding = stack.investmentRepository.getHoldingsByAccount(acct).first().single()
+        assertEquals(10.0, holding.shares)
+        assertEquals(1501_00L, holding.costBasis)
+    }
+
+    @Test
+    fun `a brokerage statement fetched by bank sync in another currency is refused`() = runTest {
+        val acct = account("Brokerage") // USD
+        val file = com.financeapp.test.InvestmentOfxSamples.statement(
+            com.financeapp.test.InvestmentOfxSamples.buy("B1", "20240105", com.financeapp.test.InvestmentOfxSamples.AAPL, "1", "1.00", "-1.00")
+        ).replace("<CURDEF>USD", "<CURDEF>EUR")
+
+        assertIs<ImportError.CurrencyMismatch>(repo.importOfxFileUnattended(file, acct).exceptionOrNull())
+        assertEquals(emptyList(), stack.investmentRepository.getHoldingsByAccount(acct).first())
+    }
 
     @Test
     fun `an OFX statement in another currency than the account is refused and stores nothing`() = runTest {

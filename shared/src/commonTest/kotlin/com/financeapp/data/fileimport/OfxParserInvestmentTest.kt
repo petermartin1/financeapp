@@ -9,6 +9,9 @@ import com.financeapp.test.InvestmentOfxSamples.buy
 import com.financeapp.test.InvestmentOfxSamples.cash
 import com.financeapp.test.InvestmentOfxSamples.income
 import com.financeapp.test.InvestmentOfxSamples.reinvest
+import com.financeapp.test.InvestmentOfxSamples.returnOfCapital
+import com.financeapp.test.InvestmentOfxSamples.split
+import com.financeapp.test.InvestmentOfxSamples.transfer
 import com.financeapp.test.InvestmentOfxSamples.sell
 import com.financeapp.test.InvestmentOfxSamples.statement
 import kotlinx.datetime.LocalDate
@@ -98,6 +101,69 @@ class OfxParserInvestmentTest {
 
         assertEquals(listOf("B1"), s.transactions.map { it.fitId })
         assertEquals(3, s.skippedTransactions)
+    }
+
+    @Test
+    fun `a split reads its ratio from the numerator and denominator, else from the share counts`() {
+        val s = parseOne(
+            split("SP1", "20240301", AAPL, "10", "20", numerator = "2", denominator = "1") +
+                split("SP2", "20240302", VTI, "30", "10") +
+                split("SP3", "20240303", AAPL, "10", "15", numerator = "3", denominator = "2", fracCash = "12.34")
+        )
+
+        val (twoForOne, reverse, withCash) = s.transactions
+        assertEquals(InvestmentAction.SPLIT, twoForOne.action)
+        assertEquals("AAPL", twoForOne.symbol)
+        assertEquals(LocalDate(2024, 3, 1), twoForOne.date)
+        assertEquals(2.0, twoForOne.splitRatio)
+        assertEquals(20.0, twoForOne.shares)
+        assertEquals(0L, twoForOne.amount)
+        assertEquals(1.0 / 3.0, reverse.splitRatio!!, 1e-12)
+        assertEquals(1.5, withCash.splitRatio)
+        assertEquals(12_34L, withCash.amount)
+        assertEquals(0, s.skippedTransactions)
+    }
+
+    @Test
+    fun `a split with no usable ratio is skipped`() {
+        val s = parseOne(split("SP1", "20240301", AAPL, "0", "0"))
+
+        assertEquals(emptyList(), s.transactions)
+        assertEquals(1, s.skippedTransactions)
+    }
+
+    @Test
+    fun `a return of capital carries the cash paid`() {
+        val row = parseOne(returnOfCapital("RC1", "20240315", VTI, "25.50")).transactions.single()
+
+        assertEquals(InvestmentAction.RETURN_OF_CAPITAL, row.action)
+        assertEquals("VTI", row.symbol)
+        assertEquals(25_50L, row.amount)
+    }
+
+    @Test
+    fun `a transfer in carries its shares, total cost basis and purchase date, a transfer out its shares`() {
+        val s = parseOne(
+            transfer("T1", "20240110", AAPL, "3", "IN", avgCostBasis = "95.3333", purchased = "20200115") +
+                transfer("T2", "20240111", AAPL, "-2", "OUT")
+        )
+
+        val (tin, tout) = s.transactions
+        assertEquals(InvestmentAction.SHARES_IN, tin.action)
+        assertEquals(3.0, tin.shares)
+        assertEquals(286_00L, tin.amount) // 3 x 95.3333 = 285.9999, to the cent
+        assertEquals(LocalDate(2020, 1, 15), tin.acquiredDate)
+        assertEquals(InvestmentAction.SHARES_OUT, tout.action)
+        assertEquals(2.0, tout.shares)
+        assertEquals(0L, tout.amount)
+    }
+
+    @Test
+    fun `a transfer in with no cost basis is skipped rather than given a zero basis`() {
+        val s = parseOne(transfer("T1", "20240110", AAPL, "3", "IN"))
+
+        assertEquals(emptyList(), s.transactions)
+        assertEquals(1, s.skippedTransactions)
     }
 
     @Test
