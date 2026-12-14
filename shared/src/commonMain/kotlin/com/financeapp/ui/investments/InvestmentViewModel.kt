@@ -97,7 +97,7 @@ class InvestmentViewModel(
                 // Totals cover only holdings we can currently value; an unpriced
                 // holding shows "—" in its row rather than contributing a fake $0.
                 val pricedHoldings = holdings.filter { it.marketValue != null }
-                val totalCostBasis = pricedHoldings.sumOf { it.holding.costBasis }
+                val totalCostBasis = pricedHoldings.sumOf { it.adjustedCostBasis }
                 val totalMarketValue = pricedHoldings.sumOf { it.marketValue ?: 0L }
                 val totalGainLoss = totalMarketValue - totalCostBasis
                 val totalGainLossPercent = if (totalCostBasis > 0) {

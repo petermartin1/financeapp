@@ -64,6 +64,19 @@ class WashSaleHeldLotsTest {
     }
 
     @Test
+    fun `a holding's adjustment is the sum of its lots'`() {
+        // Two loss sales of 5 each, each bought back into a different lot of the same holding 7.
+        val l1 = sale(1, LocalDate(2025, 1, 2), LocalDate(2025, 3, 1), 5.0, cost = 500_00, proceeds = 400_00)
+        val l2 = sale(1, LocalDate(2025, 1, 2), LocalDate(2025, 3, 1), 5.0, cost = 500_00, proceeds = 450_00)
+        val lots = listOf(
+            held(2, LocalDate(2025, 3, 10), 5.0).copy(holdingId = 7),
+            held(3, LocalDate(2025, 3, 11), 5.0).copy(holdingId = 7),
+            held(4, LocalDate(2025, 6, 1), 5.0, symbol = "BND").copy(holdingId = 8)
+        )
+        assertEquals(mapOf(7L to 150_00L), holdingWashAdjustments(listOf(l1, l2), lots))
+    }
+
+    @Test
     fun `a lot sold out entirely has no entry`() {
         val loss = sale(1, LocalDate(2025, 1, 2), LocalDate(2025, 3, 1), 10.0, cost = 1_000_00, proceeds = 800_00)
         val later = sale(2, LocalDate(2025, 3, 10), LocalDate(2025, 9, 1), 10.0, cost = 800_00, proceeds = 900_00)

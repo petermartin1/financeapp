@@ -39,10 +39,12 @@ class PerformanceRepositoryImpl(
         // $0 would permanently corrupt the snapshot history (fake -100% positions),
         // so unpriced holdings are excluded from this snapshot.
         val holdings = investmentRepository.getAllHoldings()
+        val wash = investmentRepository.getHoldingWashAdjustments()
         val holdingsWithPrices = holdings.mapNotNull { holding ->
             val price = investmentRepository.getLatestPrice(holding.symbol)?.price
                 ?: return@mapNotNull null
-            Triple(holding, price, holding.costBasis)
+            // The cost recorded is the tax basis, wash-sale adjustment included (TODO 3.6).
+            Triple(holding, price, holding.costBasis + (wash[holding.id] ?: 0L))
         }
 
         var totalValue = 0L
@@ -312,8 +314,9 @@ class PerformanceRepositoryImpl(
         // fake -100% loss and skew allocation, so they are excluded from the performance tab.
         val holdings = pricedHoldings()
         val totalPortfolioValue = computeTotalPortfolioValue(holdings)
+        val wash = investmentRepository.getHoldingWashAdjustments()
         val performances = holdings.map { holding ->
-            calculateHoldingPerformance(holding, totalPortfolioValue)
+            calculateHoldingPerformance(holding, totalPortfolioValue, wash[holding.id] ?: 0L)
         }
         emit(performances)
     }
@@ -323,7 +326,8 @@ class PerformanceRepositoryImpl(
         // No price means no valuation — surface null rather than a fabricated $0 position.
         if (investmentRepository.getLatestPrice(holding.symbol) == null) return@withContext null
         val totalPortfolioValue = computeTotalPortfolioValue()
-        calculateHoldingPerformance(holding, totalPortfolioValue)
+        val wash = investmentRepository.getHoldingWashAdjustments()
+        calculateHoldingPerformance(holding, totalPortfolioValue, wash[holding.id] ?: 0L)
     }
 
     /** Current holdings that have a known latest price (the only ones that can be valued). */
@@ -353,13 +357,18 @@ class PerformanceRepositoryImpl(
         return prior.price.takeIf { latest.date - prior.date <= MAX_PREVIOUS_SESSION_GAP_MS }
     }
 
-    private suspend fun calculateHoldingPerformance(holding: Holding, totalPortfolioValue: Long): HoldingPerformance {
+    /** [washSaleAdjustment] is added to the holding's cost so gain is measured from its tax basis (TODO 3.6). */
+    private suspend fun calculateHoldingPerformance(
+        holding: Holding,
+        totalPortfolioValue: Long,
+        washSaleAdjustment: Long = 0L
+    ): HoldingPerformance {
         val quote = investmentRepository.getLatestPrice(holding.symbol)
         val currentPrice = quote?.price ?: 0L
         val previousPrice = previousCloseFor(holding.symbol, quote) ?: currentPrice
 
         val currentValue = kotlin.math.round(holding.shares * currentPrice).toLong()
-        val costBasisTotal = holding.costBasis
+        val costBasisTotal = holding.costBasis + washSaleAdjustment
         val gainLoss = currentValue - costBasisTotal
         val gainLossPercent = if (costBasisTotal > 0) {
             (gainLoss.toDouble() / costBasisTotal.toDouble()) * 100.0
@@ -399,7 +408,8 @@ class PerformanceRepositoryImpl(
     override suspend fun getPerformanceSummary(): PerformanceSummary = withContext(Dispatchers.IO) {
         val holdings = pricedHoldings()
         val totalPortfolioValue = computeTotalPortfolioValue(holdings)
-        val holdingPerformances = holdings.map { calculateHoldingPerformance(it, totalPortfolioValue) }
+        val wash = investmentRepository.getHoldingWashAdjustments()
+        val holdingPerformances = holdings.map { calculateHoldingPerformance(it, totalPortfolioValue, wash[it.id] ?: 0L) }
 
         val totalValue = holdingPerformances.sumOf { it.currentValue }
         val totalCostBasis = holdingPerformances.sumOf { it.costBasis }

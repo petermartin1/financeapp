@@ -92,9 +92,9 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       lists each lot sale by tax year with wash-sale adjustments (code W, same symbol bought within
       30 days in any account), its Form 8949 box (A/B/D/E from a per-sale "basis reported" flag,
       off by default), and CSV and TXF v042 exports. A held replacement lot shows its adjusted
-      basis, the adjustment and the carried-over holding period in Manage Lots, and its gain (and the
-      holding detail's Lots totals) uses that basis. Not done: the holding-level cost and gain (the
-      Investments list, portfolio totals and Performance) still use the unadjusted cost; the
+      basis, the adjustment and the carried-over holding period in Manage Lots, and holding cost and
+      gain everywhere (Lots totals, the Investments list, portfolio totals, Performance and new
+      snapshots; older snapshots keep the cost they recorded) use that adjusted basis. Not done: the
       covered flag is per sale, not set on the lot or read from an imported 1099-B; boxes C/F (no
       1099-B); IRA repurchases (loss permanently disallowed) and "substantially identical" beyond
       the same symbol.

@@ -122,6 +122,15 @@ fun heldLotWashAdjustments(sales: List<LotSale>, heldLots: List<HeldLot>): Map<L
     }.toMap()
 }
 
+/** The wash-sale adjustment carried by each holding's lots, summed per [HeldLot.holdingId]; holdings with none are left out. */
+fun holdingWashAdjustments(sales: List<LotSale>, heldLots: List<HeldLot>): Map<Long, Long> {
+    val holdingOf = heldLots.associate { it.lotId to it.holdingId }
+    return heldLotWashAdjustments(sales, heldLots).entries
+        .groupBy({ holdingOf.getValue(it.key) }, { it.value.adjustment })
+        .mapValues { it.value.sum() }
+        .filterValues { it != 0L }
+}
+
 private fun replayWashSales(
     sales: List<LotSale>,
     heldLots: List<HeldLot>,

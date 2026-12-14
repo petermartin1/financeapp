@@ -1013,7 +1013,7 @@ private fun EditHoldingDialog(
                 )
 
                 Text(
-                    text = "Total Cost Basis: ${formatCurrency(holding.holding.costBasis)}",
+                    text = "Total Cost Basis: ${formatCurrency(holding.adjustedCostBasis)}",
                     style = MaterialTheme.typography.bodyMedium
                 )
 

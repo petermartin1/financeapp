@@ -64,7 +64,9 @@ data class HeldLot(
     val accountId: Long,
     val symbol: String,
     val acquiredDate: Long,
-    val shares: Double
+    val shares: Double,
+    /** The holding the lot belongs to, for totalling adjustments per holding. */
+    val holdingId: Long = 0
 )
 
 data class LotAnalytics(
@@ -93,20 +95,25 @@ data class SecurityPrice(
 data class HoldingWithPrice(
     val holding: Holding,
     val currentPrice: Long?,  // in cents, null if no price available
-    val accountName: String
+    val accountName: String,
+    /** Loss disallowed by wash sales and carried in this holding's lots' basis (TODO 3.6), in cents. */
+    val washSaleAdjustment: Long = 0
 ) {
+    /** The holding's tax basis: what was paid plus any wash-sale adjustment, in cents. */
+    val adjustedCostBasis: Long get() = holding.costBasis + washSaleAdjustment
+
     // Null when the current price is unknown — callers should render "—",
     // never treat a missing quote as $0 (which would imply a -100% loss).
     val marketValue: Long?
         get() = currentPrice?.let { kotlin.math.round(holding.shares * it).toLong() }
 
     val gainLoss: Long?
-        get() = marketValue?.let { it - holding.costBasis }
+        get() = marketValue?.let { it - adjustedCostBasis }
 
     val gainLossPercent: Double?
         get() {
             val gl = gainLoss ?: return null
-            return if (holding.costBasis > 0) (gl.toDouble() / holding.costBasis) * 100 else 0.0
+            return if (adjustedCostBasis > 0) (gl.toDouble() / adjustedCostBasis) * 100 else 0.0
         }
 }
 
