@@ -25,7 +25,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 1. 2.3 Loan and mortgage accounts, 2.4 Tax summary (in progress)
 2. 3.1 Record sales, then 3.2 Realized capital-gains report
 3. 2.5 Report export, 2.6 Year-over-year comparison
-4. Waiting on Peter: 0.13 (QIF `L[Account]` transfers), the rest of 0.44, 1.5 (security contact email)
+4. In progress (decided by Peter 2026-12-14): 0.13 (match, else create) and the rest of 0.44
 5. 4.1 Budget rollover, 4.2 Alerts
 
 ---
@@ -40,6 +40,8 @@ commit 7769afd. Fix each one with a failing regression test first.
 - [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
       now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
       decision: create the other side (doubles if that account's QIF is imported too) or match it later.
+      **Decided (2026-12-14): match an existing opposite entry, else create the other side; a later
+      import of that account's QIF matches it instead of doubling.**
 
 ### Data integrity and broken flows
 
@@ -51,6 +53,9 @@ commit 7769afd. Fix each one with a failing regression test first.
       acquired date (`ensureLotsExist`; there is no stored purchase date to use, so pick a fallback or ask the user);
       a transaction's amount can't be edited (delete and re-add loses reconcile state; needs rules for splits,
       transfers' other side and reconciled rows). The $10M "1.0E7" input bug and the opening-balance field are fixed.
+      **Decided (2026-12-14):** manual prices stick until "Use quotes again"; converted lots are flagged
+      "purchase date unknown" with a prompt and a Capital Gains warning; amounts become editable (reconciled
+      rows confirm then drop to cleared, transfers mirror the other side, split totals open the split editor).
 
 ### Security, backup and export
 
@@ -69,8 +74,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       (`CsvLayouts`), reused next time, and offered (to confirm) for another account with the same
       headers. Chase's names are only a suggestion and it is never inverted by default; regression
       test with Chase's header and rows in `CsvMappingTest`.
-- [ ] **1.5 Med — Fill in the security contact email.** `SECURITY.md` still says
-      "[Add contact email]". Matters because the repo is public and invites reports.
 
 ## 2. Reports and planning
 
