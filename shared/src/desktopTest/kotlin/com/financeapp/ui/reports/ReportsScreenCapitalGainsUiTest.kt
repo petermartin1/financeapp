@@ -20,6 +20,7 @@ import com.financeapp.test.resetTestMain
 import com.financeapp.test.setTestMain
 import com.financeapp.ui.UI_WAIT_MS
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.datetime.LocalDate
@@ -114,6 +115,53 @@ class ReportsScreenCapitalGainsUiTest {
         compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
         compose.onNodeWithText("Capital Gains").performClick()
         waitForText("No sales in this period", substring = true)
+    }
+
+    // TODO 0.44b
+
+    @Test
+    fun `a sale from a lot whose purchase date is unknown is warned about`() {
+        runBlocking {
+            val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+            val legacy = investments.insertHolding(
+                com.financeapp.domain.model.Holding(accountId = brokerage, symbol = "OLD", name = null, shares = 10.0, costBasis = 1_000_00)
+            )
+            val lot = investments.getLots(legacy).first().single()
+            investments.updateHoldingLot(lot.copy(acquiredDate = LocalDate(2026, 1, 2).toStoredMillis()))
+            investments.sellShares(legacy, 4.0, 600_00, LocalDate(2026, 6, 1).toStoredMillis())
+            val known = investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 1_000_00, LocalDate(2024, 1, 2).toStoredMillis(), null, null
+            )
+            investments.sellShares(known, 1.0, 150_00, LocalDate(2026, 6, 1).toStoredMillis())
+        }
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("Net realized gain or loss")
+        compose.onNodeWithText(
+            "1 sale came from a lot whose purchase date is unknown, so whether it is short- or long-term may be wrong. " +
+                "Enter the real date in the holding's Manage Lots; if the sale used up the lot, undo the sale, enter the date, then record the sale again."
+        ).assertExists()
+        assertEquals(1, compose.onAllNodesWithText("Purchase date unknown: short- or long-term may be wrong").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a report with only known purchase dates shows no unknown-date warning`() {
+        runBlocking {
+            val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+            val known = investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 1_000_00, LocalDate(2024, 1, 2).toStoredMillis(), null, null
+            )
+            investments.sellShares(known, 1.0, 150_00, LocalDate(2026, 6, 1).toStoredMillis())
+        }
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("Net realized gain or loss")
+        assertEquals(0, compose.onAllNodesWithText("purchase date is unknown", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Purchase date unknown", substring = true).fetchSemanticsNodes().size)
     }
 
     // TODO 3.6

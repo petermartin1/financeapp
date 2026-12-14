@@ -155,6 +155,9 @@ object HoldingLots : IntIdTable("HoldingLot") {
     val shares = double("shares")
     val costBasis = long("cost_basis")
     val notes = text("notes").nullable()
+    // True when the real purchase date isn't known (TODO 0.44b): the lot was made from a holding
+    // recorded before lots existed, and [acquiredDate] is only a placeholder until the user enters it.
+    val dateUnknown = bool("purchase_date_unknown").default(false)
 
     init {
         index(false, holdingId, acquiredDate)
@@ -183,6 +186,9 @@ object LotSales : IntIdTable("LotSale") {
     val cashTransactionId = integer("cash_transaction_id").nullable()
     // Basis reported to the IRS (Form 8949 box A/D) (TODO 3.6). Off until the user says so.
     val covered = bool("covered").default(false)
+    // The lot's purchase date was unknown when this was sold (TODO 0.44b), so [acquiredDate] and
+    // the gain's term may be wrong. Copied from the lot, since the lot may be used up.
+    val dateUnknown = bool("purchase_date_unknown").default(false)
 
     init {
         index(false, accountId, symbol, saleDate)

@@ -196,6 +196,17 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: "purchase date unknown" on lots and on sales drawn from them (TODO 0.44b).
+                // Existing rows start known; LotDateUnknownMigration below flags the converted ones.
+                exec("ALTER TABLE ${HoldingLots.tableName} ADD COLUMN IF NOT EXISTS purchase_date_unknown BOOLEAN DEFAULT FALSE NOT NULL")
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS purchase_date_unknown BOOLEAN DEFAULT FALSE NOT NULL")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 
@@ -206,6 +217,10 @@ actual class DatabaseDriverFactory(
         // One-time: merge payees whose names differ only by case or spaces, then make payee names
         // unique ignoring case (TODO 0.34).
         PayeeNameUniqueMigration.run(db)
+
+        // One-time: flag lots made from legacy holdings (and their sales) as purchase date
+        // unknown (TODO 0.44b).
+        LotDateUnknownMigration.run(db)
 
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns

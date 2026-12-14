@@ -1,6 +1,7 @@
 package com.financeapp.data.repository
 
 import com.financeapp.domain.time.toStoredMillis
+import com.financeapp.db.LotDateUnknownMigration
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.DividendEvents
@@ -81,6 +82,13 @@ class InvestmentRepositoryImpl(
                 val wash = getHoldingWashAdjustments()
                 withContext(ioDispatcher) {
                     transaction(database) {
+                        // Holdings with an unknown-date lot, and those with no lots at all: legacy
+                        // shares that become an unknown-date lot when first opened (TODO 0.44b).
+                        val withUnknownLot = HoldingLots.select(HoldingLots.holdingId)
+                            .where { HoldingLots.dateUnknown eq true }
+                            .map { it[HoldingLots.holdingId].value.toLong() }.toSet()
+                        val withLots = HoldingLots.select(HoldingLots.holdingId).withDistinct()
+                            .map { it[HoldingLots.holdingId].value.toLong() }.toSet()
                         // Join Holdings with Accounts (innerJoin since every holding must have an account)
                         Holdings
                             .innerJoin(Accounts, { accountId }, { Accounts.id })
@@ -100,7 +108,9 @@ class InvestmentRepositoryImpl(
                                     holding = holding,
                                     currentPrice = latestPrice,
                                     accountName = row[Accounts.name],
-                                    washSaleAdjustment = wash[holding.id] ?: 0L
+                                    washSaleAdjustment = wash[holding.id] ?: 0L,
+                                    hasUnknownLotDate = holding.id in withUnknownLot ||
+                                        (holding.id !in withLots && (holding.shares != 0.0 || holding.costBasis != 0L))
                                 )
                             }
                     }
@@ -209,6 +219,7 @@ class InvestmentRepositoryImpl(
                 it[shares] = lot.shares
                 it[costBasis] = lot.costBasis
                 it[notes] = lot.notes
+                it[dateUnknown] = lot.dateUnknown
             }[HoldingLots.id].value.toLong()
 
             recalculateHoldingTotals(lot.holdingId.toInt())
@@ -224,17 +235,34 @@ class InvestmentRepositoryImpl(
     }
 
     override suspend fun updateHoldingLot(lot: HoldingLot): Unit = withContext(ioDispatcher) {
-        transaction(database) {
+        val salesFixed = transaction(database) {
+            val wasUnknown = HoldingLots.selectAll().where { HoldingLots.id eq lot.id.toInt() }
+                .singleOrNull()?.get(HoldingLots.dateUnknown) ?: false
             HoldingLots.update({ HoldingLots.id eq lot.id.toInt() }) {
                 it[acquiredDate] = lot.acquiredDate
                 it[purpose] = lot.purpose
                 it[shares] = lot.shares
                 it[costBasis] = lot.costBasis
                 it[notes] = lot.notes
+                it[dateUnknown] = lot.dateUnknown
             }
             recalculateHoldingTotals(lot.holdingId.toInt())
+            // The real date entered for an unknown-date lot (TODO 0.44b) is also the purchase date of
+            // shares already sold from it, except a sale before that date, which can't have been.
+            if (wasUnknown && !lot.dateUnknown) {
+                LotSales.update({
+                    (LotSales.lotId eq lot.id.toInt()) and (LotSales.dateUnknown eq true) and
+                        (LotSales.saleDate greaterEq lot.acquiredDate)
+                }) {
+                    it[LotSales.acquiredDate] = lot.acquiredDate
+                    it[LotSales.dateUnknown] = false
+                } > 0
+            } else {
+                false
+            }
         }
         notifyLotsChanged()
+        if (salesFixed) notifySalesChanged()
         notifyHoldingsChanged()
     }
 
@@ -377,6 +405,7 @@ class InvestmentRepositoryImpl(
             it[HoldingLots.shares] = soldShares
             it[HoldingLots.costBasis] = soldCost
             it[HoldingLots.notes] = sale[LotSales.lotNotes]
+            it[HoldingLots.dateUnknown] = sale[LotSales.dateUnknown]
         }.value
         if (oldLotId != null) {
             LotSales.update({ (LotSales.lotId eq oldLotId) and (LotSales.id notInList saleRowIds) }) {
@@ -419,7 +448,8 @@ class InvestmentRepositoryImpl(
                         symbol = it[Holdings.symbol],
                         acquiredDate = it[HoldingLots.acquiredDate],
                         shares = it[HoldingLots.shares],
-                        holdingId = it[HoldingLots.holdingId].value.toLong()
+                        holdingId = it[HoldingLots.holdingId].value.toLong(),
+                        dateUnknown = it[HoldingLots.dateUnknown]
                     )
                 }
         }
@@ -828,7 +858,8 @@ class InvestmentRepositoryImpl(
                 costBasis = cost,
                 proceeds = lotProceeds,
                 lotPurpose = lot[HoldingLots.purpose],
-                lotId = lot[HoldingLots.id].value.toLong()
+                lotId = lot[HoldingLots.id].value.toLong(),
+                dateUnknown = lot[HoldingLots.dateUnknown]
             )
             val saleId = LotSales.insert {
                 it[LotSales.accountId] = accountId
@@ -841,6 +872,7 @@ class InvestmentRepositoryImpl(
                 it[LotSales.lotPurpose] = sale.lotPurpose
                 it[LotSales.lotId] = lot[HoldingLots.id].value
                 it[LotSales.lotNotes] = lot[HoldingLots.notes]
+                it[LotSales.dateUnknown] = sale.dateUnknown
             }[LotSales.id].value.toLong()
             recorded += sale.copy(id = saleId)
 
@@ -890,7 +922,8 @@ class InvestmentRepositoryImpl(
             purpose = this[HoldingLots.purpose],
             shares = this[HoldingLots.shares],
             costBasis = this[HoldingLots.costBasis],
-            notes = this[HoldingLots.notes]
+            notes = this[HoldingLots.notes],
+            dateUnknown = this[HoldingLots.dateUnknown]
         )
     }
 
@@ -907,7 +940,8 @@ class InvestmentRepositoryImpl(
         saleGroupId = this[LotSales.saleGroupId]?.toLong(),
         cashTransactionId = this[LotSales.cashTransactionId]?.toLong(),
         lotId = this[LotSales.lotId]?.toLong(),
-        covered = this[LotSales.covered]
+        covered = this[LotSales.covered],
+        dateUnknown = this[LotSales.dateUnknown]
     )
 
     private fun ResultRow.toPriceDomain(): SecurityPrice {
@@ -942,10 +976,12 @@ class InvestmentRepositoryImpl(
         HoldingLots.insert {
             it[this.holdingId] = holdingId
             it[acquiredDate] = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toStoredMillis()
-            it[purpose] = "Migrated lot"
+            it[purpose] = LotDateUnknownMigration.MIGRATED_PURPOSE
             it[shares] = sharesValue
             it[costBasis] = costBasisValue
-            it[notes] = "Auto-created from legacy holding data"
+            it[notes] = LotDateUnknownMigration.MIGRATED_NOTES
+            // No purchase date was stored, so the date above is a placeholder (TODO 0.44b).
+            it[dateUnknown] = true
         }
         recalculateHoldingTotals(holdingId)
     }

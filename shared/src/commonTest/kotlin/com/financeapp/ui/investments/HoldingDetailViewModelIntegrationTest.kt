@@ -243,6 +243,19 @@ class HoldingDetailViewModelIntegrationTest {
     }
 
     @Test
+    fun `saving an unknown-date lot through the detail view confirms its date, TODO 0-44b`() = runTest {
+        val id = investments.insertHolding(Holding(accountId = database.insertAccountRow(), symbol = "OLD", name = null, shares = 2.0, costBasis = 200_00L))
+        val vm = viewModel(id)
+        val lot = awaitValue(vm.lots) { it.size == 1 }.single()
+        assertTrue(lot.dateUnknown)
+
+        vm.updateLot(lot, LocalDate(2012, 4, 2), lot.purpose, lot.shares, lot.costBasis, lot.notes)
+
+        val saved = awaitValue(vm.lots) { l -> l.singleOrNull()?.dateUnknown == false }.single()
+        assertEquals(LocalDate(2012, 4, 2).toStoredMillis(), saved.acquiredDate)
+    }
+
+    @Test
     fun `selling from a chosen lot through the detail view records the sale, TODO 3-1`() = runTest {
         val id = purchase("VTI", shares = 4.0, cost = 400_00L, price = 150_00L)
         val vm = viewModel(id)

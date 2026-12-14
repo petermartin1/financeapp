@@ -878,6 +878,19 @@ private fun TaxSummaryReportView(
 }
 
 /**
+ * The warning over a capital-gains report with sales whose holding period starts at an unknown
+ * purchase date (TODO 0.44b), or null when there are none.
+ */
+internal fun unknownPurchaseDateWarning(report: CapitalGainsReport): String? {
+    val count = report.unknownDateSales.map { it.sale.id }.distinct().size
+    if (count == 0) return null
+    val sales = if (count == 1) "1 sale came from a lot whose purchase date is unknown, so whether it is"
+    else "$count sales came from lots whose purchase date is unknown, so whether they are"
+    return "$sales short- or long-term may be wrong. Enter the real date in the holding's Manage Lots; " +
+        "if the sale used up the lot, undo the sale, enter the date, then record the sale again."
+}
+
+/**
  * Realized gains and losses from recorded sales, by tax year, split into short- and long-term,
  * with a CSV export (TODO 3.2). Each sale shows its Form 8949 box, with a switch for whether the
  * broker reported its basis to the IRS, and any wash-sale adjustment; the report also exports as
@@ -929,6 +942,9 @@ private fun CapitalGainsReportView(
                     if (report.washSaleDisallowed > 0) {
                         TotalRow("Wash-sale losses disallowed", report.washSaleDisallowed, bold = false)
                     }
+                    unknownPurchaseDateWarning(report)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(onClick = onExport) { Text("Export CSV") }
                         OutlinedButton(onClick = onExportTxf) { Text("Export TXF") }
@@ -979,6 +995,13 @@ private fun CapitalGainsReportView(
                                         (if (gain.acquired != gain.purchased) "; holding period from ${gain.acquired}" else ""),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (gain.dateUnknown) {
+                                Text(
+                                    "Purchase date unknown: short- or long-term may be wrong",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
                                 )
                             }
                             if (gain.washSaleDisallowed > 0) {

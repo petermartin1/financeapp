@@ -76,6 +76,46 @@ class LotComponentsUiTest {
         compose.onAllNodesWithText("wash-sale", substring = true).assertCountEquals(0)
     }
 
+    // --- purchase date unknown (TODO 0.44b) ---
+
+    @Test
+    fun lotRowWithAnUnknownPurchaseDateSaysSoAndAsksForTheDate() {
+        compose.setContent {
+            MaterialTheme { LotRow(LotAnalytics(lot().copy(dateUnknown = true), null, null, null), onEdit = {}, onDelete = {}) }
+        }
+
+        compose.onNodeWithText("Purchase date unknown").assertExists()
+        compose.onNodeWithText(LOT_DATE_UNKNOWN_PROMPT).assertExists()
+    }
+
+    @Test
+    fun lotRowWithAKnownDateSaysNothingAboutIt() {
+        compose.setContent { MaterialTheme { LotRow(LotAnalytics(lot(), null, null, null), onEdit = {}, onDelete = {}) } }
+
+        compose.onAllNodesWithText("Purchase date unknown", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun editingAnUnknownDateLotExplainsThatSavingConfirmsTheDate() {
+        showManager(listOf(LotAnalytics(lot(id = 42).copy(dateUnknown = true), null, null, null)))
+
+        compose.onNodeWithContentDescription("Edit lot").performClick()
+
+        compose.onNodeWithText(LOT_EDITOR_DATE_UNKNOWN_WARNING).assertExists()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        assertEquals(true, calls.single().startsWith("update 42 "))
+    }
+
+    @Test
+    fun editingAKnownDateLotShowsNoDateWarning() {
+        showManager(listOf(LotAnalytics(lot(id = 42), null, null, null)))
+
+        compose.onNodeWithContentDescription("Edit lot").performClick()
+
+        compose.onNodeWithText(LOT_EDITOR_DATE_UNKNOWN_WARNING).assertDoesNotExist()
+    }
+
     @Test
     fun lotRowShowsALossWithAMinusSign() {
         compose.setContent {
@@ -364,6 +404,25 @@ class LotComponentsUiTest {
         compose.onNodeWithText("Record Sale").assertIsNotEnabled()
         compose.onNodeWithText("Oldest lots first (FIFO)").performClick()
         compose.onNodeWithText("Record Sale").assertIsEnabled()
+    }
+
+    @Test
+    fun aLotWithAnUnknownPurchaseDateIsMarkedInTheSellChoices() {
+        showSell(listOf(lot(id = 1, shares = 2.0, purpose = "Migrated lot").copy(dateUnknown = true)))
+
+        compose.onNodeWithText("February 29, 2024 · 2.0000 sh · Migrated lot · date unknown").assertExists()
+    }
+
+    @Test
+    fun aSaleFromAnUnknownDateLotSaysTheDateIsUnknown() {
+        val sold = LocalDateTime(2025, 3, 3, 0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds()
+        val sale = LotSale(
+            id = 1, accountId = 1, symbol = "VTI", acquiredDate = leapDay, saleDate = sold,
+            shares = 1.0, costBasis = 100_00L, proceeds = 120_00L, lotPurpose = "Migrated lot", dateUnknown = true
+        )
+        compose.setContent { MaterialTheme { SaleRow(sale) } }
+
+        compose.onNodeWithText("Bought February 29, 2024 (date unknown) · Migrated lot").assertExists()
     }
 
     @Test
