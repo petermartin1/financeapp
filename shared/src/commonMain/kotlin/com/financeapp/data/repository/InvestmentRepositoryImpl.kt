@@ -77,6 +77,8 @@ class InvestmentRepositoryImpl(
     override fun getPortfolio(): Flow<List<HoldingWithPrice>> =
         combine(holdingsRefreshTrigger, pricesRefreshTrigger) { _, _ -> Unit }
             .map { _ ->
+                // Read before the portfolio query; it opens its own transactions (TODO 3.6).
+                val wash = getHoldingWashAdjustments()
                 withContext(ioDispatcher) {
                     transaction(database) {
                         // Join Holdings with Accounts (innerJoin since every holding must have an account)
@@ -97,7 +99,8 @@ class InvestmentRepositoryImpl(
                                 HoldingWithPrice(
                                     holding = holding,
                                     currentPrice = latestPrice,
-                                    accountName = row[Accounts.name]
+                                    accountName = row[Accounts.name],
+                                    washSaleAdjustment = wash[holding.id] ?: 0L
                                 )
                             }
                     }
@@ -415,7 +418,8 @@ class InvestmentRepositoryImpl(
                         accountId = it[Holdings.accountId].value.toLong(),
                         symbol = it[Holdings.symbol],
                         acquiredDate = it[HoldingLots.acquiredDate],
-                        shares = it[HoldingLots.shares]
+                        shares = it[HoldingLots.shares],
+                        holdingId = it[HoldingLots.holdingId].value.toLong()
                     )
                 }
         }

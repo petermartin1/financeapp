@@ -254,8 +254,12 @@ fun InvestmentScreen(
             viewModel.observeSales(selectedHolding!!.holding.id)
         }
         val sales by salesFlow.collectAsState(initial = emptyList())
-        val analytics = remember(lots, selectedHolding!!.currentPrice) {
-            buildLotAnalytics(lots, selectedHolding!!.currentPrice)
+        // Recomputed whenever this holding's lots or sales change (TODO 3.6).
+        val washAdjustments by produceState(emptyMap(), lots, sales) {
+            value = viewModel.washSaleAdjustments()
+        }
+        val analytics = remember(lots, selectedHolding!!.currentPrice, washAdjustments) {
+            buildLotAnalytics(lots, selectedHolding!!.currentPrice, washAdjustments)
         }
         ManageLotsDialog(
             holding = selectedHolding!!.holding,
@@ -1009,7 +1013,7 @@ private fun EditHoldingDialog(
                 )
 
                 Text(
-                    text = "Total Cost Basis: ${formatCurrency(holding.holding.costBasis)}",
+                    text = "Total Cost Basis: ${formatCurrency(holding.adjustedCostBasis)}",
                     style = MaterialTheme.typography.bodyMedium
                 )
 
@@ -1101,18 +1105,3 @@ private fun UpdatePriceDialog(
 }
 
 
-private fun buildLotAnalytics(lots: List<HoldingLot>, currentPrice: Long?): List<LotAnalytics> {
-    return lots.map { lot ->
-        val marketValue = currentPrice?.let { kotlin.math.round(lot.shares * it).toLong() }
-        val gainLoss = marketValue?.minus(lot.costBasis)
-        val percent = if (gainLoss != null && lot.costBasis != 0L) {
-            (gainLoss.toDouble() / lot.costBasis) * 100
-        } else null
-        LotAnalytics(
-            lot = lot,
-            marketValue = marketValue,
-            gainLoss = gainLoss,
-            gainLossPercent = percent
-        )
-    }
-}

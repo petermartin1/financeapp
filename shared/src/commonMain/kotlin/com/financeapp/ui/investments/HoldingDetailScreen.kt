@@ -505,7 +505,7 @@ private fun LotsSummaryCard(
             }
 
             val totalShares = lots.sumOf { it.shares }
-            val totalCostBasis = lots.sumOf { it.costBasis }
+            val totalCostBasis = analytics.sumOf { it.adjustedCostBasis }
             val totalMarketValue = analytics.sumOf { it.marketValue ?: 0L }
             val totalGain = analytics.sumOf { it.gainLoss ?: 0L }
 

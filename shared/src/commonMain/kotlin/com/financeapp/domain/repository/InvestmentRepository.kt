@@ -91,6 +91,9 @@ interface InvestmentRepository {
     suspend fun getAllSales(): List<LotSale>
     /** Every lot still held, with its holding's account and symbol (for wash-sale matching, TODO 3.6). */
     suspend fun getAllHeldLots(): List<HeldLot> = emptyList()
+    /** Each holding's wash-sale basis adjustment in cents, by holding id; holdings with none are left out (TODO 3.6). */
+    suspend fun getHoldingWashAdjustments(): Map<Long, Long> =
+        com.financeapp.domain.reporting.holdingWashAdjustments(getAllSales(), getAllHeldLots())
     /** Marks the sale row [saleId] as having its basis reported to the IRS (Form 8949 box A/D) or not (TODO 3.6). */
     suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit =
         throw UnsupportedOperationException("Changing a sale's Form 8949 box is not supported here")
