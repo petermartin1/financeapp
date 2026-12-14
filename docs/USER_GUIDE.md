@@ -28,11 +28,21 @@ Open **Import**, pick the account, then choose a file. Supported formats:
 
 - **OFX / QFX** (the standard bank export, including brokerage statements)
 - **QIF**
-- **CSV**, with presets for Chase and Citibank credit cards, a generic layout, or a custom mapping (date, amount and description columns, header rows, date format, and an invert-amounts option for banks that show debits as positive)
+- **CSV** from any bank, mapped from the file's own column names (see below)
 
 You can also **drag a file onto the window** from anywhere in the app. It opens Import with that file already previewed.
 
 You always get a preview before anything is saved. Rows that can't be read are counted and skipped. Duplicates (by the file's own transaction IDs) are skipped, so re-importing an overlapping statement is safe. Imported rows are categorized automatically from your past choices, and you can review how payee names map before importing. When it finishes you get a summary of imported rows, duplicates skipped and any that were matched to scheduled entries.
+
+**CSV files:** choose **CSV (choose columns)** and pick the file. For each field (Date, Description, Amount, and an optional Memo) pick the file's column from a list that shows each column's name and an example from the first row, such as "Amount — e.g. -42.17". If your bank uses separate columns for money out and money in, choose **Separate debit and credit columns** and pick both. The date format is detected from the dates in the file; change it if the preview shows the wrong dates.
+
+The first rows are shown as they will import. **Purchases should show as negative.** If they don't, turn on **Flip signs**.
+
+When the import finishes, the columns you chose are saved for that account and that set of column names. Next time a file with the same columns is imported into that account, they are filled in for you and you only check the preview. If the same columns were saved for a different account, that layout is offered ("Using the layout saved for ...") and you confirm it with **Use this layout** (or by changing anything) before importing. If your bank changes its columns, you choose them again; any column whose name matches the account's last layout, or a common name such as Date, Description, Payee, Amount, Debit, Credit or Memo, is filled in for you.
+
+A file whose first row is data rather than column names can't be recognised: its columns are shown as "Column 1", "Column 2" and so on, you choose them every time, and that layout isn't saved.
+
+Saved layouts are listed in **Settings > Saved CSV layouts**, where you can delete one. Deleting an account deletes its layouts. They are kept in the encrypted database.
 
 **Brokerage OFX and QIF:** buys, sells, reinvested dividends, income, cash rows, stock splits, returns of capital and shares transferred in or out update the account's holdings, lots and cash. The preview shows each row as "Buy 10 AAPL", "Dividend", "Split AAPL 2-for-1" and so on.
 

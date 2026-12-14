@@ -62,12 +62,13 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 ## 1. Bugs and small fixes
 
-- [ ] **1.1 High — The Chase CSV preset probably flips every amount.** Chase's credit-card CSV
-      (`Transaction Date,Post Date,Description,Category,Type,Amount,Memo`) already signs purchases
-      negative and payments positive, which is this app's convention. `CsvPresets.CHASE_CREDIT`
-      sets `invertAmount = true`, so purchases would import as income and payments as charges
-      (`CsvParser.kt:180-187`). Confirm with one real export, then set `invertAmount = false` and add a
-      regression test using that sample's header and rows.
+- [x] **1.1 High — The Chase CSV preset probably flips every amount.** Replaced: CSV presets are
+      gone. A CSV is mapped from its own header row (a column dropdown per field, with an example
+      value), with a live preview, a "Flip signs" switch and the hint that purchases should be
+      negative. The mapping is saved per account and header row in the encrypted database
+      (`CsvLayouts`), reused next time, and offered (to confirm) for another account with the same
+      headers. Chase's names are only a suggestion and it is never inverted by default; regression
+      test with Chase's header and rows in `CsvMappingTest`.
 - [ ] **1.5 Med — Fill in the security contact email.** `SECURITY.md` still says
       "[Add contact email]". Matters because the repo is public and invites reports.
 
