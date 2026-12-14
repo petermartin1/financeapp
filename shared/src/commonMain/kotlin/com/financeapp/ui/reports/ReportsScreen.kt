@@ -316,8 +316,8 @@ private fun ReportTransactionEditDialog(
     EditTransactionDialog(
         transaction = txn,
         onDismiss = onDone,
-        onSave = { categoryId, memo, date, isCleared, newTagIds, splits ->
-            viewModel.editTransaction(txn.transaction, categoryId, memo, date, isCleared, newTagIds, splits)
+        onSave = { categoryId, memo, date, isCleared, newTagIds, splits, amount ->
+            viewModel.editTransaction(txn.transaction, categoryId, memo, date, isCleared, newTagIds, splits, amount)
             onDone()
         },
         onDelete = {

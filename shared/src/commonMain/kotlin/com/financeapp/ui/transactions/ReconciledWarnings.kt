@@ -29,3 +29,30 @@ internal fun reconciledUnclearWarning(transactions: List<Transaction>): String? 
         else -> "$reconciled of these transactions are reconciled. Marking them uncleared also un-reconciles them and changes your reconciled balance."
     }
 }
+
+/**
+ * Warning shown before saving a new amount on a reconciled transaction, or on a transfer whose
+ * other side is reconciled (TODO 0.44c): the new amount no longer matches that statement, so the
+ * row is saved as cleared but not reconciled and the next reconcile picks it up. Null when neither
+ * side is reconciled, so the save goes ahead without asking.
+ */
+internal fun reconciledAmountChangeWarning(
+    thisReconciled: Boolean,
+    otherReconciled: Boolean,
+    otherAccountName: String?
+): String? {
+    val otherSide = "the other side of this transfer" + (otherAccountName?.let { " (in $it)" } ?: "")
+    val then = "so your next reconcile picks up the change."
+    return when {
+        thisReconciled && otherReconciled ->
+            "This transaction and $otherSide are both reconciled. Changing the amount changes both reconciled " +
+                "statements. Both will be marked cleared but not reconciled, $then"
+        thisReconciled ->
+            "This transaction is reconciled. Changing its amount changes a reconciled statement. It will be " +
+                "marked cleared but not reconciled, $then"
+        otherReconciled ->
+            "${otherSide.replaceFirstChar { it.uppercase() }} is reconciled. Changing the amount changes that " +
+                "account's reconciled statement. That side will be marked cleared but not reconciled, $then"
+        else -> null
+    }
+}
