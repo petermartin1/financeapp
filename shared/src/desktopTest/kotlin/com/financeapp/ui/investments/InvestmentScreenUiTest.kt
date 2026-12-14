@@ -281,6 +281,42 @@ class InvestmentScreenUiTest {
     }
 
     @Test
+    fun aPriceSetByHandIsMarkedManualAndKeptThroughRefreshesUntilQuotesAreUsedAgain() {
+        env.purchase(env.account(), "VTI", shares = 2.0, cost = 100_00L, price = 50_00L)
+        env.quotes["VTI"] = "61.25"
+        show()
+        waitForText("2.0000 shares @ $50.00")
+        compose.onNodeWithText("Manual price").assertDoesNotExist()
+
+        openMenuItem("Update Price")
+        compose.onNodeWithText("50.00").performTextReplacement("55.00")
+        compose.onNodeWithText("Update").performClick()
+        waitForText("Manual price")
+        waitForText("2.0000 shares @ $55.00")
+
+        compose.onNodeWithContentDescription("Refresh Prices").performClick()
+        waitFor { !env.refreshService.isRefreshing.value && env.refreshService.lastRefreshTime.value != null }
+        compose.waitForIdle()
+        compose.onNodeWithText("2.0000 shares @ $55.00").assertExists()
+        compose.onNodeWithText("Manual price").assertExists()
+
+        openMenuItem("Use quotes again")
+        waitForText("2.0000 shares @ $61.25")
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Manual price").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun useQuotesAgainIsOfferedOnlyForAManuallyPricedHolding() {
+        env.purchase(env.account(), "VTI", shares = 2.0, cost = 100_00L, price = 50_00L)
+        show()
+        waitForText("VTI")
+
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Update Price").assertExists()
+        compose.onNodeWithText("Use quotes again").assertDoesNotExist()
+    }
+
+    @Test
     fun lotsCanBeAddedFromTheEditDialog() {
         val account = env.account()
         val id = env.purchase(account, "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)

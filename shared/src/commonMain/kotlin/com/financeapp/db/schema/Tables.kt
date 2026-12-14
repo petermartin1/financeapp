@@ -202,6 +202,17 @@ object SecurityPrices : IntIdTable("SecurityPrice") {
     }
 }
 
+// Symbols whose price was typed in by hand (TODO 0.44a). Automatic quote refreshes skip them until
+// the user chooses "Use quotes again". A per-symbol table rather than a column on SecurityPrices:
+// the flag belongs to the symbol, not to one day's price row (a quote for a later day would land in
+// a new row), and it must not depend on which price row happens to be the latest. [setAt] is when
+// the price was set (epoch millis). Cleared when the symbol's last holding goes.
+object ManualPriceSymbols : org.jetbrains.exposed.v1.core.Table("ManualPriceSymbol") {
+    val symbol = varchar("symbol", 20)
+    val setAt = long("set_at")
+    override val primaryKey = PrimaryKey(symbol)
+}
+
 // Scheduled/recurring transactions
 object ScheduledTransactions : IntIdTable("ScheduledTransaction") {
     val accountId = reference("account_id", Accounts)

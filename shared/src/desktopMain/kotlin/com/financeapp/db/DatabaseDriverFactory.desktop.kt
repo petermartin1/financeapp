@@ -64,6 +64,7 @@ actual class DatabaseDriverFactory(
                 HoldingLots,
                 LotSales,
                 SecurityPrices,
+                ManualPriceSymbols, // TODO 0.44a; created on existing databases too
                 ScheduledTransactions,
                 TransactionTemplates,
                 BankConnections,

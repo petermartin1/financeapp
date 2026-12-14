@@ -106,6 +106,31 @@ interface InvestmentRepository {
     suspend fun getPriceHistory(symbol: String, limit: Int): List<SecurityPrice>
 
     /**
+     * Stores a price typed in by hand (as [updatePrice] does) and marks [symbol] manually priced in
+     * the same DB transaction, so automatic quotes leave it alone until [clearManualPrice] (TODO 0.44a).
+     */
+    suspend fun setManualPrice(symbol: String, price: Long, date: Long): Unit =
+        throw UnsupportedOperationException("Manual prices are not supported here")
+
+    /**
+     * Stores a fetched quote as [updatePrice] does, unless [symbol] is manually priced; the check and
+     * the write share one DB transaction, so a price typed in while a quote was in flight wins.
+     * Returns whether the quote was stored. Every automatic price source must write through this.
+     */
+    suspend fun updateQuotedPrice(symbol: String, price: Long, date: Long, previousClose: Long?): Boolean {
+        if (symbol in getManuallyPricedSymbols()) return false
+        updatePrice(symbol, price, date, previousClose)
+        return true
+    }
+
+    /** Symbols whose price was set by hand and that automatic quote refreshes skip (TODO 0.44a). */
+    suspend fun getManuallyPricedSymbols(): Set<String> = emptySet()
+
+    /** Lets automatic quotes update [symbol] again ("Use quotes again"); the stored price is kept. */
+    suspend fun clearManualPrice(symbol: String): Unit =
+        throw UnsupportedOperationException("Manual prices are not supported here")
+
+    /**
      * Emits once on collection and again whenever holdings, lots or prices change, so screens
      * showing derived figures (performance, totals) can reload.
      */

@@ -274,6 +274,22 @@ class InvestmentViewModelTest {
     }
 
     @Test
+    fun `a price set by hand is marked manual and use quotes again clears it (TODO 0_44a)`() = runTest {
+        hold(database.insertAccountRow(), "VTI", shares = 2.0, cost = 100_00L, price = 100_00L)
+        quotes["VTI"] = "61.25"
+        val vm = viewModel()
+        vm.awaitState { it.portfolio.totalMarketValue == 200_00L }
+
+        vm.updatePrice("VTI", 123_45L)
+        assertTrue(vm.awaitState { it.portfolio.holdings.single().isManualPrice }.portfolio.holdings.single().isManualPrice)
+        assertEquals(setOf("VTI"), investments.getManuallyPricedSymbols())
+
+        vm.useQuotesAgain("VTI")
+        val after = vm.awaitState { !it.portfolio.holdings.single().isManualPrice && it.portfolio.totalMarketValue == 122_50L }
+        assertEquals(122_50L, after.portfolio.totalMarketValue)
+    }
+
+    @Test
     fun `lot changes through the view model update the holding totals`() = runTest {
         val id = hold(database.insertAccountRow(), "VTI", shares = 0.0, cost = 0L, price = 10_00L)
         val vm = viewModel()

@@ -97,7 +97,9 @@ data class HoldingWithPrice(
     val currentPrice: Long?,  // in cents, null if no price available
     val accountName: String,
     /** Loss disallowed by wash sales and carried in this holding's lots' basis (TODO 3.6), in cents. */
-    val washSaleAdjustment: Long = 0
+    val washSaleAdjustment: Long = 0,
+    /** The price was typed in by hand, so automatic quotes skip this symbol until cleared (TODO 0.44a). */
+    val isManualPrice: Boolean = false
 ) {
     /** The holding's tax basis: what was paid plus any wash-sale adjustment, in cents. */
     val adjustedCostBasis: Long get() = holding.costBasis + washSaleAdjustment

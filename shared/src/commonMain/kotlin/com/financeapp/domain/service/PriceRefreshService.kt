@@ -110,6 +110,15 @@ class PriceRefreshService(
         }
     }
 
+    /** "Use quotes again" on [symbol] (TODO 0.44a): see [QuoteRepository.useQuotesAgain]. */
+    suspend fun useQuotesAgain(symbol: String): Result<Unit> = try {
+        quoteRepository.useQuotesAgain(symbol).map { }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     /**
      * Get time since last refresh in minutes
      */

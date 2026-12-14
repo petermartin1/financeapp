@@ -274,6 +274,21 @@ class DatabaseDriverFactoryTest {
     }
 
     @Test
+    fun `an older database gets the manual price table, with no symbol marked manual`() { // TODO 0.44a
+        val table = com.financeapp.db.schema.ManualPriceSymbols
+        val db = open()
+        transaction(db) { exec("DROP TABLE ${table.tableName}") }
+        assertTrue(db.columnNames(table.tableName).isEmpty())
+
+        val reopened = open()
+        assertTrue(listOf("symbol", "set_at").all { it in reopened.columnNames(table.tableName) })
+        val manual = kotlinx.coroutines.runBlocking {
+            com.financeapp.data.repository.InvestmentRepositoryImpl(reopened).getManuallyPricedSymbols()
+        }
+        assertTrue(manual.isEmpty())
+    }
+
+    @Test
     fun `an older database gets the category tax flag, off for existing categories`() {
         val db = open()
         transaction(db) {

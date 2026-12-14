@@ -6,6 +6,7 @@ import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.LotSales
+import com.financeapp.db.schema.ManualPriceSymbols
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.SecurityPrices
@@ -81,6 +82,7 @@ class InvestmentRepositoryImpl(
                 val wash = getHoldingWashAdjustments()
                 withContext(ioDispatcher) {
                     transaction(database) {
+                        val manual = manuallyPricedSymbols()
                         // Join Holdings with Accounts (innerJoin since every holding must have an account)
                         Holdings
                             .innerJoin(Accounts, { accountId }, { Accounts.id })
@@ -100,7 +102,8 @@ class InvestmentRepositoryImpl(
                                     holding = holding,
                                     currentPrice = latestPrice,
                                     accountName = row[Accounts.name],
-                                    washSaleAdjustment = wash[holding.id] ?: 0L
+                                    washSaleAdjustment = wash[holding.id] ?: 0L,
+                                    isManualPrice = holding.symbol in manual
                                 )
                             }
                     }
@@ -182,6 +185,8 @@ class InvestmentRepositoryImpl(
                 // Shares and cost basis are derived from the lots; writing the caller's copy would
                 // roll back lot changes made since it was read (TODO 0.40).
             }
+            // Renaming the symbol away may leave the old one held nowhere (TODO 0.44a).
+            pruneOrphanManualPrices()
         }
         notifyHoldingsChanged()
     }
@@ -194,6 +199,8 @@ class InvestmentRepositoryImpl(
             DividendEvents.deleteWhere { DividendEvents.holdingId eq id.toInt() }
             // Then delete the holding
             Holdings.deleteWhere { Holdings.id eq id.toInt() }
+            // A symbol bought again later starts on quotes, not a forgotten manual price (TODO 0.44a).
+            pruneOrphanManualPrices()
         }
         notifyHoldingsChanged()
     }
@@ -695,33 +702,76 @@ class InvestmentRepositoryImpl(
     }
 
     override suspend fun updatePrice(symbol: String, price: Long, date: Long, previousClose: Long?): Unit = withContext(ioDispatcher) {
-        // One row per symbol per local day: the 15-minute auto-refresh overwrites today's price
-        // instead of adding ~96 rows/day, and the previous row is then the prior day's close,
-        // which is what "day change" compares against (H10).
+        transaction(database) { writePrice(symbol, price, date, previousClose) }
+        notifyPricesChanged()
+    }
+
+    /**
+     * One row per symbol per local day: the 15-minute auto-refresh overwrites today's price
+     * instead of adding ~96 rows/day, and the previous row is then the prior day's close,
+     * which is what "day change" compares against (H10). Call inside a transaction.
+     */
+    private fun writePrice(symbol: String, price: Long, date: Long, previousClose: Long?) {
         val tz = TimeZone.currentSystemDefault()
         val dayStart = Instant.fromEpochMilliseconds(date).toLocalDateTime(tz).date.atStartOfDayIn(tz).toEpochMilliseconds()
-        transaction(database) {
-            // Insert or update security price
-            val existing = SecurityPrices
-                .selectAll().where { (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq dayStart) }
-                .singleOrNull()
+        val existing = SecurityPrices
+            .selectAll().where { (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq dayStart) }
+            .singleOrNull()
 
-            if (existing != null) {
-                SecurityPrices.update({
-                    (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq dayStart)
-                }) {
-                    it[SecurityPrices.price] = price
-                    if (previousClose != null) it[SecurityPrices.previousClose] = previousClose
-                }
+        if (existing != null) {
+            SecurityPrices.update({
+                (SecurityPrices.symbol eq symbol) and (SecurityPrices.date eq dayStart)
+            }) {
+                it[SecurityPrices.price] = price
+                if (previousClose != null) it[SecurityPrices.previousClose] = previousClose
+            }
+        } else {
+            SecurityPrices.insert {
+                it[SecurityPrices.symbol] = symbol
+                it[SecurityPrices.date] = dayStart
+                it[SecurityPrices.price] = price
+                it[SecurityPrices.previousClose] = previousClose
+            }
+        }
+    }
+
+    override suspend fun setManualPrice(symbol: String, price: Long, date: Long): Unit = withContext(ioDispatcher) {
+        transaction(database) {
+            writePrice(symbol, price, date, previousClose = null)
+            val now = Clock.System.now().toEpochMilliseconds()
+            val flagged = ManualPriceSymbols.selectAll().where { ManualPriceSymbols.symbol eq symbol }.any()
+            if (flagged) {
+                ManualPriceSymbols.update({ ManualPriceSymbols.symbol eq symbol }) { it[setAt] = now }
             } else {
-                SecurityPrices.insert {
-                    it[SecurityPrices.symbol] = symbol
-                    it[SecurityPrices.date] = dayStart
-                    it[SecurityPrices.price] = price
-                    it[SecurityPrices.previousClose] = previousClose
+                ManualPriceSymbols.insert {
+                    it[ManualPriceSymbols.symbol] = symbol
+                    it[setAt] = now
                 }
             }
         }
+        notifyPricesChanged()
+    }
+
+    override suspend fun updateQuotedPrice(symbol: String, price: Long, date: Long, previousClose: Long?): Boolean =
+        withContext(ioDispatcher) {
+            val stored = transaction(database) {
+                if (ManualPriceSymbols.selectAll().where { ManualPriceSymbols.symbol eq symbol }.any()) {
+                    false
+                } else {
+                    writePrice(symbol, price, date, previousClose)
+                    true
+                }
+            }
+            if (stored) notifyPricesChanged()
+            stored
+        }
+
+    override suspend fun getManuallyPricedSymbols(): Set<String> = withContext(ioDispatcher) {
+        transaction(database) { manuallyPricedSymbols() }
+    }
+
+    override suspend fun clearManualPrice(symbol: String): Unit = withContext(ioDispatcher) {
+        transaction(database) { ManualPriceSymbols.deleteWhere { ManualPriceSymbols.symbol eq symbol } }
         notifyPricesChanged()
     }
 
@@ -1033,4 +1083,18 @@ class InvestmentRepositoryImpl(
         fun formatShares(shares: Double): String =
             java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }
+}
+
+/** Symbols whose price was set by hand (TODO 0.44a). Call inside a transaction. */
+internal fun manuallyPricedSymbols(): Set<String> =
+    ManualPriceSymbols.selectAll().map { it[ManualPriceSymbols.symbol] }.toSet()
+
+/**
+ * Drops the manual-price flag of every symbol no holding holds any more (TODO 0.44a), so buying
+ * it again later starts on quotes. Call inside a transaction, after deleting or renaming holdings.
+ */
+internal fun pruneOrphanManualPrices() {
+    val held = Holdings.select(Holdings.symbol).map { it[Holdings.symbol] }.toSet()
+    val orphaned = manuallyPricedSymbols() - held
+    if (orphaned.isNotEmpty()) ManualPriceSymbols.deleteWhere { ManualPriceSymbols.symbol inList orphaned }
 }

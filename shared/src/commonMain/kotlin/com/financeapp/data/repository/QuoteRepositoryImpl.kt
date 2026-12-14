@@ -4,6 +4,7 @@ import com.financeapp.data.quotes.HistoricalPrice
 import com.financeapp.data.quotes.StockQuote
 import com.financeapp.data.quotes.YahooFinanceClient
 import com.financeapp.domain.repository.InvestmentRepository
+import com.financeapp.domain.repository.ManualPriceException
 import com.financeapp.domain.repository.QuoteRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -24,9 +25,10 @@ class QuoteRepositoryImpl(
     }
 
     override suspend fun refreshAllPrices(): Map<String, Result<StockQuote>> = withContext(Dispatchers.IO) {
-        // Get all unique symbols from holdings
+        // Get all unique symbols from holdings, leaving out those priced by hand (TODO 0.44a)
         val holdings = investmentRepository.getAllHoldings()
-        val symbols = holdings.map { it.symbol }.distinct()
+        val manual = investmentRepository.getManuallyPricedSymbols()
+        val symbols = holdings.map { it.symbol }.distinct().filterNot { it in manual }
 
         if (symbols.isEmpty()) {
             return@withContext emptyMap()
@@ -35,31 +37,44 @@ class QuoteRepositoryImpl(
         // Fetch quotes
         val quotes = yahooFinanceClient.getQuotes(symbols)
 
-        // Update database for successful fetches
+        // Update database for successful fetches. A symbol priced by hand while its quote was in
+        // flight is not overwritten, and drops out of the results: it was skipped, not updated.
         val now = Clock.System.now().toEpochMilliseconds()
+        val skipped = mutableSetOf<String>()
         quotes.forEach { (symbol, result) ->
             result.onSuccess { quote ->
-                investmentRepository.updatePrice(symbol, quote.price, now, quote.previousClose)
+                if (!investmentRepository.updateQuotedPrice(symbol, quote.price, now, quote.previousClose)) skipped += symbol
             }
         }
+        val results = quotes - skipped
 
         // Update last refresh time if at least one succeeded
-        if (quotes.values.any { it.isSuccess }) {
+        if (results.values.any { it.isSuccess }) {
             setLastRefreshTime(now)
         }
 
-        quotes
+        results
     }
 
     override suspend fun refreshPrice(symbol: String): Result<StockQuote> = withContext(Dispatchers.IO) {
+        if (symbol in investmentRepository.getManuallyPricedSymbols()) {
+            return@withContext Result.failure(ManualPriceException(symbol))
+        }
         val result = yahooFinanceClient.getQuote(symbol)
 
-        result.onSuccess { quote ->
-            val now = Clock.System.now().toEpochMilliseconds()
-            investmentRepository.updatePrice(symbol, quote.price, now, quote.previousClose)
-        }
+        result.fold(
+            onSuccess = { quote ->
+                val now = Clock.System.now().toEpochMilliseconds()
+                if (investmentRepository.updateQuotedPrice(symbol, quote.price, now, quote.previousClose)) result
+                else Result.failure(ManualPriceException(symbol)) // priced by hand while in flight
+            },
+            onFailure = { result }
+        )
+    }
 
-        result
+    override suspend fun useQuotesAgain(symbol: String): Result<StockQuote> = withContext(Dispatchers.IO) {
+        investmentRepository.clearManualPrice(symbol)
+        refreshPrice(symbol)
     }
 
     override suspend fun fetchPriceHistory(symbol: String, days: Int): Result<List<HistoricalPrice>> =

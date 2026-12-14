@@ -47,6 +47,10 @@ class HoldingDetailViewModel(
     private val _dividends = MutableStateFlow<List<DividendEvent>>(emptyList())
     val dividends: StateFlow<List<DividendEvent>> = _dividends.asStateFlow()
 
+    // The holding's price was typed in by hand, so quotes skip it until "Use quotes again" (TODO 0.44a).
+    private val _isManualPrice = MutableStateFlow(false)
+    val isManualPrice: StateFlow<Boolean> = _isManualPrice.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -106,7 +110,9 @@ class HoldingDetailViewModel(
         _error.value = null
 
         try {
-            _holding.value = investmentRepository.getHoldingById(holdingId)
+            val holding = investmentRepository.getHoldingById(holdingId)
+            _holding.value = holding
+            _isManualPrice.value = holding != null && holding.symbol in investmentRepository.getManuallyPricedSymbols()
 
             // Load holding performance (null while the holding has no price)
             val performance = performanceRepository.getHoldingPerformance(holdingId)
@@ -171,6 +177,18 @@ class HoldingDetailViewModel(
                 .onFailure { exception ->
                     _error.value = com.financeapp.ui.error.ErrorMessages.describe(exception, "Couldn't refresh the price. Check your internet connection and the ticker symbol, then try again.")
                 }
+        }
+    }
+
+    /** Lets automatic quotes price this holding's symbol again and fetches its quote now (TODO 0.44a). */
+    fun useQuotesAgain() {
+        viewModelScope.launch {
+            val symbol = _holding.value?.symbol ?: _holdingPerformance.value?.symbol ?: return@launch
+            priceRefreshService.useQuotesAgain(symbol)
+                .onFailure { exception ->
+                    _error.value = com.financeapp.ui.error.ErrorMessages.describe(exception, "Couldn't get a quote. Check your internet connection and the ticker symbol, then try again.")
+                }
+            // The cleared flag and any new price reload the details through the change feed.
         }
     }
 
