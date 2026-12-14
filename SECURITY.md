@@ -220,8 +220,11 @@ The OFX protocol has inherent security limitations that users and developers sho
 
 If you discover a security vulnerability:
 
-1. **Do NOT** open a public GitHub issue
-2. Email security concerns to: [Add contact email]
+1. **Do NOT** open a public GitHub issue, pull request or discussion.
+2. Report it privately through GitHub: on the repository's **Security** tab choose
+   **Report a vulnerability** (or go to
+   https://github.com/petermartin1/financeapp/security/advisories/new). Only the maintainer
+   can see the report.
 3. Include:
    - Description of the vulnerability
    - Steps to reproduce
