@@ -58,6 +58,7 @@ fun createTestDatabase(): Database {
             SavedSearches,
             AlertThresholds,
             HiddenAlerts,
+            CsvLayouts,
             SchemaMigrations   // as in production (DatabaseDriverFactory)
         )
     }
@@ -75,6 +76,7 @@ fun Database.clearAllTables() {
     transaction(this) {
         // Drop tables in reverse order to handle foreign key constraints
         SchemaUtils.drop(
+            CsvLayouts,
             HiddenAlerts,
             AlertThresholds,
             SavedSearches,
@@ -146,7 +148,8 @@ fun Database.clearAllTables() {
             SymbolAssetClasses,
             SavedSearches,
             AlertThresholds,
-            HiddenAlerts
+            HiddenAlerts,
+            CsvLayouts
         )
     }
 }

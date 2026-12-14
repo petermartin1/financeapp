@@ -47,6 +47,7 @@ class ImportTestStack(val database: Database, dispatcher: CoroutineDispatcher) {
         SubscriptionDetector(),
         dispatcher
     )
+    val csvLayoutRepository = com.financeapp.data.repository.CsvLayoutRepositoryImpl(database, dispatcher)
     val importRepository = ImportRepository(
         transactionRepository = transactionRepository,
         payeeRepository = payeeRepository,

@@ -2,7 +2,7 @@ package com.financeapp.ui.fileimport
 
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
-import com.financeapp.data.fileimport.CsvImportConfig
+import com.financeapp.data.fileimport.CsvField
 import com.financeapp.data.fileimport.DateFormat
 import com.financeapp.data.fileimport.ImportSummary
 import com.financeapp.domain.categorize.CategoryModelStore
@@ -73,6 +73,7 @@ class ImportViewModelTest {
             tagRepository = stack.tagRepository,
             payeeMatcher = stack.payeeMatcher,
             categoryPredictionService = CategoryPredictionService(CategoryModelStore(trainingData = { emptyList() })),
+            csvLayoutRepository = stack.csvLayoutRepository,
             fileDispatcher = dispatcher
         )
         advanceUntilIdle()
@@ -150,43 +151,45 @@ class ImportViewModelTest {
     }
 
     @Test
-    fun `the Chase preset reads the Chase column layout`() = runTest(dispatcher) {
+    fun `a Chase CSV is mapped from its headers and keeps its signs`() = runTest(dispatcher) {
         open()
         preview(
             "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n01/15/2024,01/16/2024,UBER,Travel,Sale,-23.10,\n",
-            ImportFormat.CSV_CHASE
+            ImportFormat.CSV
         )
-        assertEquals(listOf("UBER"), state.previewTransactions.map { it.name })
+        assertEquals(listOf("UBER" to -2310L), state.previewTransactions.map { it.name to it.amount })
         assertEquals(LocalDate(2024, 1, 15), state.previewTransactions.single().date)
     }
 
     @Test
-    fun `the Citi preset reads separate debit and credit columns`() = runTest(dispatcher) {
+    fun `a Citi CSV is mapped to separate debit and credit columns`() = runTest(dispatcher) {
         open()
         preview(
             "Status,Date,Description,Debit,Credit\nCleared,01/15/2024,STORE,12.00,\nCleared,01/16/2024,PAYMENT,,500.00\n",
-            ImportFormat.CSV_CITI
+            ImportFormat.CSV
         )
         assertEquals(listOf(-1200L, 50_000L), state.previewTransactions.map { it.amount })
     }
 
     @Test
-    fun `the generic CSV preset reads date, amount, description`() = runTest(dispatcher) {
+    fun `a generic CSV is mapped from its Date, Amount and Description headers`() = runTest(dispatcher) {
         open()
-        preview("Date,Amount,Description\n01/15/2024,-9.99,Spotify\n", ImportFormat.CSV_GENERIC)
+        preview("Date,Amount,Description\n01/15/2024,-9.99,Spotify\n", ImportFormat.CSV)
         assertEquals(listOf("Spotify" to -999L), state.previewTransactions.map { it.name to it.amount })
     }
 
     @Test
-    fun `a custom CSV mapping is used for preview and refresh re-reads the same file with new settings`() = runTest(dispatcher) {
+    fun `a CSV's chosen columns drive the preview and refresh re-reads the same file`() = runTest(dispatcher) {
         open()
-        val custom = CsvImportConfig(headerRows = 0, dateColumn = 2, amountColumn = 0, descriptionColumn = 1,
-            dateFormat = DateFormat.YYYY_MM_DD)
-        vm.updateCsvConfig(custom)
-        preview("25.00,Gym,2024-01-31\n", ImportFormat.CSV_CUSTOM)
+        preview("25.00,Gym,2024-01-31\n", ImportFormat.CSV)
+        vm.setCsvColumn(CsvField.DATE, 2)
+        vm.setCsvColumn(CsvField.AMOUNT, 0)
+        vm.setCsvColumn(CsvField.DESCRIPTION, 1)
+        advanceUntilIdle()
+        assertEquals(DateFormat.YYYY_MM_DD, state.csvMapping?.mapping?.dateFormat)
         assertEquals(listOf(2500L), state.previewTransactions.map { it.amount })
 
-        vm.updateCsvConfig(custom.copy(invertAmount = true))
+        vm.setCsvFlipSigns(true)
         vm.refreshPreview()
         advanceUntilIdle()
 
@@ -499,7 +502,8 @@ class ImportViewModelTest {
         // A second screen instance on which no account has been chosen.
         val noAccountVm = ImportViewModel(
             stack.importRepository, stack.accountRepository, stack.payeeRepository, stack.categoryRepository,
-            stack.tagRepository, stack.payeeMatcher, CategoryPredictionService(CategoryModelStore({ emptyList() }))
+            stack.tagRepository, stack.payeeMatcher, CategoryPredictionService(CategoryModelStore({ emptyList() })),
+            stack.csvLayoutRepository
         )
         noAccountVm.importFile(qif("Coffee" to "-4.50"))
         advanceUntilIdle()
@@ -511,7 +515,7 @@ class ImportViewModelTest {
     @Test
     fun `a direct import of an unreadable file shows the error`() = runTest(dispatcher) {
         open()
-        vm.selectFormat(ImportFormat.CSV_GENERIC)
+        vm.selectFormat(ImportFormat.CSV)
         vm.importFile("")
         advanceUntilIdle()
 
@@ -681,14 +685,14 @@ class ImportViewModelTest {
     }
 
     @Test
-    fun `a dropped csv uses the csv mapping already chosen`() = runTest(dispatcher) {
+    fun `a dropped csv is mapped from its header row`() = runTest(dispatcher) {
         open()
-        vm.selectFormat(ImportFormat.CSV_CUSTOM)
+        vm.selectFormat(ImportFormat.QIF)
 
         vm.previewDroppedFiles(listOf(dropped("activity.csv", "Date,Amount,Description\n01/15/2024,-5.00,Coffee\n")))
         advanceUntilIdle()
 
-        assertEquals(ImportFormat.CSV_CUSTOM, state.selectedFormat)
+        assertEquals(ImportFormat.CSV, state.selectedFormat)
         assertEquals(listOf("Coffee"), state.previewTransactions.map { it.name })
     }
 

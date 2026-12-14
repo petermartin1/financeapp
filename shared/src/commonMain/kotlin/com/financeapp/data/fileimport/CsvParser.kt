@@ -2,6 +2,8 @@ package com.financeapp.data.fileimport
 
 import kotlinx.datetime.LocalDate
 
+private const val BYTE_ORDER_MARK = '\uFEFF'
+
 class CsvParser {
 
     fun parse(
@@ -14,7 +16,7 @@ class CsvParser {
         return try {
             // Tokenize the whole document so quoted fields may contain commas and newlines
             // (RFC 4180), rather than splitting on physical lines first.
-            val rows = parseCsvRows(content)
+            val rows = readRows(content)
 
             if (rows.isEmpty()) {
                 return Result.failure(ImportError.ParseError("Empty CSV file"))
@@ -49,7 +51,8 @@ class CsvParser {
         val date = parseDate(dateStr, config.dateFormat) ?: return null
         // Drop the row when the amount can't be parsed rather than silently importing $0.00.
         val amount = if (config.creditColumn != null) {
-            parseDebitCredit(amountStr, columns.getOrNull(config.creditColumn)) ?: return null
+            val signed = parseDebitCredit(amountStr, columns.getOrNull(config.creditColumn)) ?: return null
+            if (config.invertAmount) -signed else signed
         } else {
             parseAmount(amountStr, config) ?: return null
         }
@@ -67,10 +70,11 @@ class CsvParser {
     }
 
     /**
-     * Splits the entire CSV document into rows of fields, honoring quoted fields that contain
-     * commas, escaped quotes (""), and embedded newlines. Fully-empty rows are dropped.
+     * Splits the CSV document into rows of fields, honoring quoted fields that contain commas,
+     * escaped quotes (""), and embedded newlines. Fully-empty rows are dropped, as is a leading
+     * byte-order mark. With [limit], stops once that many non-empty rows have been read.
      */
-    private fun parseCsvRows(content: String): List<List<String>> {
+    fun readRows(content: String, limit: Int = Int.MAX_VALUE): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         var currentRow = mutableListOf<String>()
         val field = StringBuilder()
@@ -83,11 +87,14 @@ class CsvParser {
         }
         fun endRow() {
             endField()
-            rows.add(currentRow)
+            if (currentRow.any { it.isNotEmpty() }) rows.add(currentRow)
             currentRow = mutableListOf()
         }
 
-        while (i < content.length) {
+        // A UTF-8 byte-order mark (common in Windows exports) is not part of the first header.
+        if (content.startsWith(BYTE_ORDER_MARK)) i = 1
+
+        while (i < content.length && rows.size < limit) {
             val char = content[i]
             when {
                 inQuotes -> when {
@@ -107,37 +114,12 @@ class CsvParser {
             i++
         }
         // Flush the trailing field/row (file may not end with a newline).
-        endRow()
+        if (rows.size < limit) endRow()
 
-        return rows.filter { row -> row.any { it.isNotEmpty() } }
+        return rows
     }
 
-    private fun parseDate(dateStr: String, format: DateFormat): LocalDate? {
-        val cleaned = dateStr.trim()
-        return try {
-            when (format) {
-                DateFormat.MM_DD_YYYY -> {
-                    val parts = cleaned.split("/", "-")
-                    if (parts.size != 3) return null
-                    LocalDate(normalizeYear(parts[2]), parts[0].toInt(), parts[1].toInt())
-                }
-                DateFormat.DD_MM_YYYY -> {
-                    val parts = cleaned.split("/", "-")
-                    if (parts.size != 3) return null
-                    LocalDate(normalizeYear(parts[2]), parts[1].toInt(), parts[0].toInt())
-                }
-                DateFormat.YYYY_MM_DD -> {
-                    val parts = cleaned.split("/", "-")
-                    if (parts.size != 3) return null
-                    LocalDate(normalizeYear(parts[0]), parts[1].toInt(), parts[2].toInt())
-                }
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun normalizeYear(token: String): Int = expandYear(token)
+    private fun parseDate(dateStr: String, format: DateFormat): LocalDate? = CsvDates.parse(dateStr, format)
 
     /**
      * Separate Debit/Credit columns: exactly one is filled per row. The column decides the sign
@@ -167,9 +149,10 @@ data class CsvImportConfig(
     val descriptionColumn: Int,
     val memoColumn: Int? = null,
     val dateFormat: DateFormat = DateFormat.MM_DD_YYYY,
-    val invertAmount: Boolean = false,  // Some banks show debits as positive
+    val invertAmount: Boolean = false,  // Some banks show debits as positive ("Flip signs")
     // When set, [amountColumn] is the Debit (outflow) column and this is the Credit (inflow)
-    // column; [invertAmount] is ignored because each column fixes its own sign.
+    // column. Each column fixes its sign (debit negative, credit positive); [invertAmount] then
+    // flips the result, for a file whose columns are labelled the other way round.
     val creditColumn: Int? = null
 )
 
@@ -177,33 +160,4 @@ enum class DateFormat {
     MM_DD_YYYY,  // 12/31/2024
     DD_MM_YYYY,  // 31/12/2024
     YYYY_MM_DD   // 2024-12-31
-}
-
-// Preset configurations for common banks
-object CsvPresets {
-    val CHASE_CREDIT = CsvImportConfig(
-        headerRows = 1,
-        dateColumn = 0,
-        descriptionColumn = 2,
-        amountColumn = 5,
-        dateFormat = DateFormat.MM_DD_YYYY,
-        invertAmount = true  // Chase shows debits as positive
-    )
-
-    val CITI_CREDIT = CsvImportConfig(
-        headerRows = 1,
-        dateColumn = 1,
-        descriptionColumn = 2,
-        amountColumn = 3,  // Debit column
-        creditColumn = 4,  // Credit column (payments/refunds)
-        dateFormat = DateFormat.MM_DD_YYYY
-    )
-
-    val GENERIC = CsvImportConfig(
-        headerRows = 1,
-        dateColumn = 0,
-        amountColumn = 1,
-        descriptionColumn = 2,
-        dateFormat = DateFormat.MM_DD_YYYY
-    )
 }

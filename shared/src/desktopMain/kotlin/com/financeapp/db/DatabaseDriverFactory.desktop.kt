@@ -84,6 +84,7 @@ actual class DatabaseDriverFactory(
                 // Created on existing databases too: create() skips tables that already exist.
                 AlertThresholds,
                 HiddenAlerts,
+                CsvLayouts,
                 SchemaMigrations
             )
         }
