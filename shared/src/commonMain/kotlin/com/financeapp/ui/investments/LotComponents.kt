@@ -253,8 +253,17 @@ fun LotRow(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Cost Basis", style = MaterialTheme.typography.labelSmall)
-                    Text(formatHoldingCurrency(lot.costBasis), style = MaterialTheme.typography.bodyMedium)
+                    Text(formatHoldingCurrency(analytics.adjustedCostBasis), style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+            if (analytics.washSaleAdjustment != 0L) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Includes ${formatHoldingCurrency(analytics.washSaleAdjustment)} wash-sale adjustment" +
+                        (analytics.washHoldingStart?.let { "; holding period from ${formatLocalDate(it)}" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             analytics.marketValue?.let { marketValue ->

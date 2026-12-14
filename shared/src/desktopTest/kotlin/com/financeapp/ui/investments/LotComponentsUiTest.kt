@@ -2,6 +2,7 @@ package com.financeapp.ui.investments
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -54,6 +55,25 @@ class LotComponentsUiTest {
         compose.onNodeWithText("$150.00").assertExists()
         compose.onNodeWithText("$200.00").assertExists()
         compose.onNodeWithText("+$50.00 +33.33%").assertExists()
+    }
+
+    @Test
+    fun lotRowWithAWashSaleAdjustmentShowsTheAdjustedBasisAndWhy() {
+        val adjusted = LotAnalytics(
+            lot(cost = 800_00L, shares = 10.0), 900_00L, -100_00L, -10.0,
+            washSaleAdjustment = 200_00L, washHoldingStart = LocalDate(2025, 1, 11)
+        )
+        compose.setContent { MaterialTheme { LotRow(adjusted, onEdit = {}, onDelete = {}) } }
+
+        compose.onNodeWithText("$1,000.00").assertExists()
+        compose.onNodeWithText("Includes $200.00 wash-sale adjustment; holding period from January 11, 2025").assertExists()
+        compose.onNodeWithText("-$100.00 -10.00%").assertExists()
+    }
+
+    @Test
+    fun lotRowWithoutAnAdjustmentSaysNothingAboutWashSales() {
+        compose.setContent { MaterialTheme { LotRow(LotAnalytics(lot(), 200_00L, 50_00L, 33.333), onEdit = {}, onDelete = {}) } }
+        compose.onAllNodesWithText("wash-sale", substring = true).assertCountEquals(0)
     }
 
     @Test

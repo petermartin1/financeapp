@@ -56,31 +56,34 @@ class HoldingDetailViewModel(
     private val _lots = MutableStateFlow<List<HoldingLot>>(emptyList())
     val lots: StateFlow<List<HoldingLot>> = _lots.asStateFlow()
 
-    val lotAnalytics: StateFlow<List<LotAnalytics>> =
-        combine(_lots, _holdingPerformance) { lots, performance ->
-            val currentPrice = performance?.currentPrice
-            lots.map { lot ->
-                val marketValue = currentPrice?.let { kotlin.math.round(lot.shares * it).toLong() }
-                val gainLoss = marketValue?.minus(lot.costBasis)
-                val percent = if (gainLoss != null && lot.costBasis != 0L) {
-                    (gainLoss.toDouble() / lot.costBasis) * 100
-                } else null
-                LotAnalytics(
-                    lot = lot,
-                    marketValue = marketValue,
-                    gainLoss = gainLoss,
-                    gainLossPercent = percent
+    /** Sales recorded for this holding, newest first (TODO 3.1). */
+    val sales: StateFlow<List<LotSale>> = investmentRepository.getSales(holdingId)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * Wash-sale adjustments on held lots, by lot id (TODO 3.6), worked out again whenever this
+     * holding's lots or sales change. A loss sale in another holding of the same symbol (another
+     * account) also counts; that holding's change reloads the lots here via the change feed.
+     */
+    private val washAdjustments: StateFlow<Map<Long, com.financeapp.domain.reporting.HeldLotWashAdjustment>> =
+        combine(_lots, sales) { _, _ -> Unit }
+            .mapLatest {
+                com.financeapp.domain.reporting.heldLotWashAdjustments(
+                    investmentRepository.getAllSales(),
+                    investmentRepository.getAllHeldLots()
                 )
             }
+            .catch { emit(emptyMap()) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val lotAnalytics: StateFlow<List<LotAnalytics>> =
+        combine(_lots, _holdingPerformance, washAdjustments) { lots, performance, wash ->
+            buildLotAnalytics(lots, performance?.currentPrice, wash)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
-
-    /** Sales recorded for this holding, newest first (TODO 3.1). */
-    val sales: StateFlow<List<LotSale>> = investmentRepository.getSales(holdingId)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val isRefreshing: StateFlow<Boolean> = priceRefreshService.isRefreshing
 

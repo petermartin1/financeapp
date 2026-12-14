@@ -70,9 +70,17 @@ data class HeldLot(
 data class LotAnalytics(
     val lot: HoldingLot,
     val marketValue: Long?,
+    /** Market value minus [adjustedCostBasis]; null without a price. */
     val gainLoss: Long?,
-    val gainLossPercent: Double?
-)
+    val gainLossPercent: Double?,
+    /** Loss disallowed by a wash sale and carried in this lot's basis (TODO 3.6), in cents; 0 when none. */
+    val washSaleAdjustment: Long = 0,
+    /** Where the adjusted shares' holding period starts, when a wash sale carried one over. */
+    val washHoldingStart: LocalDate? = null
+) {
+    /** The lot's tax basis: what was paid plus any wash-sale adjustment, in cents. */
+    val adjustedCostBasis: Long get() = lot.costBasis + washSaleAdjustment
+}
 
 data class SecurityPrice(
     val id: Long = 0,

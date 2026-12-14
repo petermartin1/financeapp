@@ -91,8 +91,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **3.6 Low — Capital-gains report follow-ups (after 3.2).** Reports > Capital Gains
       lists each lot sale by tax year with wash-sale adjustments (code W, same symbol bought within
       30 days in any account), its Form 8949 box (A/B/D/E from a per-sale "basis reported" flag,
-      off by default), and CSV and TXF v042 exports. Not done: the wash-sale basis and holding
-      period show only in the report, not on the lot in Manage Lots or in holding cost/gain; the
+      off by default), and CSV and TXF v042 exports. A held replacement lot shows its adjusted
+      basis, the adjustment and the carried-over holding period in Manage Lots, and its gain (and the
+      holding detail's Lots totals) uses that basis. Not done: the holding-level cost and gain (the
+      Investments list, portfolio totals and Performance) still use the unadjusted cost; the
       covered flag is per sale, not set on the lot or read from an imported 1099-B; boxes C/F (no
       1099-B); IRA repurchases (loss permanently disallowed) and "substantially identical" beyond
       the same symbol.
@@ -127,8 +129,8 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       is alerted as overspent once spending this year passes the annual amount (running ahead
       of pace is shown, not alerted). Budget CSV export gains a Period column.
 - [x] **4.7 Low — Alert settings.** Done: per-account low-balance thresholds (Settings > Alert
-      settings, default $100) and Snooze 7d / Dismiss on each dashboard alert, persisted in the
-      preferences store. Remaining follow-up: make the 7-day bill window configurable.
+      settings, default $100) and Snooze 7d / Dismiss on each dashboard alert, stored in the
+      encrypted database. Remaining follow-up: make the 7-day bill window configurable.
 
 ## 5. Transactions, import and search
 

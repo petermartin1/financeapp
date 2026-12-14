@@ -1,6 +1,7 @@
 package com.financeapp.ui.investments
 
 import com.financeapp.test.setTestMain
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.InvestmentRepositoryImpl
 import com.financeapp.data.repository.PerformanceRepositoryImpl
@@ -113,6 +114,26 @@ class HoldingDetailViewModelIntegrationTest {
         assertEquals(listOf(50_00L, -20_00L), analytics.map { it.gainLoss })
         assertEquals(33.333333333, analytics[0].gainLossPercent!!, 1e-6)
         assertEquals(-16.666666667, analytics[1].gainLossPercent!!, 1e-6)
+    }
+
+    @Test
+    fun `a lot bought back within 30 days of a loss sale carries the disallowed loss`() = runTest {
+        val jan2 = LocalDate(2025, 1, 2).toStoredMillis()
+        val mar1 = LocalDate(2025, 3, 1).toStoredMillis()
+        val mar10 = LocalDate(2025, 3, 10).toStoredMillis()
+        val account = database.insertAccountRow()
+        val first = investments.addHoldingPurchase(account, "VTI", "VTI", 10.0, 1_000_00L, jan2, null, null)
+        investments.sellShares(first, 10.0, 800_00L, mar1)            // $200 loss
+        val id = investments.addHoldingPurchase(account, "VTI", "VTI", 10.0, 800_00L, mar10, null, null)
+        investments.updatePrice("VTI", 90_00L, System.currentTimeMillis())
+
+        val vm = viewModel(id)
+        val lot = awaitValue(vm.lotAnalytics) { list -> list.singleOrNull()?.let { it.marketValue != null && it.washSaleAdjustment != 0L } == true }.single()
+
+        assertEquals(200_00L, lot.washSaleAdjustment)
+        assertEquals(1_000_00L, lot.adjustedCostBasis)
+        assertEquals(-100_00L, lot.gainLoss)              // $900 value against $1,000 adjusted basis
+        assertEquals(LocalDate(2025, 1, 11), lot.washHoldingStart)
     }
 
     @Test

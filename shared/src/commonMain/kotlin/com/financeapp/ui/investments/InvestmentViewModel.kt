@@ -296,4 +296,11 @@ class InvestmentViewModel(
             priceRefreshService.refreshPrices()
         }
     }
+
+    /** The wash-sale adjustment on each held lot that carries one, by lot id (TODO 3.6). */
+    suspend fun washSaleAdjustments(): Map<Long, com.financeapp.domain.reporting.HeldLotWashAdjustment> =
+        com.financeapp.domain.reporting.heldLotWashAdjustments(
+            investmentRepository.getAllSales(),
+            investmentRepository.getAllHeldLots()
+        )
 }
