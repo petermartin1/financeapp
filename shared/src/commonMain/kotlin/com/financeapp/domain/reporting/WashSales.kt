@@ -89,7 +89,44 @@ fun realizedGainsWithWashSales(
     sales: List<LotSale>,
     heldLots: List<HeldLot>,
     accountNames: Map<Long, String>
-): List<RealizedGain> {
+): List<RealizedGain> = replayWashSales(sales, heldLots, accountNames).first
+
+/**
+ * The wash-sale adjustment still on a held lot's shares (TODO 3.6): the disallowed losses added to
+ * the basis of [shares] of its shares, and where their holding period starts.
+ */
+data class HeldLotWashAdjustment(
+    /** How many of the lot's shares carry an adjustment. */
+    val shares: Double,
+    /** The disallowed loss added to those shares' basis, in cents. */
+    val adjustment: Long,
+    /** The earliest holding-period start among the adjusted shares (carried over from the sold ones). */
+    val holdingStart: LocalDate
+)
+
+/**
+ * For each lot in [heldLots] that still carries a wash-sale adjustment, that adjustment, keyed by
+ * lot id. It is what [realizedGainsWithWashSales] would add to the basis if those shares were sold
+ * now, so the holding screens agree with the capital-gains report. Lots with none are left out.
+ */
+fun heldLotWashAdjustments(sales: List<LotSale>, heldLots: List<HeldLot>): Map<Long, HeldLotWashAdjustment> {
+    val purchases = replayWashSales(sales, heldLots, emptyMap()).second
+    return heldLots.mapNotNull { lot ->
+        val tranches = purchases[lot.lotId]?.tranches.orEmpty().filter { it.shares > SHARE_EPSILON && it.adjustment != 0L }
+        if (tranches.isEmpty()) null
+        else lot.lotId to HeldLotWashAdjustment(
+            shares = tranches.sumOf { it.shares },
+            adjustment = tranches.sumOf { it.adjustment },
+            holdingStart = tranches.minOf { it.holdingStart }
+        )
+    }.toMap()
+}
+
+private fun replayWashSales(
+    sales: List<LotSale>,
+    heldLots: List<HeldLot>,
+    accountNames: Map<Long, String>
+): Pair<List<RealizedGain>, Map<Long, Purchase>> {
     val purchases = buildPurchases(sales, heldLots)
     val bySymbol = purchases.values.groupBy { it.symbol }
     val rows = mutableListOf<RealizedGain>()
@@ -149,7 +186,7 @@ fun realizedGainsWithWashSales(
             )
         }
     }
-    return rows
+    return rows to purchases
 }
 
 /**
