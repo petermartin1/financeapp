@@ -25,7 +25,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 1. 2.3 Loan and mortgage accounts, 2.4 Tax summary (in progress)
 2. 3.1 Record sales, then 3.2 Realized capital-gains report
 3. 2.5 Report export, 2.6 Year-over-year comparison
-4. In progress (decided by Peter 2026-12-14): 0.13 (match, else create) and the rest of 0.44
+4. Small follow-ups: 2.7 category comparison, 3.6/3.7 remaining items
 5. 4.1 Budget rollover, 4.2 Alerts
 
 ---
@@ -37,25 +37,11 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 ### Wrong money or misleading numbers
 
-- [ ] **0.13 Low — QIF `L[Account]` transfers import as plain amounts.** Categories (`L`, lone splits) are
-      now applied; a `[Account]` category is left uncategorized. Making it a real linked transfer needs a
-      decision: create the other side (doubles if that account's QIF is imported too) or match it later.
-      **Decided (2026-12-14): match an existing opposite entry, else create the other side; a later
-      import of that account's QIF matches it instead of doubling.**
 
 ### Data integrity and broken flows
 
 
 
-- [ ] **0.44 Low — Misc (remaining; each needs a product decision).** Manual prices are overwritten by the
-      next auto-refresh (`InvestmentRepositoryImpl.updatePrice`; needs a "manual" flag on the price row, i.e. a
-      schema change, and a rule for when a quote may replace it); legacy holdings converted to lots get today as the
-      acquired date (`ensureLotsExist`; there is no stored purchase date to use, so pick a fallback or ask the user);
-      a transaction's amount can't be edited (delete and re-add loses reconcile state; needs rules for splits,
-      transfers' other side and reconciled rows). The $10M "1.0E7" input bug and the opening-balance field are fixed.
-      **Decided (2026-12-14):** manual prices stick until "Use quotes again"; converted lots are flagged
-      "purchase date unknown" with a prompt and a Capital Gains warning; amounts become editable (reconciled
-      rows confirm then drop to cleared, transfers mirror the other side, split totals open the split editor).
 
 ### Security, backup and export
 
@@ -63,6 +49,11 @@ commit 7769afd. Fix each one with a failing regression test first.
 ### Found by the 2026-12 coverage tests
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
+
+- [ ] **0.72 Low — Flaky UI test.** `PerformanceTabContentUiTest.whenTheSummaryCannotLoadCreateSnapshotRecoversTheTab`
+      failed once in a full run on 2026-12-14 with `IndexOutOfBoundsException: Index 3, size 3` inside
+      LazyColumn measuring (the list shrank between key lookup and compose), then passed 4/4 alone and in
+      the next full run. Likely the tab's item list changes while a frame is measuring; find the race.
 
 
 ## 1. Bugs and small fixes
