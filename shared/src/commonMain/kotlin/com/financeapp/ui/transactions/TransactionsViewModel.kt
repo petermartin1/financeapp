@@ -331,12 +331,15 @@ class TransactionsViewModel(
         isCleared: Boolean,
         tagIds: List<Long>,
         /** New split lines; empty clears the split, null (bulk edits) leaves existing splits alone. */
-        splits: List<SplitItem>? = null
+        splits: List<SplitItem>? = null,
+        /** Signed cents. A change follows the 0.44c rules in the repository (reconciled, transfers, splits). */
+        amount: Long = transaction.amount
     ) {
         scope.launchReporting("save your changes") {
             // Row, tags and splits in one DB transaction: a bad split leaves no half-applied edit (0.32).
             transactionRepository.saveTransactionEdit(
                 transaction.copy(
+                    amount = amount,
                     categoryId = categoryId,
                     memo = memo,
                     date = date,

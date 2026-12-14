@@ -328,6 +328,21 @@ class ReportsViewModelTest {
     }
 
     @Test
+    fun `editing a transaction's amount from the drill-down saves it (0_44c)`() = runTest(timeout = 10.seconds) {
+        accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
+        val id = transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, amount = -2500)
+        )
+        viewModel = ReportsViewModel(transactionRepository, accountRepository, categoryRepository, tagRepository)
+        val txn = transactionRepository.getTransactionById(id)!!
+
+        viewModel.editTransaction(txn, null, txn.memo, txn.date, txn.isCleared, emptyList(), amount = -3_000)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(-3_000L, transactionRepository.getTransactionById(id)!!.amount)
+    }
+
+    @Test
     fun `selection clears when its last line is recategorized away`() = runTest(timeout = 10.seconds) {
         accountId = accountRepository.insertAccount(TestDataFactory.createTestAccount())
         val groceries = categoryRepository.insertCategory(

@@ -485,10 +485,13 @@ class ReportsViewModel(
         date: LocalDate,
         isCleared: Boolean,
         tagIds: List<Long>,
-        splits: List<SplitItem>? = null
+        splits: List<SplitItem>? = null,
+        /** Signed cents; a change follows the 0.44c rules in the repository. */
+        amount: Long = txn.amount
     ) {
         scope.launchReporting("save the transaction") {
             val updated = txn.copy(
+                amount = amount,
                 categoryId = categoryId,
                 memo = memo?.ifBlank { null },
                 date = date,

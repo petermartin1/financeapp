@@ -108,10 +108,13 @@ class SearchViewModel(
         date: kotlinx.datetime.LocalDate,
         isCleared: Boolean,
         tagIds: List<Long>,
-        splits: List<com.financeapp.domain.model.SplitItem>? = null
+        splits: List<com.financeapp.domain.model.SplitItem>? = null,
+        /** Signed cents; a change follows the 0.44c rules in the repository. */
+        amount: Long = txn.amount
     ) {
         viewModelScope.launchReporting("save the transaction") {
             val updated = txn.copy(
+                amount = amount,
                 categoryId = categoryId,
                 memo = memo?.ifBlank { null },
                 date = date,

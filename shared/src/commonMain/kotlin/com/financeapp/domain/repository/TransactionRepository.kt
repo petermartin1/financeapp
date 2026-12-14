@@ -1,5 +1,6 @@
 package com.financeapp.domain.repository
 
+import com.financeapp.domain.model.AmountEditContext
 import com.financeapp.domain.model.SplitItem
 import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.model.TransactionWithDetails
@@ -30,6 +31,12 @@ interface TransactionRepository {
      * transaction observers once the whole edit is committed.
      */
     suspend fun saveTransactionEdit(transaction: Transaction, tagIds: List<Long>, splits: List<SplitItem>?)
+
+    /**
+     * Whether [transactionId]'s amount may be edited and what else an edit touches: the other side
+     * of a transfer, and whether that side is reconciled (TODO 0.44c).
+     */
+    suspend fun getAmountEditContext(transactionId: Long): AmountEditContext
     suspend fun deleteTransaction(id: Long)
     suspend fun getRecentTransactions(limit: Int): List<TransactionWithDetails>
     suspend fun getTransactionByImportId(importId: String): Transaction?

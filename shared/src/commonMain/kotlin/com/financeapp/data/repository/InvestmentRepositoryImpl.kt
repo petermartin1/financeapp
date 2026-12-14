@@ -1003,8 +1003,6 @@ class InvestmentRepositoryImpl(
         // Shares are Doubles; treat anything within this of zero as nothing left.
         const val SHARE_EPSILON = 1e-6
         const val IMPORTED_NOTE = "Imported from brokerage statement"
-        // Import id of a reinvestment's Buy row; the income row carries the FITID itself.
-        const val REINVEST_BUY_SUFFIX = ":reinvest-buy"
         // Import id of the deposit for cash paid in lieu of a fractional share on a split (TODO 3.7).
         const val CASH_IN_LIEU_SUFFIX = ":cash-in-lieu"
 
