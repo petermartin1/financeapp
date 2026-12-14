@@ -233,6 +233,28 @@ class ImportScreenUiTest {
     }
 
     @Test
+    fun `QIF transfers are linked and the summary says which accounts could not be`() {
+        val savings = runBlocking { stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Savings")) }
+        val bank = runBlocking { stack.payeeRepository.insertPayee(Payee(name = "Bank")) }
+        remember("TRANSFER", bank)
+        open()
+        chooseAccount()
+        chooseFormat("QIF (Quicken)")
+        pickFile(qif(
+            "D01/15/2024\nT-500.00\nPTRANSFER\nL[Savings]\n^\n",
+            "D01/16/2024\nT-20.00\nPTRANSFER\nL[Brokerage]\n^\n"
+        ))
+        waitForText("Import 2")
+
+        compose.onNodeWithText("Import 2").performClick()
+        waitForText("Import Complete")
+
+        compose.onNodeWithText("Transfers: 0 matched to an existing entry, 1 created in the other account").assertIsDisplayed()
+        compose.onNodeWithText("1 transfer to unknown account 'Brokerage' left uncategorized").assertIsDisplayed()
+        assertEquals(listOf(50_000L), stack.database.storedTransactions().filter { it.accountId == savings }.map { it.amount })
+    }
+
+    @Test
     fun `importing a file again reports the duplicates and the unreadable rows`() {
         val kroger = runBlocking { stack.payeeRepository.insertPayee(Payee(name = "Kroger")) }
         remember("KROGER", kroger)

@@ -390,6 +390,10 @@ class ImportRepository(
 
             var merges = emptyList<ScheduledMerge>()
             var newTransactions = prefiltered
+            var unlinkedTransfers = emptyList<UnlinkedTransfers>()
+            var transfersMatched = 0
+            var transfersCreated = 0
+            var importedRecords = 0
             // --- All writes in ONE transaction so a mid-way failure leaves nothing behind (N9) ---
             transaction(database) {
                 // Re-check for rows already stored, now inside the transaction that writes, so an
@@ -451,15 +455,31 @@ class ImportRepository(
                     }
                 }
 
+                // QIF transfers ("[Account]") become linked transfers (TODO 0.13): plan the rows to
+                // write, splitting out split lines that name another account.
+                val transferPlan = if (newTransactions.any { it.mayBeTransfer }) {
+                    planTransferRows(newTransactions, TransferAccountDirectory(loadTransferAccounts(), accountId))
+                } else TransferPlan(newTransactions.mapIndexed { i, row -> PlannedRow(i, row, null) }, emptyList())
+                unlinkedTransfers = transferPlan.unlinked
+                val planned = transferPlan.rows
+                val rowsToWrite = planned.map { it.row }
+
                 // Transactions, their split lines and tags together, so a tagged or split import
                 // never leaves a transaction inserted but its tags/splits missing.
-                val categoriesForSplits = if (newTransactions.any { it.needsCategories }) loadCategoriesForSplits() else emptyList()
-                val scheduleMatches = matchSchedulePostedEntries(accountId, newTransactions) { importedTxn ->
-                    if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()]
+                val categoriesForSplits = if (rowsToWrite.any { it.needsCategories }) loadCategoriesForSplits() else emptyList()
+                val scheduleMatches = matchSchedulePostedEntries(accountId, rowsToWrite) { index, importedTxn ->
+                    if (importedTxn.isCheck || planned[index].transferTo != null) null
+                    else payeeMap[importedTxn.name.lowercase()]
                 }
-                merges = mergeIntoSchedulePosted(scheduleMatches, newTransactions, nowMillis)
-                for ((index, importedTxn) in newTransactions.withIndex()) {
-                    if (index in scheduleMatches) continue
+                merges = mergeIntoSchedulePosted(scheduleMatches, rowsToWrite, nowMillis)
+                // A transfer side already recorded here (created by the other account's import, or
+                // entered by hand) is this row: it takes the row's import id instead of a second copy.
+                val claims = claimRecordedTransferSides(accountId, planned, nowMillis)
+                val insertedTransfers = mutableListOf<InsertedTransfer>()
+                val insertedOrigins = mutableSetOf<Int>()
+                for ((index, importedTxn) in rowsToWrite.withIndex()) {
+                    if (index in scheduleMatches || index in claims) continue
+                    val transferTo = planned[index].transferTo
                     val mapping = payeeMappings[importedTxn.name]
                     val dateMillis = importedTxn.date.toStoredMillis()
                     val txnId = Transactions.insert {
@@ -469,9 +489,11 @@ class ImportRepository(
                         // Checks never carry a payee — leave it unassigned for the user to fill in.
                         it[Transactions.payeeId] = if (importedTxn.isCheck) null
                             else payeeMap[importedTxn.name.lowercase()]?.toInt()
-                        // The file's own category (QIF L) is per-transaction, so it wins over the payee default.
-                        it[Transactions.categoryId] = (resolveImportedCategory(importedTxn, categoriesForSplits)
-                            ?: if (mapping?.applyCategory == true) mapping.categoryId else null)?.toInt()
+                        // The file's own category (QIF L) is per-transaction, so it wins over the payee
+                        // default. A transfer is uncategorized, like every transfer.
+                        it[Transactions.categoryId] = if (transferTo != null) null
+                            else (resolveImportedCategory(importedTxn, categoriesForSplits)
+                                ?: if (mapping?.applyCategory == true) mapping.categoryId else null)?.toInt()
                         it[Transactions.memo] = importedTxn.memo
                         it[Transactions.checkNumber] = importedTxn.effectiveCheckNumber
                         it[Transactions.importedName] = importedTxn.name
@@ -484,6 +506,11 @@ class ImportRepository(
                     }[Transactions.id].value.toLong()
 
                     insertImportedSplits(txnId, importedTxn, categoriesForSplits)
+                    insertedOrigins += planned[index].origin
+                    if (transferTo != null) {
+                        insertedTransfers += InsertedTransfer(txnId, importedTxn, transferTo,
+                            if (importedTxn.isCheck) null else payeeMap[importedTxn.name.lowercase()])
+                    }
 
                     for (tagId in mapping?.tagIds?.distinct().orEmpty()) {
                         TransactionTags.insert {
@@ -492,6 +519,11 @@ class ImportRepository(
                         }
                     }
                 }
+                val linked = linkTransfersToExistingEntries(insertedTransfers, nowMillis)
+                createTransferSides(insertedTransfers.filterNot { it.txnId in linked }, nowMillis)
+                transfersMatched = claims.size + linked.size
+                transfersCreated = insertedTransfers.size - linked.size
+                importedRecords = insertedOrigins.size
             }
 
             // The rows are committed: a failure in these follow-up refreshes must not make the
@@ -503,10 +535,15 @@ class ImportRepository(
 
             return@withContext Result.success(ImportSummary(
                 totalInFile = transactions.size + skippedRows,
-                imported = newTransactions.size - merges.size,
+                // Records with a row added; a row merged into a scheduled entry or a recorded
+                // transfer side adds none.
+                imported = importedRecords,
                 duplicates = transactions.size - newTransactions.size,
                 errors = skippedRows,
-                merges = merges
+                merges = merges,
+                transfersMatched = transfersMatched,
+                transfersCreated = transfersCreated,
+                unlinkedTransfers = unlinkedTransfers
             ))
         } catch (e: Exception) {
             return@withContext Result.failure(e)
@@ -571,9 +608,26 @@ data class ImportSummary(
      */
     val merges: List<ScheduledMerge> = emptyList(),
     /** Brokerage rows that couldn't be applied, each with the reason (TODO 3.3). */
-    val notApplied: List<String> = emptyList()
+    val notApplied: List<String> = emptyList(),
+    /**
+     * QIF transfers (TODO 0.13) linked to an entry already in the register: the other account's
+     * unlinked opposite entry, or a transfer side already recorded here (then not imported again).
+     */
+    val transfersMatched: Int = 0,
+    /** QIF transfers whose other side was created in the account they name (TODO 0.13). */
+    val transfersCreated: Int = 0,
+    /** QIF transfers left uncategorized because the account they name couldn't be linked (TODO 0.13). */
+    val unlinkedTransfers: List<UnlinkedTransfers> = emptyList()
 ) {
     val matchedScheduled: Int get() = merges.size
+
+    /** Summary lines about transfers: how many were matched or created, then any left unlinked. */
+    fun transferNotes(): List<String> {
+        val counts = if (transfersMatched + transfersCreated == 0) emptyList() else listOf(
+            "Transfers: ${transfersMatched} matched to an existing entry, ${transfersCreated} created in the other account"
+        )
+        return counts + unlinkedTransferNotes(unlinkedTransfers)
+    }
 }
 
 /**
@@ -627,7 +681,7 @@ private fun insertImportedSplits(txnId: Long, importedTxn: ImportedTransaction, 
 private fun matchSchedulePostedEntries(
     accountId: Long,
     rows: List<ImportedTransaction>,
-    payeeOf: (ImportedTransaction) -> Long?
+    payeeOf: (Int, ImportedTransaction) -> Long?
 ): Map<Int, SchedulePosted> {
     val posted = Transactions.selectAll().where {
         (Transactions.accountId eq accountId.toInt()) and (Transactions.importId like "$SCHEDULED_IMPORT_ID_PREFIX%")
@@ -642,7 +696,7 @@ private fun matchSchedulePostedEntries(
     if (posted.isEmpty()) return emptyMap()
 
     val pairs = rows.withIndex().flatMap { (index, row) ->
-        val payeeId = payeeOf(row)
+        val payeeId = payeeOf(index, row)
         if (payeeId == null || row.splits.isNotEmpty()) return@flatMap emptyList()
         val rowDay = row.date.toEpochDays().toLong()
         posted.filter { entry ->

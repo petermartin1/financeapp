@@ -312,6 +312,10 @@ fun ImportScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
+                            // QIF transfers linked or created, and any left uncategorized (TODO 0.13).
+                            for (note in summary.transferNotes()) {
+                                Text(note, style = MaterialTheme.typography.bodySmall)
+                            }
                             // Brokerage rows that couldn't be applied, each with its reason (TODO 3.3).
                             for (problem in summary.notApplied) {
                                 Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
