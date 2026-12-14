@@ -91,6 +91,32 @@ class HoldingDetailScreenUiTest {
         seen("(+11.11%)")
     }
 
+@Test
+    fun aManualPriceIsLabelledAndUseQuotesAgainSwitchesBackToQuotes() {
+        val id = vti()
+        runBlocking { env.investments.setManualPrice("VTI", 240_00L, System.currentTimeMillis()) }
+        env.quotes["VTI"] = "260.00"
+        show(id)
+
+        waitForText("Manual price")
+        seen("$240.00")
+        compose.onNodeWithText("Use quotes again").performClick()
+
+        waitForText("$260.00")
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Manual price").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Use quotes again").assertDoesNotExist()
+        assertEquals(emptySet(), runBlocking { env.investments.getManuallyPricedSymbols() })
+    }
+
+    @Test
+    fun aQuotedPriceHasNoManualLabel() {
+        show(vti())
+
+        waitForText("Vanguard Total")
+        compose.onNodeWithText("Manual price").assertDoesNotExist()
+        compose.onNodeWithText("Use quotes again").assertDoesNotExist()
+    }
+
     @Test
     fun aLossKeepsItsMinusSign() {
         show(vti(today = 150_00L))

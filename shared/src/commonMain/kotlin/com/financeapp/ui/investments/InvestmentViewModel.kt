@@ -220,10 +220,18 @@ class InvestmentViewModel(
         }
     }
 
+    /** A price typed in by hand: it sticks, skipped by automatic quotes until [useQuotesAgain] (TODO 0.44a). */
     fun updatePrice(symbol: String, price: Long) {
-        scope.launch {
+        scope.launchReporting("save the price") {
             val now = Clock.System.now().toEpochMilliseconds()
-            investmentRepository.updatePrice(symbol, price, now)
+            investmentRepository.setManualPrice(symbol, price, now)
+        }
+    }
+
+    /** Lets automatic quotes price [symbol] again and fetches its quote now (TODO 0.44a). */
+    fun useQuotesAgain(symbol: String) {
+        scope.launchReporting("get a quote for $symbol") {
+            priceRefreshService.useQuotesAgain(symbol).getOrThrow()
         }
     }
 

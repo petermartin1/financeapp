@@ -45,6 +45,7 @@ fun HoldingDetailScreen(
     val lots by viewModel.lots.collectAsState()
     val holding by viewModel.holding.collectAsState()
     val lotAnalytics by viewModel.lotAnalytics.collectAsState()
+    val isManualPrice by viewModel.isManualPrice.collectAsState()
     var showLotsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -71,7 +72,8 @@ fun HoldingDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(
+                    // A manual price isn't refreshed; "Use quotes again" below switches back (TODO 0.44a).
+                    if (!isManualPrice) IconButton(
                         onClick = { viewModel.refreshPrice() },
                         enabled = !isRefreshing
                     ) {
@@ -106,6 +108,10 @@ fun HoldingDetailScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (isManualPrice) {
+                    item { ManualPriceCard(onUseQuotesAgain = { viewModel.useQuotesAgain() }) }
+                }
+
                 // Performance Summary Card
                 item {
                     holdingPerformance?.let { performance ->
@@ -601,4 +607,26 @@ private fun formatShares(shares: Double): String {
 private fun formatDate(timestamp: Long): String {
     val date = timestamp.toCalendarDate()
     return "${date.month.name.take(3)} ${date.dayOfMonth}, ${date.year}"
+}
+
+/** Says the price was typed in by hand and offers to go back to quotes (TODO 0.44a). */
+@Composable
+private fun ManualPriceCard(onUseQuotesAgain: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                ManualPriceLabel()
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "You entered this price by hand. Price refreshes leave it alone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onUseQuotesAgain) { Text("Use quotes again") }
+        }
+    }
 }

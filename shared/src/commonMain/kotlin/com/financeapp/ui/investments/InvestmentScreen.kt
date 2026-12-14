@@ -184,7 +184,8 @@ fun InvestmentScreen(
                         onUpdatePrice = { holding ->
                             selectedHolding = holding
                             showPriceDialog = true
-                        }
+                        },
+                        onUseQuotesAgain = { holding -> viewModel.useQuotesAgain(holding.holding.symbol) }
                     )
                     1 -> AllocationChart(
                         uiState.assetAllocation,
@@ -289,7 +290,8 @@ fun InvestmentScreen(
 private fun HoldingsList(
     holdings: List<HoldingWithPrice>,
     onEdit: (HoldingWithPrice) -> Unit,
-    onUpdatePrice: (HoldingWithPrice) -> Unit
+    onUpdatePrice: (HoldingWithPrice) -> Unit,
+    onUseQuotesAgain: (HoldingWithPrice) -> Unit
 ) {
     if (holdings.isEmpty()) {
         Box(
@@ -308,7 +310,8 @@ private fun HoldingsList(
                 HoldingItem(
                     holding = holding,
                     onEdit = { onEdit(holding) },
-                    onUpdatePrice = { onUpdatePrice(holding) }
+                    onUpdatePrice = { onUpdatePrice(holding) },
+                    onUseQuotesAgain = { onUseQuotesAgain(holding) }
                 )
             }
         }
@@ -319,7 +322,8 @@ private fun HoldingsList(
 private fun HoldingItem(
     holding: HoldingWithPrice,
     onEdit: () -> Unit,
-    onUpdatePrice: () -> Unit
+    onUpdatePrice: () -> Unit,
+    onUseQuotesAgain: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -337,6 +341,7 @@ private fun HoldingItem(
                     "${String.format(Locale.ROOT, "%.4f", holding.holding.shares)} shares @ ${holding.currentPrice?.let { formatCurrency(it) } ?: "—"}",
                     style = MaterialTheme.typography.bodySmall
                 )
+                if (holding.isManualPrice) ManualPriceLabel()
                 Text(
                     holding.accountName,
                     style = MaterialTheme.typography.bodySmall,
@@ -385,6 +390,15 @@ private fun HoldingItem(
                                 onUpdatePrice()
                             }
                         )
+                        if (holding.isManualPrice) {
+                            DropdownMenuItem(
+                                text = { Text("Use quotes again") },
+                                onClick = {
+                                    showMenu = false
+                                    onUseQuotesAgain()
+                                }
+                            )
+                        }
                     }
                 }
             }
