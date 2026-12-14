@@ -27,7 +27,12 @@ internal fun parseThresholdCents(text: String): Long? {
     return whole.toLongOrNull()?.let { it * 100 + frac.padEnd(2, '0').toLong() }
 }
 
-/** Per-account low-balance thresholds (TODO 4.7). A blank field restores the default. */
+/** Parses a whole number of days in 1–60 for the bill window; null otherwise. */
+internal fun parseBillWindowDays(text: String): Int? =
+    text.trim().takeIf { Regex("""\d{1,3}""").matches(it) }?.toInt()
+        ?.takeIf { it in com.financeapp.ui.alerts.AlertSettings.BILL_WINDOW_RANGE }
+
+/** The bill window and per-account low-balance thresholds (TODO 4.7). A blank threshold restores the default. */
 @Composable
 fun AlertSettingsDialog(viewModel: AlertsViewModel, onDismiss: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
@@ -36,6 +41,24 @@ fun AlertSettingsDialog(viewModel: AlertsViewModel, onDismiss: () -> Unit) {
         title = { Text("Alert settings") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Re-seeded when the stored value arrives or changes; invalid typing leaves it untouched.
+                var windowText by remember(state.billWindowDays) { mutableStateOf(state.billWindowDays.toString()) }
+                val windowValid = parseBillWindowDays(windowText) != null
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Show bills due within", modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = windowText,
+                        onValueChange = {
+                            windowText = it
+                            parseBillWindowDays(it)?.let { d -> viewModel.setBillWindowDays(d) }
+                        },
+                        suffix = { Text("days") },
+                        isError = !windowValid,
+                        supportingText = if (windowValid) null else ({ Text("Enter 1 to 60 days") }),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Text("Alert when a checking, savings or cash account falls below:")
                 state.thresholds.forEach { row ->
                     var text by remember(row.accountId) {

@@ -22,7 +22,7 @@ import kotlinx.datetime.plus
 
 /** Something on the dashboard that needs the user's attention (TODO 4.2). Amounts are cents. */
 sealed interface Alert {
-    /** A scheduled outflow due within [BILL_DUE_WINDOW_DAYS], or due earlier and not yet entered ([isOverdue]). */
+    /** A scheduled outflow due within [AlertSettings.billWindowDays], or due earlier and not yet entered ([isOverdue]). */
     data class BillDue(
         val scheduledId: Long,
         val description: String,
@@ -55,7 +55,7 @@ sealed interface Alert {
     ) : Alert
 }
 
-/** Bills due this many days ahead (inclusive) are shown. */
+/** Bills due this many days ahead (inclusive) are shown, unless the user picks another window in [AlertSettings]. */
 const val BILL_DUE_WINDOW_DAYS = 7
 
 /** Default low-balance threshold; each account can override it in [AlertSettings]. */
@@ -83,7 +83,7 @@ fun computeAlerts(
     settings: AlertSettings = AlertSettings(),
     annualBudgets: List<AnnualBudgetWithSpending> = emptyList()
 ): List<Alert> {
-    val bills = billAlerts(today, scheduled, transactions)
+    val bills = billAlerts(today, scheduled, transactions, settings.billWindowDays)
     val (overdue, upcoming) = bills.partition { it.isOverdue }
 
     val lowBalances = accounts
@@ -122,9 +122,10 @@ fun alertKey(alert: Alert, today: LocalDate): String = when (alert) {
 private fun billAlerts(
     today: LocalDate,
     scheduled: List<ScheduledTransactionWithDetails>,
-    transactions: List<Transaction>
+    transactions: List<Transaction>,
+    windowDays: Int
 ): List<Alert.BillDue> {
-    val windowEnd = today.plus(BILL_DUE_WINDOW_DAYS, DateTimeUnit.DAY)
+    val windowEnd = today.plus(windowDays, DateTimeUnit.DAY)
     val byAccount = transactions.groupBy { it.accountId }
     return scheduled.mapNotNull { item ->
         val s = item.scheduled

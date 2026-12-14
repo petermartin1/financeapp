@@ -413,6 +413,13 @@ object AlertThresholds : org.jetbrains.exposed.v1.core.Table("AlertThreshold") {
     override val primaryKey = PrimaryKey(accountId)
 }
 
+// Alert options that aren't per account (TODO 4.7): a single row, id = 1, written on first change.
+object AlertOptions : org.jetbrains.exposed.v1.core.Table("AlertOption") {
+    val id = integer("id")
+    val billWindowDays = integer("bill_window_days") // bills due this many days ahead are alerted
+    override val primaryKey = PrimaryKey(id)
+}
+
 // Dashboard alerts the user dismissed or snoozed (TODO 4.7), keyed by alertKey(), which embeds
 // payee, subscription and category names, so it lives here and not in the preferences file.
 // hidden_until is the epoch day the alert comes back on; Long.MAX_VALUE means never.

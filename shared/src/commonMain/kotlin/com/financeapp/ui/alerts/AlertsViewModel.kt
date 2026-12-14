@@ -37,6 +37,8 @@ data class AccountThreshold(val accountId: Long, val name: String, val threshold
 data class AlertsUiState(
     val alerts: List<Alert> = emptyList(),
     val thresholds: List<AccountThreshold> = emptyList(),
+    /** Days ahead a bill coming due is alerted (TODO 4.7). */
+    val billWindowDays: Int = BILL_DUE_WINDOW_DAYS,
     val isLoading: Boolean = true
 )
 
@@ -95,6 +97,7 @@ class AlertsViewModel(
                         thresholds = accounts
                             .filter { it.account.isActive && it.account.type in LOW_BALANCE_ACCOUNT_TYPES }
                             .map { AccountThreshold(it.account.id, it.account.name, settings.thresholdFor(it.account.id), it.account.id in settings.lowBalanceThresholds) },
+                        billWindowDays = settings.billWindowDays,
                         isLoading = false
                     )
                 }
@@ -118,6 +121,11 @@ class AlertsViewModel(
     /** Sets an account's low-balance threshold in cents; null restores the default. */
     fun setLowBalanceThreshold(accountId: Long, cents: Long?) {
         scope.launch { settingsRepository.setThreshold(accountId, cents) }
+    }
+
+    /** Sets how many days ahead bills coming due are alerted; a value outside 1–60 is ignored. */
+    fun setBillWindowDays(days: Int) {
+        scope.launch { settingsRepository.setBillWindowDays(days) }
     }
 
     fun cleanup() {

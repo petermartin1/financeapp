@@ -69,8 +69,31 @@ class AlertSettingsTest {
         repo.setThreshold(checking, 500_00)
         repo.dismiss(alertKey(Alert.SubscriptionPriceIncrease("Netflix", 15_49, 17_99, LocalDate(2027, 3, 1)), today))
         repo.snooze(alertKey(Alert.BudgetOverspent("Groceries", 400_00, 450_00), today), LocalDate(2027, 3, 17), today)
+        repo.setBillWindowDays(14)
         repo.load()
         assertEquals(emptyMap(), store.values)
+    }
+
+    @Test
+    fun `the bill window survives a reload and defaults to 7 days`() = runTest {
+        assertEquals(BILL_DUE_WINDOW_DAYS, repo().also { it.load() }.settings.value.billWindowDays)
+        val repo = repo()
+        repo.setBillWindowDays(21)
+        assertEquals(21, repo.settings.value.billWindowDays)
+        assertEquals(21, repo().also { it.load() }.settings.value.billWindowDays)
+        repo.setBillWindowDays(3)
+        assertEquals(3, repo().also { it.load() }.settings.value.billWindowDays)
+    }
+
+    @Test
+    fun `a bill window outside 1 to 60 days is refused`() = runTest {
+        val repo = repo()
+        repo.setBillWindowDays(14)
+        listOf(0, -1, 61, 10_000).forEach { bad ->
+            assertFalse(repo.setBillWindowDays(bad), "accepted $bad")
+        }
+        assertEquals(14, repo.settings.value.billWindowDays)
+        assertEquals(14, repo().also { it.load() }.settings.value.billWindowDays)
     }
 
     @Test
