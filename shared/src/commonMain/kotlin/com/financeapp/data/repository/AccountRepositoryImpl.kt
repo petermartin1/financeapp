@@ -252,6 +252,8 @@ class AccountRepositoryImpl(
             // Delete holdings and their recorded sales for this account
             Holdings.deleteWhere { Holdings.accountId eq id.toInt() }
             LotSales.deleteWhere { LotSales.accountId eq id.toInt() }
+            // Symbols now held nowhere lose their manual-price flag (TODO 0.44a).
+            pruneOrphanManualPrices()
 
             // Delete scheduled transactions for this account. A detected subscription bridged to one
             // of them FK-references it, so unlink the bridge first (the subscription itself survives,
