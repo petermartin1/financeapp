@@ -369,11 +369,6 @@ class ImportScreenUiTest {
         compose.waitForIdle()
     }
 
-    private fun setField(label: String, value: String) {
-        val field = compose.onNode(hasText(label) and hasSetTextAction())
-        field.performTextReplacement(value)
-    }
-
     @Test
     fun `a file with two accounts asks which one to import and previews only that one`() {
         open()

@@ -25,7 +25,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 1. 2.3 Loan and mortgage accounts, 2.4 Tax summary (in progress)
 2. 3.1 Record sales, then 3.2 Realized capital-gains report
 3. 2.5 Report export, 2.6 Year-over-year comparison
-4. Waiting on Peter: 0.13 (QIF `L[Account]` transfers), the rest of 0.44, 1.1 (one real Chase CSV), 1.5 (security contact email)
+4. Waiting on Peter: 0.13 (QIF `L[Account]` transfers), the rest of 0.44, 1.5 (security contact email)
 5. 4.1 Budget rollover, 4.2 Alerts
 
 ---
