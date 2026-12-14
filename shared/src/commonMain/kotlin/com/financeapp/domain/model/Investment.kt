@@ -18,7 +18,12 @@ data class HoldingLot(
     val purpose: String?,
     val shares: Double,
     val costBasis: Long,
-    val notes: String? = null
+    val notes: String? = null,
+    /**
+     * The real purchase date isn't known (TODO 0.44b): the lot was made from a holding recorded
+     * before lots existed, and [acquiredDate] is a placeholder until the user enters the date.
+     */
+    val dateUnknown: Boolean = false
 )
 
 /**
@@ -49,7 +54,9 @@ data class LotSale(
      * 8949 box A or D). Off by default, so the sale goes in box B or E until the user checks their
      * Form 1099-B and says otherwise (TODO 3.6).
      */
-    val covered: Boolean = false
+    val covered: Boolean = false,
+    /** The lot's purchase date was unknown when sold (TODO 0.44b), so [acquiredDate] and the term may be wrong. */
+    val dateUnknown: Boolean = false
 ) {
     /** Realized gain (negative for a loss), in cents. */
     val gainLoss: Long get() = proceeds - costBasis
@@ -66,7 +73,9 @@ data class HeldLot(
     val acquiredDate: Long,
     val shares: Double,
     /** The holding the lot belongs to, for totalling adjustments per holding. */
-    val holdingId: Long = 0
+    val holdingId: Long = 0,
+    /** Its purchase date is a placeholder (TODO 0.44b), so it is never taken as a wash-sale replacement. */
+    val dateUnknown: Boolean = false
 )
 
 data class LotAnalytics(
@@ -99,7 +108,9 @@ data class HoldingWithPrice(
     /** Loss disallowed by wash sales and carried in this holding's lots' basis (TODO 3.6), in cents. */
     val washSaleAdjustment: Long = 0,
     /** The price was typed in by hand, so automatic quotes skip this symbol until cleared (TODO 0.44a). */
-    val isManualPrice: Boolean = false
+    val isManualPrice: Boolean = false,
+    /** Some of its shares have an unknown purchase date (TODO 0.44b): a flagged lot, or legacy shares not yet in lots. */
+    val hasUnknownLotDate: Boolean = false
 ) {
     /** The holding's tax basis: what was paid plus any wash-sale adjustment, in cents. */
     val adjustedCostBasis: Long get() = holding.costBasis + washSaleAdjustment

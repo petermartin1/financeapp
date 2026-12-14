@@ -232,7 +232,9 @@ class HoldingDetailViewModel(
                 purpose = purpose?.ifBlank { null },
                 shares = shares,
                 costBasis = costBasis,
-                notes = notes?.ifBlank { null }
+                notes = notes?.ifBlank { null },
+                // Saving the editor confirms the date shown (TODO 0.44b).
+                dateUnknown = false
             )
             investmentRepository.updateHoldingLot(updated)
         }

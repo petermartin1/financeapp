@@ -108,6 +108,18 @@ class InvestmentScreenUiTest {
     }
 
     @Test
+    fun aHoldingWithAnUnknownPurchaseDateIsCalledOut() {
+        val account = env.account()
+        env.legacyHolding(account, "OLD", shares = 3.0, cost = 300_00L)
+        env.purchase(account, "NEW", shares = 1.0, cost = 100_00L)
+        show()
+
+        waitForText("NEW")
+        waitForText(HOLDING_DATE_UNKNOWN_NOTE)
+        assertEquals(1, compose.onAllNodesWithText(HOLDING_DATE_UNKNOWN_NOTE).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun noHoldingsShowsTheEmptyState() {
         show()
 

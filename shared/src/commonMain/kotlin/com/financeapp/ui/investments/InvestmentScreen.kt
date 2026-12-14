@@ -286,6 +286,9 @@ fun InvestmentScreen(
     }
 }
 
+/** On a holding with shares whose purchase date is unknown (TODO 0.44b). */
+internal const val HOLDING_DATE_UNKNOWN_NOTE = "Purchase date unknown: enter it in Manage Lots"
+
 @Composable
 private fun HoldingsList(
     holdings: List<HoldingWithPrice>,
@@ -347,6 +350,13 @@ private fun HoldingItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (holding.hasUnknownLotDate) {
+                    Text(
+                        HOLDING_DATE_UNKNOWN_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         trailingContent = {

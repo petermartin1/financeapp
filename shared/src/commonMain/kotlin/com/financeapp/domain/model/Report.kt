@@ -156,7 +156,13 @@ data class RealizedGain(
     /** The purchases the disallowed loss went to. */
     val washReplacements: List<WashSaleReplacement> = emptyList(),
     /** Which row of [sale] this is, when it was split. */
-    val piece: Int = 0
+    val piece: Int = 0,
+    /**
+     * Where the holding period starts isn't known (TODO 0.44b): the shares came from a lot whose
+     * purchase date is unknown, or carry a holding period over from such shares by a wash sale. The
+     * term may be wrong.
+     */
+    val dateUnknown: Boolean = sale.dateUnknown
 ) {
     /** Proceeds minus cost basis plus any disallowed loss, in cents (negative for a loss): Form 8949 column h. */
     val gainLoss: Long get() = proceeds - costBasis + washSaleDisallowed
@@ -181,6 +187,8 @@ data class CapitalGainsYear(
     val proceeds: Long get() = sales.sumOf { it.proceeds }
     val costBasis: Long get() = sales.sumOf { it.costBasis }
     val washSaleDisallowed: Long get() = sales.sumOf { it.washSaleDisallowed }
+    /** Rows whose holding period start is unknown, so their term may be wrong (TODO 0.44b). */
+    val unknownDateSales: List<RealizedGain> get() = sales.filter { it.dateUnknown }
 }
 
 /** Realized gains and losses of the sales made in [range], newest tax year first (TODO 3.2). */
@@ -192,6 +200,8 @@ data class CapitalGainsReport(
     val longTermGain: Long get() = years.sumOf { it.longTermGain }
     val totalGain: Long get() = years.sumOf { it.totalGain }
     val washSaleDisallowed: Long get() = years.sumOf { it.washSaleDisallowed }
+    /** Rows whose holding period start is unknown, so their term may be wrong (TODO 0.44b). */
+    val unknownDateSales: List<RealizedGain> get() = years.flatMap { it.unknownDateSales }
 }
 
 /**

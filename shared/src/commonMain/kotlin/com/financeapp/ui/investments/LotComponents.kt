@@ -39,6 +39,14 @@ import com.financeapp.ui.components.parsePositiveCents
 import com.financeapp.ui.components.parsePositiveShares
 import kotlin.math.roundToLong
 
+/** Under a lot whose purchase date is unknown (TODO 0.44b): what to do about it. */
+internal const val LOT_DATE_UNKNOWN_PROMPT =
+    "Edit this lot to enter the date you bought these shares. Until then, gains on them may be counted as the wrong term."
+
+/** In the lot editor for a lot whose purchase date is unknown (TODO 0.44b). */
+internal const val LOT_EDITOR_DATE_UNKNOWN_WARNING =
+    "Purchase date unknown. The date below is a placeholder: enter the date you bought these shares. Saving confirms the date."
+
 @Composable
 fun ManageLotsDialog(
     holding: Holding,
@@ -184,6 +192,7 @@ fun ManageLotsDialog(
             initialShares = initialShares,
             initialCostBasis = initialCost,
             initialNotes = initialNotes,
+            initialDateUnknown = editingLot?.dateUnknown == true,
             showPaidFromCash = editingLot == null,
             onDismiss = { showEditor = false },
             onConfirm = { date, purpose, shares, costBasis, notes, paidFromCash ->
@@ -223,6 +232,13 @@ fun LotRow(
                         text = formatLotDate(lot.acquiredDate),
                         style = MaterialTheme.typography.titleMedium
                     )
+                    if (lot.dateUnknown) {
+                        Text(
+                            text = "Purchase date unknown",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Text(
                         text = lot.purpose ?: "No purpose",
                         style = MaterialTheme.typography.bodySmall,
@@ -255,6 +271,14 @@ fun LotRow(
                     Text("Cost Basis", style = MaterialTheme.typography.labelSmall)
                     Text(formatHoldingCurrency(analytics.adjustedCostBasis), style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+            if (lot.dateUnknown) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = LOT_DATE_UNKNOWN_PROMPT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
             if (analytics.washSaleAdjustment != 0L) {
                 Spacer(Modifier.height(4.dp))
@@ -311,6 +335,8 @@ fun LotEditorDialog(
     initialShares: String,
     initialCostBasis: String,
     initialNotes: String,
+    // The lot's purchase date is unknown (TODO 0.44b): say the date is a placeholder to replace.
+    initialDateUnknown: Boolean = false,
     showPaidFromCash: Boolean = false,
     onDismiss: () -> Unit,
     // The last argument is whether the cost was paid from the account's cash; always false when
@@ -329,6 +355,13 @@ fun LotEditorDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (initialDateUnknown) {
+                    Text(
+                        LOT_EDITOR_DATE_UNKNOWN_WARNING,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 DatePickerField(
                     selectedDate = date,
                     onDateSelected = { date = it },
@@ -477,6 +510,7 @@ fun SellSharesDialog(
                         append(formatHoldingShares(lot.shares))
                         append(" sh")
                         lot.purpose?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                        if (lot.dateUnknown) append(" · date unknown")
                     }
                     SaleLotOption(label, selected = lotId == lot.id) { lotId = lot.id }
                 }
@@ -577,7 +611,8 @@ fun SaleRow(sale: LotSale, onUndo: (() -> Unit)? = null) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "Bought ${formatLotDate(sale.acquiredDate)}" + (sale.lotPurpose?.let { " · $it" } ?: ""),
+                    "Bought ${formatLotDate(sale.acquiredDate)}" + (if (sale.dateUnknown) " (date unknown)" else "") +
+                        (sale.lotPurpose?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

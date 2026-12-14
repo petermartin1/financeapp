@@ -308,6 +308,20 @@ class InvestmentViewModelTest {
     }
 
     @Test
+    fun `saving an unknown-date lot confirms its date and clears the holding's call-out, TODO 0-44b`() = runTest {
+        val id = investments.insertHolding(Holding(accountId = database.insertAccountRow(), symbol = "OLD", name = null, shares = 2.0, costBasis = 200_00L))
+        val vm = viewModel()
+        vm.awaitState { s -> s.portfolio.holdings.singleOrNull()?.hasUnknownLotDate == true }
+        val lot = vm.observeLots(id).first().single()
+        assertTrue(lot.dateUnknown)
+
+        vm.updateLot(lot, LocalDate(2012, 4, 2), lot.purpose, lot.shares, lot.costBasis, lot.notes)
+
+        vm.awaitState { s -> s.portfolio.holdings.singleOrNull()?.hasUnknownLotDate == false }
+        assertEquals(false, vm.observeLots(id).first().single().dateUnknown)
+    }
+
+    @Test
     fun `renaming and deleting a holding are reflected in the state`() = runTest {
         val id = hold(database.insertAccountRow(), "VTI", shares = 1.0, cost = 1L)
         val vm = viewModel()
