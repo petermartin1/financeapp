@@ -253,6 +253,17 @@ class DatabaseDriverFactoryTest {
     }
 
     @Test
+    fun `an older database gets the saved CSV layouts table`() {
+        val db = open()
+        transaction(db) { exec("DROP TABLE ${com.financeapp.db.schema.CsvLayouts.tableName}") }
+        assertTrue(db.columnNames(com.financeapp.db.schema.CsvLayouts.tableName).isEmpty())
+
+        val reopened = open()
+        val columns = reopened.columnNames(com.financeapp.db.schema.CsvLayouts.tableName)
+        assertTrue("account_id" in columns && "header_signature" in columns && "flip_signs" in columns)
+    }
+
+    @Test
     fun `an older database gets the annual budgets table`() { // TODO 4.6
         val db = open()
         transaction(db) { exec("DROP TABLE ${AnnualBudgets.tableName}") }

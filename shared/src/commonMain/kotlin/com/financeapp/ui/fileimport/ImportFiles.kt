@@ -16,14 +16,13 @@ const val IMPORT_FILE_TYPES = ".ofx, .qfx, .qif or .csv"
 
 /**
  * The format to read a file named [fileName] with, from its extension; null for a type the importer
- * can't read. A CSV keeps the CSV mapping already chosen ([current]), since the extension can't tell
- * one bank's columns from another's.
+ * can't read. A CSV's columns are then mapped from its own header row.
  */
-fun importFormatForFileName(fileName: String, current: ImportFormat): ImportFormat? =
+fun importFormatForFileName(fileName: String): ImportFormat? =
     when (fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()) {
         "ofx", "qfx" -> ImportFormat.OFX_QFX
         "qif" -> ImportFormat.QIF
-        "csv" -> if (current.name.startsWith("CSV_")) current else ImportFormat.CSV_GENERIC
+        "csv" -> ImportFormat.CSV
         else -> null
     }
 

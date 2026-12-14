@@ -80,7 +80,8 @@ class ImportScreenUiTest {
     private fun open() {
         vm = ImportViewModel(
             stack.importRepository, stack.accountRepository, stack.payeeRepository, stack.categoryRepository,
-            stack.tagRepository, stack.payeeMatcher, CategoryPredictionService(CategoryModelStore({ emptyList() }))
+            stack.tagRepository, stack.payeeMatcher, CategoryPredictionService(CategoryModelStore({ emptyList() })),
+            stack.csvLayoutRepository
         )
         compose.setContent {
             MaterialTheme {
@@ -330,33 +331,42 @@ class ImportScreenUiTest {
     }
 
     @Test
-    fun `custom CSV column settings drive the preview and can be refreshed`() {
+    fun `a CSV is mapped from its header row with a live preview of the signs`() {
         open()
         chooseAccount()
-        chooseFormat("CSV (Custom Mapping)")
-        compose.onNodeWithText("CSV Column Mapping").assertIsDisplayed()
-        // File layout: description, date, amount — no header.
-        setField("Desc Col", "0")
-        setField("Date Col", "1")
-        setField("Amount Col", "2")
-        setField("Header Rows", "0")
-        compose.onNodeWithText("MM/DD/YYYY").performClick()
-        compose.onNodeWithText("DD/MM/YYYY").performClick()
+        chooseFormat("CSV (choose columns)")
+        pickFile("Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n01/15/2024,01/16/2024,KROGER,Groceries,Sale,-12.34,\n")
+        waitForText("First rows as they will import:")
+        compose.onNodeWithText("Purchases should show as negative.").assertExists()
+        compose.onNode(hasText("Amount") and hasText("Amount — e.g. -12.34")).assertExists()
+        assertEquals(listOf(-1234L), vm.uiState.value.previewTransactions.map { it.amount })
 
-        assertEquals(
-            com.financeapp.data.fileimport.CsvImportConfig(headerRows = 0, dateColumn = 1, amountColumn = 2,
-                descriptionColumn = 0, dateFormat = com.financeapp.data.fileimport.DateFormat.DD_MM_YYYY),
-            vm.uiState.value.csvConfig
-        )
+        compose.onNode(isToggleable() and hasAnySibling(hasText("Flip signs"))).performScrollTo().performClick()
+        compose.waitUntil(UI_WAIT_MS) { vm.uiState.value.previewTransactions.map { it.amount } == listOf(1234L) }
+    }
+
+    @Test
+    fun `a CSV without a header row is mapped by choosing each column`() {
+        open()
+        chooseAccount()
+        chooseFormat("CSV (choose columns)")
         pickFile("Gym,31/01/2024,25.00\n")
-        waitForText("$25.00")
-        compose.onNodeWithText("2024-01-31").assertIsDisplayed()
+        waitForText("Choose the column for: Date, Description, Amount.")
 
-        compose.onNode(isToggleable() and hasAnySibling(hasText("Invert amounts (for banks that show debits as positive)")))
-            .performScrollTo().performClick()
-        kotlin.test.assertTrue(vm.uiState.value.csvConfig.invertAmount)
-        compose.onNode(hasText("Refresh Preview with New Settings")).performScrollTo().performClick()
-        waitForText("-$25.00")
+        chooseColumn("Date", "Column 2 — e.g. 31/01/2024")
+        chooseColumn("Description", "Column 1 — e.g. Gym")
+        chooseColumn("Amount", "Column 3 — e.g. 25.00")
+
+        waitForText("First rows as they will import:")
+        compose.onNode(hasText("Date format") and hasText("DD/MM/YYYY")).assertExists() // detected from the column
+        assertEquals("2024-01-31", vm.uiState.value.previewTransactions.single().date.toString())
+        compose.onNode(hasText("Import 1")).performScrollTo().assertIsEnabled()
+    }
+
+    private fun chooseColumn(field: String, option: String) {
+        compose.onNode(hasText(field) and hasText("Choose a column")).performScrollTo().performClick()
+        compose.onNodeWithText(option).performClick()
+        compose.waitForIdle()
     }
 
     private fun setField(label: String, value: String) {

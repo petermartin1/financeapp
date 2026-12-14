@@ -22,23 +22,22 @@ class ImportFilesTest {
 
     @Test
     fun `the extension picks the format, case-insensitively`() {
-        assertEquals(ImportFormat.OFX_QFX, importFormatForFileName("bank.ofx", ImportFormat.QIF))
-        assertEquals(ImportFormat.OFX_QFX, importFormatForFileName("Checking.QFX", ImportFormat.QIF))
-        assertEquals(ImportFormat.QIF, importFormatForFileName("export.qif", ImportFormat.OFX_QFX))
+        assertEquals(ImportFormat.OFX_QFX, importFormatForFileName("bank.ofx"))
+        assertEquals(ImportFormat.OFX_QFX, importFormatForFileName("Checking.QFX"))
+        assertEquals(ImportFormat.QIF, importFormatForFileName("export.qif"))
     }
 
     @Test
-    fun `a csv keeps the chosen csv mapping, otherwise falls back to the generic one`() {
-        assertEquals(ImportFormat.CSV_CHASE, importFormatForFileName("activity.csv", ImportFormat.CSV_CHASE))
-        assertEquals(ImportFormat.CSV_CUSTOM, importFormatForFileName("activity.CSV", ImportFormat.CSV_CUSTOM))
-        assertEquals(ImportFormat.CSV_GENERIC, importFormatForFileName("activity.csv", ImportFormat.OFX_QFX))
+    fun `a csv is read as CSV, its columns mapped from its header row`() {
+        assertEquals(ImportFormat.CSV, importFormatForFileName("activity.csv"))
+        assertEquals(ImportFormat.CSV, importFormatForFileName("activity.CSV"))
     }
 
     @Test
     fun `other files have no import format`() {
-        assertNull(importFormatForFileName("receipt.pdf", ImportFormat.OFX_QFX))
-        assertNull(importFormatForFileName("ofx", ImportFormat.OFX_QFX))
-        assertNull(importFormatForFileName("notes.ofx.txt", ImportFormat.OFX_QFX))
+        assertNull(importFormatForFileName("receipt.pdf"))
+        assertNull(importFormatForFileName("ofx"))
+        assertNull(importFormatForFileName("notes.ofx.txt"))
     }
 
     @Test

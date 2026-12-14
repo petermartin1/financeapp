@@ -1,6 +1,9 @@
 package com.financeapp.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,7 +23,8 @@ fun SettingsScreen(
     currentThemeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     onBack: () -> Unit,
-    alertsViewModel: AlertsViewModel? = null
+    alertsViewModel: AlertsViewModel? = null,
+    csvLayoutsViewModel: CsvLayoutsViewModel? = null
 ) {
     var showAlertSettings by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -42,6 +46,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
         ) {
             ListItem(
                 headlineContent = { Text("Theme") },
@@ -64,6 +69,11 @@ fun SettingsScreen(
                     supportingContent = { Text("Low-balance threshold for each account") },
                     modifier = Modifier.clickable { showAlertSettings = true }
                 )
+                HorizontalDivider()
+            }
+
+            if (csvLayoutsViewModel != null) {
+                CsvLayoutsSection(csvLayoutsViewModel)
                 HorizontalDivider()
             }
 
@@ -126,5 +136,32 @@ fun SettingsScreen(
 
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
+    }
+}
+
+/** Saved CSV column layouts, one per account and header row, each with a delete button. */
+@Composable
+private fun CsvLayoutsSection(viewModel: CsvLayoutsViewModel) {
+    val items by viewModel.items.collectAsState()
+    ListItem(
+        headlineContent = { Text("Saved CSV layouts") },
+        supportingContent = {
+            Text(
+                if (items.isEmpty()) "None yet. The columns you choose for a CSV file are saved for its account when the import finishes."
+                else "The columns chosen for each account's CSV files. Delete one to choose the columns again next time."
+            )
+        }
+    )
+    items.forEach { item ->
+        ListItem(
+            headlineContent = { Text(item.title) },
+            supportingContent = { Text(item.columns) },
+            trailingContent = {
+                IconButton(onClick = { viewModel.delete(item.id) }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete CSV layout for ${item.title}")
+                }
+            },
+            modifier = Modifier.padding(start = 16.dp)
+        )
     }
 }

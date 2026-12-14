@@ -475,7 +475,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
                     currentThemeMode = themeMode,
                     onThemeModeChange = { appViewModel.setThemeMode(it) },
                     onBack = navigateBack,
-                    alertsViewModel = alertsViewModel
+                    alertsViewModel = alertsViewModel,
+                    csvLayoutsViewModel = koinInject<com.financeapp.ui.settings.CsvLayoutsViewModel>()
                 )
             }
         }

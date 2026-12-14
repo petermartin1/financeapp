@@ -54,7 +54,8 @@ class ImportViewModelInvestmentTest {
         accountId = stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
         vm = ImportViewModel(
             stack.importRepository, stack.accountRepository, stack.payeeRepository, stack.categoryRepository,
-            stack.tagRepository, stack.payeeMatcher, CategoryPredictionService(CategoryModelStore(trainingData = { emptyList() }))
+            stack.tagRepository, stack.payeeMatcher, CategoryPredictionService(CategoryModelStore(trainingData = { emptyList() })),
+            stack.csvLayoutRepository
         )
         advanceUntilIdle()
         vm.selectAccount(accountId)

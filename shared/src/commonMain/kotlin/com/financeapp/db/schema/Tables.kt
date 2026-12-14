@@ -422,6 +422,34 @@ object HiddenAlerts : org.jetbrains.exposed.v1.core.Table("HiddenAlert") {
     override val primaryKey = PrimaryKey(alertKey)
 }
 
+// Saved CSV column layouts: the mapping used for a successful CSV import, one per (account, header
+// signature), so the next file with the same headers for that account needs only its preview checked.
+// Mapped columns are stored by header name (with the index as a cache). Kept in the encrypted database
+// because header names and account links describe the user's banks. Account deletion removes the
+// rows (FK), see AccountRepositoryImpl.deleteAccount. Matching is done in Kotlin, not by SQL equality
+// on the text columns.
+object CsvLayouts : IntIdTable("CsvLayout") {
+    val accountId = reference("account_id", Accounts)
+    val headerSignature = text("header_signature")  // CsvHeaders.signature: normalized names joined
+    val headers = text("headers")                    // header names as shown, joined by CsvHeaders.SEPARATOR
+    val dateHeader = text("date_header")
+    val dateIndex = integer("date_index")
+    val descriptionHeader = text("description_header")
+    val descriptionIndex = integer("description_index")
+    val amountHeader = text("amount_header").nullable()
+    val amountIndex = integer("amount_index").nullable()
+    val debitHeader = text("debit_header").nullable()
+    val debitIndex = integer("debit_index").nullable()
+    val creditHeader = text("credit_header").nullable()
+    val creditIndex = integer("credit_index").nullable()
+    val memoHeader = text("memo_header").nullable()
+    val memoIndex = integer("memo_index").nullable()
+    val splitDebitCredit = bool("split_debit_credit")
+    val dateFormat = varchar("date_format", 16)      // DateFormat name
+    val flipSigns = bool("flip_signs")
+    val lastUsedAt = long("last_used_at")            // epoch millis
+}
+
 // One row per one-time data migration already applied to this database, so it never runs twice.
 object SchemaMigrations : org.jetbrains.exposed.v1.core.Table("SchemaMigration") {
     val name = varchar("name", 100)

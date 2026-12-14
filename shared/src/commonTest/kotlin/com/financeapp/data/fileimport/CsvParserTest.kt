@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class CsvParserTest {
 
     private val parser = CsvParser()
-    private val config = CsvPresets.GENERIC // date col 0, amount col 1, description col 2
+    private val config = TestCsvConfigs.GENERIC // date col 0, amount col 1, description col 2
 
     @Test
     fun `parses a quoted field containing an embedded comma`() {
@@ -123,7 +123,7 @@ class CsvParserTest {
             "Cleared,01/06/2024,REFUND,,25.00\n" +
             "Cleared,01/07/2024,COFFEE,4.50,\n"
 
-        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+        val txns = parser.parse(content, TestCsvConfigs.CITI).getOrThrow()
 
         assertEquals(
             listOf("PAYMENT THANK YOU" to 10_000L, "REFUND" to 2_500L, "COFFEE" to -450L),
@@ -137,7 +137,7 @@ class CsvParserTest {
             "Pending,01/05/2024,HOLD,,\n" +
             "Cleared,01/07/2024,COFFEE,4.50,\n"
 
-        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+        val txns = parser.parse(content, TestCsvConfigs.CITI).getOrThrow()
 
         assertEquals(listOf("COFFEE"), txns.map { it.name })
     }
@@ -149,7 +149,7 @@ class CsvParserTest {
             "not-a-date,-5.00,BAD DATE\n" +
             "01/07/2024,abc,BAD AMOUNT\n"
 
-        val parsed = parser.parseDetailed(content, CsvPresets.GENERIC).getOrThrow()
+        val parsed = parser.parseDetailed(content, TestCsvConfigs.GENERIC).getOrThrow()
 
         assertEquals(listOf("COFFEE"), parsed.transactions.map { it.name })
         assertEquals(2, parsed.skippedRows)
@@ -163,7 +163,7 @@ class CsvParserTest {
             "Cleared,01/05/2024,PAYMENT THANK YOU,0.00,250.00\n" +
             "Cleared,01/06/2024,COFFEE,4.50,0.00\n"
 
-        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+        val txns = parser.parse(content, TestCsvConfigs.CITI).getOrThrow()
 
         assertEquals(
             listOf("PAYMENT THANK YOU" to 25_000L, "COFFEE" to -450L),
@@ -176,7 +176,7 @@ class CsvParserTest {
         val content = "Status,Date,Description,Debit,Credit\n" +
             "Cleared,01/05/2024,ADJUSTMENT,0.00,0.00\n"
 
-        val txns = parser.parse(content, CsvPresets.CITI_CREDIT).getOrThrow()
+        val txns = parser.parse(content, TestCsvConfigs.CITI).getOrThrow()
 
         assertEquals(listOf("ADJUSTMENT" to 0L), txns.map { it.name to it.amount })
     }

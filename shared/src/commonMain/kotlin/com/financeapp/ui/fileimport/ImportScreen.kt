@@ -21,7 +21,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.financeapp.data.fileimport.CsvImportConfig
+import com.financeapp.data.fileimport.CsvColumn
+import com.financeapp.data.fileimport.CsvField
+import com.financeapp.data.fileimport.CsvMappingState
 import com.financeapp.data.fileimport.DateFormat
 import com.financeapp.data.fileimport.ImportedTransaction
 import com.financeapp.domain.model.Category
@@ -45,7 +47,7 @@ fun ImportScreen(
                 navigationIcon = {
                     IconButton(onClick = {
                         if (uiState.previewTransactions.isNotEmpty() || uiState.previewInvestmentTransactions.isNotEmpty() ||
-                            uiState.previewSections.isNotEmpty()
+                            uiState.previewSections.isNotEmpty() || uiState.csvMapping != null
                         ) {
                             viewModel.cancelPreview()
                         } else {
@@ -137,11 +139,16 @@ fun ImportScreen(
                 }
             }
 
-            // CSV Custom Mapping Options
-            if (uiState.selectedFormat == ImportFormat.CSV_CUSTOM) {
-                CsvMappingOptions(
-                    config = uiState.csvConfig,
-                    onConfigChange = { viewModel.updateCsvConfig(it) }
+            // CSV: columns chosen from the file's own header row, with a live preview of the signs.
+            uiState.csvMapping?.let { csv ->
+                CsvMappingCard(
+                    csv = csv,
+                    previewRows = uiState.previewTransactions.take(CSV_PREVIEW_ROWS),
+                    onColumn = viewModel::setCsvColumn,
+                    onSplitDebitCredit = viewModel::setCsvSplitDebitCredit,
+                    onDateFormat = viewModel::setCsvDateFormat,
+                    onFlipSigns = viewModel::setCsvFlipSigns,
+                    onConfirm = viewModel::confirmCsvLayout
                 )
             }
 
@@ -223,7 +230,8 @@ fun ImportScreen(
                     }
                     Button(
                         onClick = { viewModel.confirmImport() },
-                        enabled = !uiState.isImporting && uiState.currencyMismatchError == null,
+                        enabled = !uiState.isImporting && uiState.currencyMismatchError == null &&
+                            uiState.csvMapping.let { it == null || (it.confirmed && it.mapping.isComplete) },
                         modifier = Modifier.weight(1f)
                     ) {
                         if (uiState.isImporting) {
@@ -236,17 +244,7 @@ fun ImportScreen(
                         }
                     }
                 }
-
-                // Refresh preview button for CSV custom
-                if (uiState.selectedFormat == ImportFormat.CSV_CUSTOM) {
-                    TextButton(
-                        onClick = { viewModel.refreshPreview() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Refresh Preview with New Settings")
-                    }
-                }
-            } else if (uiState.previewSections.isNotEmpty()) {
+            } else if (uiState.previewSections.isNotEmpty() || uiState.csvMapping != null) {
                 OutlinedButton(onClick = { viewModel.cancelPreview() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Cancel")
                 }
@@ -374,7 +372,7 @@ fun ImportScreen(
                     Text(
                         "• OFX/QFX - Standard bank export format, including brokerage statements (buys, sells, dividends)\n" +
                         "• QIF - Quicken Interchange Format\n" +
-                        "• CSV - With preset or custom column mapping",
+                        "• CSV - Choose which column holds each field; the layout is remembered for the account",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -544,115 +542,154 @@ private fun TransactionPreviewItem(txn: ImportedTransaction, categories: List<Ca
     Spacer(Modifier.height(4.dp))
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** How many rows the CSV mapping card shows as they would import. */
+private const val CSV_PREVIEW_ROWS = 5
+
+private fun dateFormatLabel(format: DateFormat) = when (format) {
+    DateFormat.MM_DD_YYYY -> "MM/DD/YYYY"
+    DateFormat.DD_MM_YYYY -> "DD/MM/YYYY"
+    DateFormat.YYYY_MM_DD -> "YYYY-MM-DD"
+}
+
+/**
+ * The CSV column mapping: a dropdown per field listing the file's columns (name and an example value),
+ * the date format, a "Flip signs" switch and the first rows as they would import. Inline in the
+ * import screen (not a dialog), so the idle auto-lock sees the user's activity while they map.
+ */
 @Composable
-private fun CsvMappingOptions(
-    config: CsvImportConfig,
-    onConfigChange: (CsvImportConfig) -> Unit
+private fun CsvMappingCard(
+    csv: CsvMappingState,
+    previewRows: List<ImportedTransaction>,
+    onColumn: (CsvField, Int?) -> Unit,
+    onSplitDebitCredit: (Boolean) -> Unit,
+    onDateFormat: (DateFormat) -> Unit,
+    onFlipSigns: (Boolean) -> Unit,
+    onConfirm: () -> Unit
 ) {
+    val mapping = csv.mapping
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("CSV Column Mapping", style = MaterialTheme.typography.titleSmall)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = config.dateColumn.toString(),
-                    onValueChange = {
-                        it.toIntOrNull()?.let { col ->
-                            onConfigChange(config.copy(dateColumn = col))
-                        }
-                    },
-                    label = { Text("Date Col") },
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = config.amountColumn.toString(),
-                    onValueChange = {
-                        it.toIntOrNull()?.let { col ->
-                            onConfigChange(config.copy(amountColumn = col))
-                        }
-                    },
-                    label = { Text("Amount Col") },
-                    modifier = Modifier.weight(1f)
-                )
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("CSV columns", style = MaterialTheme.typography.titleSmall)
+            Text(csv.message, style = MaterialTheme.typography.bodyMedium)
+            if (!csv.confirmed) {
+                Button(onClick = onConfirm) { Text("Use this layout") }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = config.descriptionColumn.toString(),
-                    onValueChange = {
-                        it.toIntOrNull()?.let { col ->
-                            onConfigChange(config.copy(descriptionColumn = col))
-                        }
-                    },
-                    label = { Text("Desc Col") },
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = config.headerRows.toString(),
-                    onValueChange = {
-                        it.toIntOrNull()?.let { rows ->
-                            onConfigChange(config.copy(headerRows = rows))
-                        }
-                    },
-                    label = { Text("Header Rows") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            CsvColumnDropdown("Date", csv.file.columns, mapping.date, optional = false) { onColumn(CsvField.DATE, it) }
+            CsvColumnDropdown("Description", csv.file.columns, mapping.description, optional = false) { onColumn(CsvField.DESCRIPTION, it) }
 
-            // Date format
-            var dateFormatExpanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(
-                expanded = dateFormatExpanded,
-                onExpandedChange = { dateFormatExpanded = it }
-            ) {
-                OutlinedTextField(
-                    value = when (config.dateFormat) {
-                        DateFormat.MM_DD_YYYY -> "MM/DD/YYYY"
-                        DateFormat.DD_MM_YYYY -> "DD/MM/YYYY"
-                        DateFormat.YYYY_MM_DD -> "YYYY-MM-DD"
-                    },
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Date Format") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dateFormatExpanded) },
-                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                )
-                ExposedDropdownMenu(
-                    expanded = dateFormatExpanded,
-                    onDismissRequest = { dateFormatExpanded = false }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.selectable(selected = !mapping.splitDebitCredit, onClick = { onSplitDebitCredit(false) }, role = Role.RadioButton)
                 ) {
-                    DateFormat.entries.forEach { format ->
-                        DropdownMenuItem(
-                            text = { Text(when (format) {
-                                DateFormat.MM_DD_YYYY -> "MM/DD/YYYY"
-                                DateFormat.DD_MM_YYYY -> "DD/MM/YYYY"
-                                DateFormat.YYYY_MM_DD -> "YYYY-MM-DD"
-                            }) },
-                            onClick = {
-                                onConfigChange(config.copy(dateFormat = format))
-                                dateFormatExpanded = false
-                            }
+                    RadioButton(selected = !mapping.splitDebitCredit, onClick = null)
+                    Text("One amount column")
+                }
+                Spacer(Modifier.width(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.selectable(selected = mapping.splitDebitCredit, onClick = { onSplitDebitCredit(true) }, role = Role.RadioButton)
+                ) {
+                    RadioButton(selected = mapping.splitDebitCredit, onClick = null)
+                    Text("Separate debit and credit columns")
+                }
+            }
+            if (mapping.splitDebitCredit) {
+                CsvColumnDropdown("Debit (money out)", csv.file.columns, mapping.debit, optional = false) { onColumn(CsvField.DEBIT, it) }
+                CsvColumnDropdown("Credit (money in)", csv.file.columns, mapping.credit, optional = false) { onColumn(CsvField.CREDIT, it) }
+            } else {
+                CsvColumnDropdown("Amount", csv.file.columns, mapping.amount, optional = false) { onColumn(CsvField.AMOUNT, it) }
+            }
+            CsvColumnDropdown("Memo (optional)", csv.file.columns, mapping.memo, optional = true) { onColumn(CsvField.MEMO, it) }
+
+            CsvDateFormatDropdown(mapping.dateFormat, onDateFormat)
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = mapping.flipSigns, onCheckedChange = onFlipSigns)
+                Spacer(Modifier.width(8.dp))
+                Text("Flip signs")
+            }
+            Text(
+                "Purchases should show as negative.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val missing = mapping.missingFields
+            if (missing.isNotEmpty()) {
+                Text(
+                    "Choose the column for: ${missing.joinToString(", ") { it.label }}.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else if (previewRows.isNotEmpty()) {
+                Text("First rows as they will import:", style = MaterialTheme.typography.labelLarge)
+                previewRows.forEach { txn ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${txn.date}  ${txn.name}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Text(
+                            formatCurrency(txn.amount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (txn.amount >= 0) Color(0xFF4CAF50) else Color(0xFFF44336)
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            // Invert amount checkbox
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = config.invertAmount,
-                    onCheckedChange = { onConfigChange(config.copy(invertAmount = it)) }
-                )
-                Text("Invert amounts (for banks that show debits as positive)")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CsvColumnDropdown(
+    label: String,
+    columns: List<CsvColumn>,
+    selected: Int?,
+    optional: Boolean,
+    onSelect: (Int?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val none = if (optional) "None" else "Choose a column"
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = selected?.let { columns.getOrNull(it)?.label } ?: none,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (optional) {
+                DropdownMenuItem(text = { Text("None") }, onClick = { onSelect(null); expanded = false })
+            }
+            columns.forEach { column ->
+                DropdownMenuItem(text = { Text(column.label) }, onClick = { onSelect(column.index); expanded = false })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CsvDateFormatDropdown(format: DateFormat, onSelect: (DateFormat) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = dateFormatLabel(format),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Date format") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DateFormat.entries.forEach { option ->
+                DropdownMenuItem(text = { Text(dateFormatLabel(option)) }, onClick = { onSelect(option); expanded = false })
             }
         }
     }

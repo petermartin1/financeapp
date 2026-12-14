@@ -2,9 +2,15 @@ package com.financeapp.ui.fileimport
 
 import com.financeapp.ui.supervisedViewModelScope
 
-import com.financeapp.data.fileimport.CsvImportConfig
-import com.financeapp.data.fileimport.CsvPresets
+import com.financeapp.data.fileimport.CsvField
+import com.financeapp.data.fileimport.CsvDates
+import com.financeapp.data.fileimport.CsvFileLayout
+import com.financeapp.data.fileimport.CsvLayoutMatcher
+import com.financeapp.data.fileimport.CsvMapping
+import com.financeapp.data.fileimport.CsvMappingState
 import com.financeapp.data.fileimport.DateFormat
+import com.financeapp.data.fileimport.ImportError
+import com.financeapp.domain.repository.CsvLayoutRepository
 import com.financeapp.data.fileimport.ImportedTransaction
 import com.financeapp.data.fileimport.ImportSection
 import com.financeapp.data.fileimport.ImportRepository
@@ -46,6 +52,8 @@ class ImportViewModel(
     private val tagRepository: TagRepository,
     private val payeeMatcher: PayeeMatcher,
     private val categoryPredictionService: CategoryPredictionService,
+    // Saved CSV column layouts per (account, header signature).
+    private val csvLayoutRepository: CsvLayoutRepository,
     // Where dropped files are read; tests pass their own dispatcher.
     private val fileDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
@@ -60,6 +68,9 @@ class ImportViewModel(
 
     // The running payee analysis, kept so cancelMapping() can stop it before it goes on to import.
     private var analysisJob: Job? = null
+
+    // The running CSV preview or layout lookup, replaced when the mapping or account changes.
+    private var csvJob: Job? = null
 
     init {
         loadAccounts()
@@ -101,30 +112,141 @@ class ImportViewModel(
     }
 
     fun selectAccount(accountId: Long) {
+        val previous = _uiState.value.selectedAccountId
         _uiState.value = _uiState.value.copy(selectedAccountId = accountId)
+        // A CSV's saved layout is looked up for the account it goes into: choosing another account
+        // looks it up again.
+        val csv = _uiState.value.csvMapping
+        val content = _uiState.value.fileContent
+        if (csv != null && content != null && previous != accountId) resolveCsvLayout(csv.file, content)
     }
 
     fun selectFormat(format: ImportFormat) {
+        // Leaving CSV drops the column mapping of the file being previewed.
+        if (format != ImportFormat.CSV && _uiState.value.csvMapping != null) cancelPreview()
         _uiState.value = _uiState.value.copy(selectedFormat = format)
     }
 
-    fun updateCsvConfig(config: CsvImportConfig) {
-        _uiState.value = _uiState.value.copy(csvConfig = config)
+    // --- CSV column mapping (from the file's own header row) ---
+
+    /** Maps [field] to the column at [index] (null: no column, for the optional memo). */
+    fun setCsvColumn(field: CsvField, index: Int?) {
+        val csv = _uiState.value.csvMapping ?: return
+        var mapping = csv.mapping.withColumn(field, index)
+        // A newly chosen date column: detect its format from its values (the user can still change it).
+        if (field == CsvField.DATE && index != null) {
+            CsvDates.detect(csv.file.samplesFor(index))?.let { mapping = mapping.copy(dateFormat = it) }
+        }
+        updateCsvMapping(mapping)
+    }
+
+    /** Switches between one amount column and separate debit and credit columns. */
+    fun setCsvSplitDebitCredit(split: Boolean) {
+        val csv = _uiState.value.csvMapping ?: return
+        updateCsvMapping(csv.mapping.copy(splitDebitCredit = split))
+    }
+
+    fun setCsvDateFormat(format: DateFormat) {
+        val csv = _uiState.value.csvMapping ?: return
+        updateCsvMapping(csv.mapping.copy(dateFormat = format))
+    }
+
+    fun setCsvFlipSigns(flip: Boolean) {
+        val csv = _uiState.value.csvMapping ?: return
+        updateCsvMapping(csv.mapping.copy(flipSigns = flip))
+    }
+
+    /** Accepts a layout offered from another account, after the user has checked the preview. */
+    fun confirmCsvLayout() {
+        val csv = _uiState.value.csvMapping ?: return
+        _uiState.value = _uiState.value.copy(csvMapping = csv.copy(confirmed = true), error = null)
+    }
+
+    // Any change by the user counts as reviewing the layout: they are looking at its preview.
+    private fun updateCsvMapping(mapping: CsvMapping) {
+        val csv = _uiState.value.csvMapping ?: return
+        _uiState.value = _uiState.value.copy(csvMapping = csv.copy(mapping = mapping, confirmed = true), error = null)
+        refreshCsvPreview()
+    }
+
+    /** Reads the CSV's header and first rows, then looks up the layout to use for the selected account. */
+    private fun openCsv(content: String) {
+        val file = CsvFileLayout.read(content)
+        if (file == null) {
+            _uiState.value = _uiState.value.copy(isImporting = false, error = "This CSV file is empty.", fileContent = null)
+            return
+        }
+        resolveCsvLayout(file, content)
+    }
+
+    private fun resolveCsvLayout(file: CsvFileLayout, content: String) {
+        csvJob?.cancel()
+        _uiState.value = _uiState.value.copy(isImporting = true, error = null)
+        csvJob = scope.launch {
+            // A lookup that fails only costs the convenience: the user maps the columns by hand.
+            val layouts = runCatching { csvLayoutRepository.getLayouts() }.getOrDefault(emptyList())
+            ensureActive()
+            val state = _uiState.value
+            if (state.fileContent != content) return@launch
+            val accounts = state.accounts.associateBy({ it.id }, { it.name })
+            val resolved = CsvLayoutMatcher.resolve(file, state.selectedAccountId, layouts) { accounts[it] }
+            _uiState.value = state.copy(csvMapping = resolved)
+            refreshCsvPreview()
+        }
+    }
+
+    /** Re-reads the whole file with the current mapping; with columns still unchosen there is nothing to show. */
+    private fun refreshCsvPreview() {
+        val state = _uiState.value
+        val csv = state.csvMapping ?: return
+        val content = state.fileContent ?: return
+        csvJob?.cancel()
+        val config = csv.mapping.toConfig(csv.file.hasHeader)
+        if (config == null) {
+            _uiState.value = state.copy(isImporting = false, previewTransactions = emptyList(), previewSkippedRows = 0)
+            return
+        }
+        _uiState.value = state.copy(isImporting = true)
+        csvJob = scope.launch {
+            val result = importRepository.previewCsvFile(content, config)
+            ensureActive()
+            _uiState.value = result.fold(
+                onSuccess = { parsed ->
+                    _uiState.value.copy(
+                        isImporting = false,
+                        previewTransactions = parsed.transactions,
+                        previewSkippedRows = parsed.skippedRows
+                    )
+                },
+                onFailure = {
+                    _uiState.value.copy(
+                        isImporting = false,
+                        previewTransactions = emptyList(),
+                        error = com.financeapp.ui.error.ErrorMessages.describe(it, "Couldn't read this CSV file with these columns. Check the column choices.")
+                    )
+                }
+            )
+        }
     }
 
     // Preview file before importing
     fun previewFile(content: String) {
         val state = _uiState.value
-        _uiState.value = state.copy(isImporting = true, error = null, fileContent = content)
+        _uiState.value = state.copy(
+            isImporting = true, error = null, fileContent = content, csvMapping = null,
+            previewTransactions = emptyList(), previewInvestmentTransactions = emptyList(), previewSkippedRows = 0,
+            previewAccountNumber = null, previewCurrency = null, previewSections = emptyList(), selectedSectionIndex = null
+        )
+        if (state.selectedFormat == ImportFormat.CSV) {
+            openCsv(content)
+            return
+        }
 
         scope.launch {
             val result = when (state.selectedFormat) {
                 ImportFormat.OFX_QFX -> importRepository.previewOfxFile(content)
                 ImportFormat.QIF -> importRepository.previewQifFile(content)
-                ImportFormat.CSV_CHASE -> importRepository.previewCsvFile(content, CsvPresets.CHASE_CREDIT)
-                ImportFormat.CSV_CITI -> importRepository.previewCsvFile(content, CsvPresets.CITI_CREDIT)
-                ImportFormat.CSV_GENERIC -> importRepository.previewCsvFile(content, CsvPresets.GENERIC)
-                ImportFormat.CSV_CUSTOM -> importRepository.previewCsvFile(content, state.csvConfig)
+                ImportFormat.CSV -> error("CSV is previewed through its column mapping")
             }
 
             if (result.isSuccess) {
@@ -157,7 +279,7 @@ class ImportViewModel(
     fun previewDroppedFiles(files: List<File>) {
         val state = _uiState.value
         val file = files.singleOrNull()
-        val format = file?.let { importFormatForFileName(it.name, state.selectedFormat) }
+        val format = file?.let { importFormatForFileName(it.name) }
         val rejection = when {
             state.isImporting || state.payeeMappingStep != PayeeMappingStep.None ->
                 "Finish the current import before dropping another file."
@@ -203,10 +325,10 @@ class ImportViewModel(
         )
     }
 
-    // Re-preview with updated CSV config
+    // Re-preview the chosen file (a CSV keeps its column mapping)
     fun refreshPreview() {
         val content = _uiState.value.fileContent ?: return
-        previewFile(content)
+        if (_uiState.value.csvMapping != null) refreshCsvPreview() else previewFile(content)
     }
 
     // Import previewed transactions - initiates payee mapping flow (a brokerage statement has no payees)
@@ -215,6 +337,20 @@ class ImportViewModel(
         _uiState.value.currencyMismatchError?.let { message ->
             _uiState.value = _uiState.value.copy(error = message)
             return
+        }
+        // A CSV imports only with every required column chosen, and a layout borrowed from another
+        // account only once the user has checked its preview and confirmed it.
+        _uiState.value.csvMapping?.let { csv ->
+            val missing = csv.mapping.missingFields
+            val refusal = when {
+                missing.isNotEmpty() -> "Choose the column for: ${missing.joinToString(", ") { it.label }}."
+                !csv.confirmed -> "Check the preview, then confirm the column layout before importing."
+                else -> null
+            }
+            if (refusal != null) {
+                _uiState.value = _uiState.value.copy(error = refusal)
+                return
+            }
         }
         if (_uiState.value.previewInvestmentTransactions.isNotEmpty()) importInvestments() else startPayeeMapping()
     }
@@ -538,6 +674,7 @@ class ImportViewModel(
         val state = _uiState.value
         val accountId = state.selectedAccountId ?: return
         val transactions = state.previewTransactions
+        val csv = state.csvMapping
 
         _uiState.value = state.copy(
             payeeMappingStep = PayeeMappingStep.Importing,
@@ -548,6 +685,12 @@ class ImportViewModel(
             val result = importRepository.importWithMappings(transactions, accountId, mappings)
 
             if (result.isSuccess) {
+                // The CSV layout used is remembered for this account and these headers. Failing to save
+                // it never fails the import, which is already stored.
+                if (csv != null) {
+                    CsvLayoutMatcher.toSaved(csv.mapping, csv.file, accountId, kotlin.time.Clock.System.now().toEpochMilliseconds())
+                        ?.let { layout -> runCatching { csvLayoutRepository.saveLayout(layout) } }
+                }
                 nextTempPayeeId = -1L
                 // Transactions (and their categories) just changed — drop the cached model so the
                 // next import retrains and the learned model keeps improving.
@@ -564,6 +707,7 @@ class ImportViewModel(
                     previewSections = emptyList(),
                     selectedSectionIndex = null,
                     fileContent = null,
+                    csvMapping = null,
                     unresolvedPayees = emptyList(),
                     currentPayeeIndex = 0,
                     payeeMappings = emptyMap(),
@@ -608,10 +752,18 @@ class ImportViewModel(
             val result = when (state.selectedFormat) {
                 ImportFormat.OFX_QFX -> importRepository.importOfxFile(content, accountId)
                 ImportFormat.QIF -> importRepository.importQifFile(content, accountId)
-                ImportFormat.CSV_CHASE -> importRepository.importCsvFile(content, accountId, CsvPresets.CHASE_CREDIT)
-                ImportFormat.CSV_CITI -> importRepository.importCsvFile(content, accountId, CsvPresets.CITI_CREDIT)
-                ImportFormat.CSV_GENERIC -> importRepository.importCsvFile(content, accountId, CsvPresets.GENERIC)
-                ImportFormat.CSV_CUSTOM -> importRepository.importCsvFile(content, accountId, state.csvConfig)
+                ImportFormat.CSV -> {
+                    // No preview: only columns recognised by their header names are used.
+                    val file = CsvFileLayout.read(content)
+                    val config = file?.let { CsvLayoutMatcher.suggest(it, recent = null).toConfig(it.hasHeader) }
+                    when {
+                        file == null -> Result.failure(ImportError.ParseError("Empty CSV file"))
+                        config == null -> Result.failure(ImportError.InvalidData(
+                            "Couldn't tell which columns hold the date, description and amount. Preview the file to choose them."
+                        ))
+                        else -> importRepository.importCsvFile(content, accountId, config)
+                    }
+                }
             }
 
             if (result.isSuccess) {
@@ -629,7 +781,11 @@ class ImportViewModel(
     }
 
     fun cancelPreview() {
+        csvJob?.cancel()
+        csvJob = null
         _uiState.value = _uiState.value.copy(
+            isImporting = if (_uiState.value.csvMapping != null) false else _uiState.value.isImporting,
+            csvMapping = null,
             previewTransactions = emptyList(),
             previewInvestmentTransactions = emptyList(),
             previewSkippedRows = 0,
@@ -669,15 +825,8 @@ data class ImportUiState(
     val previewSections: List<ImportSection> = emptyList(),
     val selectedSectionIndex: Int? = null,
     val fileContent: String? = null,
-    val csvConfig: CsvImportConfig = CsvImportConfig(
-        headerRows = 1,
-        dateColumn = 0,
-        amountColumn = 1,
-        descriptionColumn = 2,
-        memoColumn = null,
-        dateFormat = DateFormat.MM_DD_YYYY,
-        invertAmount = false
-    ),
+    // Set while a CSV file is open: its columns, the chosen mapping and where that mapping came from.
+    val csvMapping: CsvMappingState? = null,
     // Payee mapping fields
     val payeeMappingStep: PayeeMappingStep = PayeeMappingStep.None,
     val unresolvedPayees: List<UnresolvedPayee> = emptyList(),
@@ -733,10 +882,8 @@ data class CategorySuggestion(
 enum class ImportFormat(val displayName: String) {
     OFX_QFX("OFX/QFX (Standard)"),
     QIF("QIF (Quicken)"),
-    CSV_CHASE("CSV (Chase Credit Card)"),
-    CSV_CITI("CSV (Citibank Credit Card)"),
-    CSV_GENERIC("CSV (Generic)"),
-    CSV_CUSTOM("CSV (Custom Mapping)")
+    // Columns are chosen from the file's own header row and remembered per account.
+    CSV("CSV (choose columns)")
 }
 
 enum class PayeeMappingStep {

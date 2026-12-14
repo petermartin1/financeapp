@@ -59,18 +59,6 @@ class CsvParserFormatTest {
     }
 
     @Test
-    fun `the Chase preset reads date, description and amount from its own columns`() {
-        // Chase layout: Transaction Date, Post Date, Description, Category, Type, Amount, Memo
-        val content = "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n" +
-            "12/30/2024,12/31/2024,AMAZON MKTPL,Shopping,Sale,-23.45,\n"
-        val t = parser.parse(content, CsvPresets.CHASE_CREDIT).getOrThrow().single()
-        assertEquals(LocalDate(2024, 12, 30), t.date)
-        assertEquals("AMAZON MKTPL", t.name)
-        // The preset inverts the file's sign (TODO 1.1: unverified against a real Chase export).
-        assertEquals(2345L, t.amount)
-    }
-
-    @Test
     fun `a blank memo cell is null and a filled one is trimmed`() {
         val txns = parser.parse("h\n01/02/2024,-1.00,A,  \n01/02/2024,-2.00,B, note \n", config(memo = 3)).getOrThrow()
         assertEquals(listOf(null, "note"), txns.map { it.memo })
@@ -114,14 +102,14 @@ class CsvParserFormatTest {
 
     @Test
     fun `a debit-credit row with a credit only is a positive inflow`() {
-        val cfg = CsvPresets.CITI_CREDIT // status, date, description, debit, credit
+        val cfg = TestCsvConfigs.CITI // status, date, description, debit, credit
         val t = parser.parse("h\nCleared,01/05/2024,PAYMENT THANK YOU,,-150.00\n", cfg).getOrThrow().single()
         assertEquals(15_000L, t.amount)
     }
 
     @Test
     fun `a debit-credit row with a negative debit is still an outflow`() {
-        val cfg = CsvPresets.CITI_CREDIT
+        val cfg = TestCsvConfigs.CITI
         val t = parser.parse("h\nCleared,01/05/2024,STORE,-42.00,\n", cfg).getOrThrow().single()
         assertEquals(-4200L, t.amount)
     }

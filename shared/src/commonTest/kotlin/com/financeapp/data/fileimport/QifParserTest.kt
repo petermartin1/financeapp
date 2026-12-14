@@ -98,7 +98,7 @@ class QifParserTest {
     @Test
     fun `two-digit slash years use the same cutoff as CSV import`() {
         val qif = parser.parse("!Type:Bank\nD1/5/60\nT-1.00\nPA\n^\nD1/5/70\nT-1.00\nPB\n^\n").getOrThrow()
-        val csv = CsvParser().parse("Date,Amount,Description\n01/05/60,-1.00,A\n01/05/70,-1.00,B\n", CsvPresets.GENERIC).getOrThrow()
+        val csv = CsvParser().parse("Date,Amount,Description\n01/05/60,-1.00,A\n01/05/70,-1.00,B\n", TestCsvConfigs.GENERIC).getOrThrow()
 
         assertEquals(csv.map { it.date.year }, qif.map { it.date.year })
     }

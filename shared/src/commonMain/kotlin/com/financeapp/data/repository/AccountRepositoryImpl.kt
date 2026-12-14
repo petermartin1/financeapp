@@ -5,6 +5,7 @@ import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.AlertThresholds
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.ConnectedAccounts
+import com.financeapp.db.schema.CsvLayouts
 import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.Holdings
@@ -292,6 +293,9 @@ class AccountRepositoryImpl(
 
             // So does a low-balance alert threshold (TODO 4.7).
             AlertThresholds.deleteWhere { AlertThresholds.accountId eq id.toInt() }
+
+            // And its saved CSV column layouts.
+            CsvLayouts.deleteWhere { CsvLayouts.accountId eq id.toInt() }
 
             // Finally delete the account
             Accounts.deleteWhere { Accounts.id eq id.toInt() }

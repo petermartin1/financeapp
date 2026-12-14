@@ -183,7 +183,7 @@ class ImportRepositoryIntegrationTest {
     @Test
     fun `a direct import of a file with only unreadable rows reports them as errors`() = runTest {
         val acct = account()
-        val summary = repo.importCsvFile("Date,Amount,Desc\nnot-a-date,1.00,A\n", acct, CsvPresets.GENERIC).getOrThrow()
+        val summary = repo.importCsvFile("Date,Amount,Desc\nnot-a-date,1.00,A\n", acct, TestCsvConfigs.GENERIC).getOrThrow()
         assertEquals(ImportSummary(totalInFile = 1, imported = 0, duplicates = 0, errors = 1), summary)
     }
 

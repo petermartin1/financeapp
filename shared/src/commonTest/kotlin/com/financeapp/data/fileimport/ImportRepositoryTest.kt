@@ -338,7 +338,7 @@ class ImportRepositoryTest {
             "01/05/2024,-10.00,COFFEE\n" +
             "01/06/2024,abc,BAD AMOUNT\n"
 
-        val summary = importRepository.importCsvFile(content, accountId, CsvPresets.GENERIC).getOrThrow()
+        val summary = importRepository.importCsvFile(content, accountId, TestCsvConfigs.GENERIC).getOrThrow()
 
         assertEquals(1, summary.imported)
         assertEquals(1, summary.errors)
