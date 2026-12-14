@@ -445,6 +445,20 @@ class TransactionsViewModelBehaviorTest {
     }
 
     @Test
+    fun `editing with a new amount saves it on the same row and un-reconciles it (0_44c)`() = runTest {
+        val id = insert(-4_321, cleared = true, reconciled = true)
+
+        vm.editTransaction(
+            transactions.getTransactionById(id)!!, null, null, testDate(2024, 3, 10), true, emptyList(), amount = -5_000
+        )
+
+        val row = transactions.getTransactionById(id)!!
+        assertEquals(-5_000L, row.amount)
+        assertTrue(row.isCleared)
+        assertFalse(row.isReconciled)
+    }
+
+    @Test
     fun `editing replaces the tag set rather than adding to it`() = runTest {
         val a = tags.insertTag(TestDataFactory.createTestTag(name = "A"))
         val b = tags.insertTag(TestDataFactory.createTestTag(name = "B"))

@@ -4,11 +4,13 @@ import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
+import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.TransactionAttachments
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
+import com.financeapp.domain.model.AmountEditContext
 import com.financeapp.domain.model.SplitItem
 import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.model.TransactionWithDetails
@@ -288,17 +290,37 @@ class TransactionRepositoryImpl(
         splits: List<SplitItem>?
     ): Unit = withContext(ioDispatcher) {
         org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
-            updateRow(transaction)
+            updateRow(transaction, splitsReplaced = splits != null)
             writeTransactionTags(transaction.id, tagIds)
             splits?.let { lines -> writeTransactionSplits(transaction.id, lines.map { it.copy(transactionId = transaction.id) }) }
         }
         notifyTransactionsChanged()
     }
 
-    /** Writes [transaction]'s row; must run inside an open DB transaction. */
-    private fun updateRow(transaction: Transaction) {
+    /**
+     * Writes [transaction]'s row; must run inside an open DB transaction. A changed amount follows
+     * the TODO 0.44c rules: never zero, never on the cash side of an investment trade, a split row
+     * only when [splitsReplaced] (the caller writes new lines, which must add up), a reconciled row
+     * drops to cleared-but-not-reconciled, and a transfer's other side moves to the opposite amount
+     * (dropping to cleared too if it was reconciled). Any failure throws before anything is written.
+     */
+    private fun updateRow(transaction: Transaction, splitsReplaced: Boolean = false) {
         val now = Clock.System.now().toEpochMilliseconds()
         val dateMillis = transaction.date.toStoredMillis()
+
+        val stored = Transactions.selectAll().where { Transactions.id eq transaction.id.toInt() }.singleOrNull()
+        val amountChanged = stored != null && stored[Transactions.amount] != transaction.amount
+        val counterpart = if (!amountChanged) null else transaction.transferId?.let { counterpartId ->
+            Transactions.selectAll().where { Transactions.id eq counterpartId.toInt() }.singleOrNull()
+        }
+        if (amountChanged) {
+            require(transaction.amount != 0L) { "A transaction's amount can't be zero." }
+            amountLockReason(stored!!)?.let { throw IllegalArgumentException(it) }
+            require(splitsReplaced || !hasSplits(transaction.id)) {
+                "This transaction is split. Change its amount together with its split lines so they still add up."
+            }
+            counterpart?.let { other -> counterpartLockReason(other)?.let { throw IllegalArgumentException(it) } }
+        }
 
         // R21: the edit dialog may hold a category that was deleted elsewhere while it was
         // open. Drop a categoryId that no longer references a live category so the rest of
@@ -330,12 +352,26 @@ class TransactionRepositoryImpl(
             it[isCleared] = transaction.isCleared
             // Reconciled implies cleared (N8): un-clearing a reconciled transaction is an
             // explicit un-reconcile, never a reconciled-but-uncleared row (M13).
-            it[isReconciled] = transaction.isReconciled && transaction.isCleared
+            it[isReconciled] = transaction.isReconciled && transaction.isCleared &&
+                // A new amount no longer matches the statement it was reconciled to (0.44c).
+                !amountChanged
             it[transferId] = transaction.transferId?.toInt()
             it[importId] = transaction.importId
             it[transactionType] = transaction.transactionType
             it[sic] = transaction.sic
             it[updatedAt] = now
+        }
+
+        // A transfer is one movement of money: the other side moves to the matching amount, and
+        // if it was reconciled it is now cleared-but-not-reconciled like this side (0.44c).
+        counterpart?.let { other ->
+            val wasCleared = other[Transactions.isCleared] || other[Transactions.isReconciled]
+            Transactions.update({ Transactions.id eq other[Transactions.id] }) {
+                it[amount] = -transaction.amount
+                it[isCleared] = wasCleared
+                it[isReconciled] = false
+                it[updatedAt] = now
+            }
         }
 
         // A transfer is one movement of money: keep the counterpart leg on the same date (M21).
@@ -346,6 +382,69 @@ class TransactionRepositoryImpl(
             }
         }
     }
+
+    override suspend fun getAmountEditContext(transactionId: Long): AmountEditContext = withContext(ioDispatcher) {
+        org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+            val row = Transactions.selectAll().where { Transactions.id eq transactionId.toInt() }.singleOrNull()
+                ?: return@transaction AmountEditContext()
+            val counterpart = row[Transactions.transferId]?.let { counterpartId ->
+                Transactions.selectAll().where { Transactions.id eq counterpartId }.singleOrNull()
+            }
+            AmountEditContext(
+                lockedReason = amountLockReason(row) ?: counterpart?.let { counterpartLockReason(it) },
+                transferAccountName = counterpart?.let { accountName(it[Transactions.accountId].value) },
+                transferReconciled = counterpart?.get(Transactions.isReconciled) ?: false
+            )
+        }
+    }
+
+    /**
+     * Why [row]'s amount can't be edited, or null when it can (0.44c). The cash side of an
+     * investment trade is owned by its lots and sales, and a reinvested dividend by the shares it
+     * bought; changing it here would leave them disagreeing. Call inside a DB transaction.
+     */
+    private fun amountLockReason(row: ResultRow): String? {
+        val id = row[Transactions.id].value
+        val type = row[Transactions.transactionType]
+        val ownedByTrade = type in INVESTMENT_TRADE_TYPES ||
+            LotSales.selectAll().where { LotSales.cashTransactionId eq id }.any()
+        if (ownedByTrade) {
+            return "This is the cash side of an investment trade, so its amount comes from the trade's " +
+                "lots and sales. Change the trade in Investments instead."
+        }
+        val importId = row[Transactions.importId]
+        if (type == "INCOME" && importId != null) {
+            val reinvested = Transactions.selectAll().where {
+                (Transactions.accountId eq row[Transactions.accountId]) and
+                    (Transactions.importId eq importId + REINVEST_BUY_SUFFIX)
+            }.any()
+            if (reinvested) {
+                return "This dividend was reinvested, so its amount is tied to the shares it bought. " +
+                    "Change the reinvestment in Investments instead."
+            }
+        }
+        return null
+    }
+
+    /** Why a transfer's other side [other] can't follow a new amount, or null when it can (0.44c). */
+    private fun counterpartLockReason(other: ResultRow): String? {
+        if (amountLockReason(other) != null) {
+            return "The other side of this transfer is the cash side of an investment trade, so its " +
+                "amount comes from the trade. Change the trade in Investments instead."
+        }
+        if (hasSplits(other[Transactions.id].value.toLong())) {
+            val where = accountName(other[Transactions.accountId].value) ?: "the other account"
+            return "The other side of this transfer, in ${where}, is split. Change the amount from that " +
+                "account, where its split lines can be adjusted to match."
+        }
+        return null
+    }
+
+    private fun hasSplits(transactionId: Long): Boolean =
+        SplitItems.selectAll().where { SplitItems.transactionId eq transactionId.toInt() }.any()
+
+    private fun accountName(accountId: Int): String? =
+        Accounts.selectAll().where { Accounts.id eq accountId }.singleOrNull()?.get(Accounts.name)
 
     override suspend fun deleteTransaction(id: Long): Unit = withContext(ioDispatcher) {
         org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
@@ -616,6 +715,12 @@ class TransactionRepositoryImpl(
             .map { it[SplitItems.transactionId].value.toLong() }
             .toSet()
 }
+
+/** Transaction types of the cash rows investment trades write; the trade owns their amounts (0.44c). */
+private val INVESTMENT_TRADE_TYPES = setOf("BUY", "SELL", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT")
+
+/** Import id suffix of a reinvestment's Buy row; the income row carries the statement's FITID itself. */
+internal const val REINVEST_BUY_SUFFIX = ":reinvest-buy"
 
 /** Thrown when an edit would put an imported row into an account that already has that bank row (TODO 0.70). */
 class DuplicateImportIdException : IllegalStateException(

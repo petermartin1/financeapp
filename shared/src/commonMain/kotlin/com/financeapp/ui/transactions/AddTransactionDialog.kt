@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Account
+import com.financeapp.domain.model.AmountEditContext
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.SplitItem
@@ -469,7 +470,9 @@ fun EditTransactionDialog(
         isCleared: Boolean,
         tagIds: List<Long>,
         /** New split lines; empty = remove the split; null = splits untouched. */
-        splits: List<SplitItem>?
+        splits: List<SplitItem>?,
+        /** Signed cents, the transaction's own direction kept (TODO 0.44c). */
+        amount: Long
     ) -> Unit,
     onDelete: () -> Unit,
     initialTagIds: List<Long> = emptyList()
@@ -494,6 +497,15 @@ fun EditTransactionDialog(
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showRemoveSplitConfirmation by remember { mutableStateOf(false) }
     var showUnreconcileConfirmation by remember { mutableStateOf(false) }
+    var reconciledAmountWarning by remember { mutableStateOf<String?>(null) }
+
+    // The amount is edited unsigned, in the transaction's own direction (TODO 0.44c). Whether it can
+    // change at all (trades are locked) and which transfer side follows load with the splits.
+    var amountText by remember { mutableStateOf(formatCentsToDecimal(abs(txn.amount))) }
+    var amountContext by remember { mutableStateOf<AmountEditContext?>(null) }
+    val amountEditable = amountContext?.let { it.lockedReason == null } ?: false
+    val newAmount: Long? = if (!amountEditable) txn.amount
+        else parsePositiveCents(amountText)?.takeIf { it != 0L }?.let { if (isExpense) -it else it }
 
     // Existing split lines, loaded once; the split switch appears after they load so saving can
     // never clobber splits it hasn't seen.
@@ -502,6 +514,7 @@ fun EditTransactionDialog(
     var isSplit by remember { mutableStateOf(false) }
     var splitLines by remember { mutableStateOf(listOf(SplitLineDraft(), SplitLineDraft())) }
     LaunchedEffect(txn.id) {
+        amountContext = transactionRepository.getAmountEditContext(txn.id)
         val loaded = transactionRepository.getSplitsByTransactionIds(listOf(txn.id))[txn.id].orEmpty()
         if (loaded.isNotEmpty()) {
             splitLines = splitDraftsFrom(loaded, txn.amount)
@@ -509,7 +522,8 @@ fun EditTransactionDialog(
         }
         initialSplits = loaded
     }
-    val splitCheck = checkSplitDraft(txn.amount, splitLines, txn.id)
+    // A changed total shows the difference as unassigned in the split editor until the lines add up (0.44c).
+    val splitCheck = checkSplitDraft(newAmount ?: txn.amount, splitLines, txn.id)
 
     // Attachments are saved as soon as they're added or removed, independent of Save/Cancel (TODO 5.5).
     val attachmentsViewModel: AttachmentsViewModel = koinInject()
@@ -535,6 +549,24 @@ fun EditTransactionDialog(
         if (isExpense) it.type == CategoryType.EXPENSE else it.type == CategoryType.INCOME
     }
 
+    fun save() {
+        val loaded = initialSplits
+        onSave(
+            selectedCategory?.id,
+            memo.ifBlank { null },
+            selectedDate,
+            isCleared,
+            selectedTagIds.toList(),
+            when {
+                loaded == null -> null
+                isSplit -> splitCheck.splits
+                loaded.isNotEmpty() -> emptyList()
+                else -> null
+            },
+            newAmount ?: txn.amount
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Transaction") },
@@ -550,11 +582,40 @@ fun EditTransactionDialog(
                     text = transactionDisplayTitle(transaction.payeeName, txn.importedName, txn.memo),
                     style = MaterialTheme.typography.titleMedium
                 )
-                Text(
-                    text = "$${String.format(Locale.ROOT, "%.2f", abs(txn.amount) / 100.0)}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
+                if (amountEditable) {
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { value ->
+                            if (value.isEmpty() || value.matches(Regex("^\\d*\\.?\\d{0,2}$"))) amountText = value
+                        },
+                        label = { Text("Amount") },
+                        prefix = { Text("$") },
+                        singleLine = true,
+                        isError = newAmount == null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    amountContext?.transferAccountName?.let { other ->
+                        Text(
+                            text = "The other side of this transfer, in $other, changes to match.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "$${String.format(Locale.ROOT, "%.2f", abs(txn.amount) / 100.0)}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                    amountContext?.lockedReason?.let { reason ->
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 txn.importedName?.takeIf { it.isNotBlank() }?.let { imported ->
                     Text(
                         text = "Imported as: $imported",
@@ -712,22 +773,16 @@ fun EditTransactionDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val loaded = initialSplits
-                    onSave(
-                        selectedCategory?.id,
-                        memo.ifBlank { null },
-                        selectedDate,
-                        isCleared,
-                        selectedTagIds.toList(),
-                        when {
-                            loaded == null -> null
-                            isSplit -> splitCheck.splits
-                            loaded.isNotEmpty() -> emptyList()
-                            else -> null
-                        }
+                    // A new amount on a reconciled row (or a transfer whose other side is reconciled)
+                    // asks first; saving then leaves it cleared but not reconciled (0.44c).
+                    val warning = if (newAmount == txn.amount) null else reconciledAmountChangeWarning(
+                        thisReconciled = txn.isReconciled && isCleared,
+                        otherReconciled = amountContext?.transferReconciled == true,
+                        otherAccountName = amountContext?.transferAccountName
                     )
+                    if (warning != null) reconciledAmountWarning = warning else save()
                 },
-                enabled = !isSplit || splitCheck.splits != null
+                enabled = newAmount != null && (!isSplit || splitCheck.splits != null)
             ) {
                 Text("Save")
             }
@@ -754,6 +809,20 @@ fun EditTransactionDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showUnreconcileConfirmation = false }) { Text("Keep reconciled") }
+            }
+        )
+    }
+
+    reconciledAmountWarning?.let { warning ->
+        AlertDialog(
+            onDismissRequest = { reconciledAmountWarning = null },
+            title = { Text("Change a reconciled amount?") },
+            text = { Text(warning) },
+            confirmButton = {
+                TextButton(onClick = { reconciledAmountWarning = null; save() }) { Text("Change amount") }
+            },
+            dismissButton = {
+                TextButton(onClick = { reconciledAmountWarning = null }) { Text("Keep editing") }
             }
         )
     }

@@ -2,6 +2,7 @@ package com.financeapp.ui.transactions
 
 import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -39,7 +40,7 @@ class EditTransactionDialogUiTest {
 
     private data class Saved(
         val categoryId: Long?, val memo: String?, val date: LocalDate, val cleared: Boolean,
-        val tagIds: List<Long>, val splits: List<SplitItem>?
+        val tagIds: List<Long>, val splits: List<SplitItem>?, val amount: Long = 0
     )
 
     private val saved = mutableListOf<Saved>()
@@ -55,14 +56,15 @@ class EditTransactionDialogUiTest {
         categoryId: Long? = groceries,
         cleared: Boolean = false,
         reconciled: Boolean = false,
-        importedName: String? = null
+        importedName: String? = null,
+        type: String? = null
     ): TransactionWithDetails = env.db {
         val payee = env.payees.insertPayee(TestDataFactory.createTestPayee(name = "Trader Joe's"))
         val id = env.transactions.insertTransaction(
             TestDataFactory.createTestTransaction(
                 accountId = account, amount = amount, payeeId = payee, categoryId = categoryId,
                 memo = "weekly", isCleared = cleared, isReconciled = reconciled,
-                importedName = importedName, date = testDate(2024, 7, 4)
+                importedName = importedName, date = testDate(2024, 7, 4), transactionType = type
             )
         )
         env.transactions.getTransactionsWithDetailsByAccount(account).first().single { it.transaction.id == id }
@@ -74,8 +76,8 @@ class EditTransactionDialogUiTest {
                 EditTransactionDialog(
                     transaction = txn,
                     onDismiss = { dismissed++ },
-                    onSave = { categoryId, memo, date, cleared, tagIds, splits ->
-                        saved += Saved(categoryId, memo, date, cleared, tagIds, splits)
+                    onSave = { categoryId, memo, date, cleared, tagIds, splits, amount ->
+                        saved += Saved(categoryId, memo, date, cleared, tagIds, splits, amount)
                     },
                     onDelete = { deleted++ },
                     initialTagIds = initialTagIds
@@ -86,21 +88,36 @@ class EditTransactionDialogUiTest {
         waitForText("Split across categories")
     }
 
-    private fun waitForText(text: String) = compose.waitUntil(UI_WAIT_MS) {
-        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun waitForText(text: String, substring: Boolean = false) = compose.waitUntil(UI_WAIT_MS) {
+        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
     }
     // Split lines have their own "Memo" fields above it; the transaction's memo is the last one.
     private fun memoField() = compose.onAllNodes(hasSetTextAction() and hasText("Memo")).let {
         it[it.fetchSemanticsNodes().size - 1]
     }
     private fun save() = compose.onNodeWithText("Save")
+    // The transaction's own amount field comes first; split lines have their own "Amount" fields below it.
+    private fun amountField() = compose.onAllNodes(hasSetTextAction() and hasText("Amount"))[0]
+    private fun splitAmount(line: Int) = compose.onAllNodes(hasSetTextAction() and hasText("Amount"))[line + 1]
+    private fun setAmount(text: String) {
+        amountField().performTextClearance()
+        amountField().performTextInput(text)
+    }
+
+    /** Checking -> Savings transfer of $500 shown from the checking side; [savingsReconciled] reconciles the other side. */
+    private fun transferFromChecking(savingsReconciled: Boolean = false): TransactionWithDetails = env.db {
+        val savings = env.accounts.insertAccount(TestDataFactory.createTestAccount(name = "Savings"))
+        val (out, inn) = env.transactions.createTransfer(account, savings, 50_000, testDate(2024, 7, 4), null, "Checking", "Savings")
+        if (savingsReconciled) env.transactions.markTransactionReconciled(inn, true)
+        env.transactions.getTransactionsWithDetailsByAccount(account).first().single { it.transaction.id == out }
+    }
 
     @Test
     fun showsThePayeeTheUnsignedAmountAndTheImportedName() {
         show(insert(amount = -1_234, importedName = "TRADER JOES #123"))
 
         compose.onNodeWithText("Trader Joe's").assertExists()
-        compose.onNodeWithText("$12.34").assertExists()
+        amountField().assert(hasText("12.34"))
         compose.onNodeWithText("Imported as: TRADER JOES #123").assertExists()
     }
 
@@ -110,7 +127,7 @@ class EditTransactionDialogUiTest {
         waitForText("Groceries")
         save().performClick()
 
-        assertEquals(Saved(groceries, "weekly", testDate(2024, 7, 4), false, emptyList(), null), saved.single())
+        assertEquals(Saved(groceries, "weekly", testDate(2024, 7, 4), false, emptyList(), null, -1_234), saved.single())
     }
 
     @Test
@@ -230,12 +247,12 @@ class EditTransactionDialogUiTest {
     fun anUnbalancedNewSplitDisablesSave() {
         show(insert(amount = -1_000))
         compose.onNodeWithText("Split across categories").performClick()
-        compose.onAllNodesWithText("Amount")[0].performTextInput("3")
-        compose.onAllNodesWithText("Amount")[1].performTextInput("4")
+        splitAmount(0).performTextInput("3")
+        splitAmount(1).performTextInput("4")
 
         compose.onNodeWithText("$3.00 left to assign").assertExists()
         save().assertIsNotEnabled()
-        compose.onAllNodesWithText("Amount")[1].performTextInput("0") // 3 + 40 = $43.00
+        splitAmount(1).performTextInput("0") // 3 + 40 = $43.00
         compose.onNodeWithText("$33.00 over the transaction amount").assertExists()
         save().assertIsNotEnabled()
     }
@@ -245,8 +262,8 @@ class EditTransactionDialogUiTest {
         show(insert(amount = -1_000))
         waitForText("Groceries")
         compose.onNodeWithText("Split across categories").performClick()
-        compose.onAllNodesWithText("Amount")[0].performTextInput("7.5")
-        compose.onAllNodesWithText("Amount")[1].performTextInput("2.5")
+        splitAmount(0).performTextInput("7.5")
+        splitAmount(1).performTextInput("2.5")
         save().assertIsEnabled().performClick()
 
         val splits = saved.single().splits!!
@@ -368,5 +385,136 @@ class EditTransactionDialogUiTest {
         compose.onNodeWithText("Un-reconcile Transaction?").assertDoesNotExist()
         save().performClick()
         assertEquals(false, saved.single().cleared)
+    }
+
+    // ---- amount edits (TODO 0.44c) ----
+
+    @Test
+    fun aNewAmountOnAnExpenseIsSavedAsAnExpense() {
+        show(insert(amount = -1_234))
+        setAmount("20.5")
+        save().performClick()
+
+        assertEquals(-2_050L, saved.single().amount)
+    }
+
+    @Test
+    fun aNewAmountOnADepositStaysADeposit() {
+        show(insert(amount = 500_000, categoryId = null))
+        setAmount("5100")
+        save().performClick()
+
+        assertEquals(510_000L, saved.single().amount)
+    }
+
+    @Test
+    fun aBlankOrZeroAmountCantBeSaved() {
+        show(insert())
+        amountField().performTextClearance()
+        save().assertIsNotEnabled()
+        amountField().performTextInput("0")
+        save().assertIsNotEnabled()
+        amountField().performTextInput(".01")
+        save().assertIsEnabled()
+    }
+
+    @Test
+    fun lettersAreNotAcceptedInTheAmount() {
+        show(insert(amount = -1_234))
+        amountField().performTextInput("x")
+
+        amountField().assert(hasText("12.34"))
+    }
+
+    @Test
+    fun changingAReconciledAmountWarnsAndSavesOnConfirm() {
+        show(insert(cleared = true, reconciled = true))
+        setAmount("15")
+        save().performClick()
+
+        assertTrue(saved.isEmpty())
+        compose.onNodeWithText("Change a reconciled amount?").assertExists()
+        compose.onNodeWithText("Change amount").performClick()
+
+        assertEquals(-1_500L, saved.single().amount)
+        assertTrue(saved.single().cleared)
+    }
+
+    @Test
+    fun backingOutOfTheReconciledWarningSavesNothing() {
+        show(insert(cleared = true, reconciled = true))
+        setAmount("15")
+        save().performClick()
+        compose.onNodeWithText("Keep editing").performClick()
+
+        assertTrue(saved.isEmpty())
+        compose.onNodeWithText("Change a reconciled amount?").assertDoesNotExist()
+    }
+
+    @Test
+    fun aReconciledTransactionSavedWithItsAmountUnchangedDoesNotWarn() {
+        show(insert(cleared = true, reconciled = true))
+        save().performClick()
+
+        compose.onNodeWithText("Change a reconciled amount?").assertDoesNotExist()
+        assertEquals(-1_234L, saved.single().amount)
+    }
+
+    @Test
+    fun aTransferSaysItsOtherSideFollows() {
+        show(transferFromChecking())
+        waitForText("The other side of this transfer, in Savings, changes to match.")
+        setAmount("600")
+        save().performClick()
+
+        compose.onNodeWithText("Change a reconciled amount?").assertDoesNotExist()
+        assertEquals(-60_000L, saved.single().amount)
+    }
+
+    @Test
+    fun aTransferWhoseOtherSideIsReconciledWarnsOnceAboutThatSide() {
+        show(transferFromChecking(savingsReconciled = true))
+        waitForText("The other side of this transfer, in Savings, changes to match.")
+        setAmount("600")
+        save().performClick()
+
+        compose.onNodeWithText("Change a reconciled amount?").assertExists()
+        compose.onNodeWithText("the other side of this transfer (in Savings) is reconciled", substring = true, ignoreCase = true).assertExists()
+        compose.onNodeWithText("Change amount").performClick()
+        assertEquals(-60_000L, saved.single().amount)
+    }
+
+    @Test
+    fun changingASplitTotalShowsTheDifferenceAsUnassignedUntilTheLinesAddUp() {
+        val txn = insert(amount = -1_000)
+        env.db {
+            env.tags.setSplitsForTransaction(txn.transaction.id, listOf(
+                SplitItem(transactionId = txn.transaction.id, categoryId = groceries, amount = -600),
+                SplitItem(transactionId = txn.transaction.id, categoryId = null, amount = -400)
+            ))
+        }
+        show(txn)
+        waitForText("Fully assigned")
+        setAmount("15")
+
+        compose.onNodeWithText("$5.00 left to assign").assertExists()
+        save().assertIsNotEnabled()
+        splitAmount(1).performTextClearance()
+        splitAmount(1).performTextInput("9")
+        save().assertIsEnabled().performClick()
+
+        assertEquals(-1_500L, saved.single().amount)
+        assertEquals(listOf(-600L, -900L), saved.single().splits!!.map { it.amount })
+    }
+
+    @Test
+    fun theCashSideOfATradeShowsItsAmountLockedWithTheReason() {
+        show(insert(amount = -2_000, type = "BUY"))
+        waitForText("investment trade", substring = true)
+
+        compose.onNodeWithText("$20.00").assertExists()
+        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Amount")).fetchSemanticsNodes().isEmpty())
+        save().performClick()
+        assertEquals(-2_000L, saved.single().amount)
     }
 }

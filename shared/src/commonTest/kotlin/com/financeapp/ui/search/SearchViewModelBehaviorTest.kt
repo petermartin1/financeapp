@@ -182,6 +182,16 @@ class SearchViewModelBehaviorTest {
     }
 
     @Test
+    fun `editing from search can change the amount (0_44c)`() = runTest {
+        val id = insert(-77_700)
+        startWith(1)
+
+        vm.editTransaction(transactions.getTransactionById(id)!!, null, null, testDate(2024, 2, 29), false, emptyList(), amount = -1_000)
+
+        assertEquals(-1_000L, transactions.getTransactionById(id)!!.amount)
+    }
+
+    @Test
     fun `editing from search replaces the tags`() = runTest {
         val a = tags.insertTag(TestDataFactory.createTestTag(name = "A"))
         val b = tags.insertTag(TestDataFactory.createTestTag(name = "B"))

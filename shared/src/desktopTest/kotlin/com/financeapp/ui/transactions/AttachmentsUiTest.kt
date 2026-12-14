@@ -46,7 +46,7 @@ class AttachmentsUiTest {
     private fun show() {
         compose.setContent {
             MaterialTheme {
-                EditTransactionDialog(transaction = txn, onDismiss = {}, onSave = { _, _, _, _, _, _ -> }, onDelete = {})
+                EditTransactionDialog(transaction = txn, onDismiss = {}, onSave = { _, _, _, _, _, _, _ -> }, onDelete = {})
             }
         }
         waitForText("Attach file")

@@ -35,6 +35,18 @@ data class Transaction(
     val updatedAt: Instant
 ) : SpendingSource
 
+/**
+ * What the edit dialog needs to know before letting a transaction's amount change (TODO 0.44c).
+ * [lockedReason] is non-null when the amount can't be edited (e.g. the cash side of an investment
+ * trade, whose amount the lots and sales own). [transferAccountName] names the other account of a
+ * transfer, whose side follows the new amount; [transferReconciled] says that side is reconciled.
+ */
+data class AmountEditContext(
+    val lockedReason: String? = null,
+    val transferAccountName: String? = null,
+    val transferReconciled: Boolean = false
+)
+
 data class TransactionWithDetails(
     val transaction: Transaction,
     val payeeName: String?,

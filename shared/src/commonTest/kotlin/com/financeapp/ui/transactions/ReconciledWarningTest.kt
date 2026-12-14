@@ -45,4 +45,38 @@ class ReconciledWarningTest {
             reconciledUnclearWarning(listOf(txn(true)))
         )
     }
+
+    @Test
+    fun `a new amount needs no confirmation when neither side is reconciled`() {
+        assertNull(reconciledAmountChangeWarning(thisReconciled = false, otherReconciled = false, otherAccountName = "Savings"))
+    }
+
+    @Test
+    fun `a new amount on a reconciled row says it will be cleared but not reconciled`() {
+        assertEquals(
+            "This transaction is reconciled. Changing its amount changes a reconciled statement. It will be " +
+                "marked cleared but not reconciled, so your next reconcile picks up the change.",
+            reconciledAmountChangeWarning(thisReconciled = true, otherReconciled = false, otherAccountName = null)
+        )
+    }
+
+    @Test
+    fun `a reconciled other side of a transfer is named`() {
+        assertEquals(
+            "The other side of this transfer (in Savings) is reconciled. Changing the amount changes that " +
+                "account's reconciled statement. That side will be marked cleared but not reconciled, so your " +
+                "next reconcile picks up the change.",
+            reconciledAmountChangeWarning(thisReconciled = false, otherReconciled = true, otherAccountName = "Savings")
+        )
+    }
+
+    @Test
+    fun `both reconciled sides are covered by one warning`() {
+        assertEquals(
+            "This transaction and the other side of this transfer (in Savings) are both reconciled. Changing the " +
+                "amount changes both reconciled statements. Both will be marked cleared but not reconciled, so your " +
+                "next reconcile picks up the change.",
+            reconciledAmountChangeWarning(thisReconciled = true, otherReconciled = true, otherAccountName = "Savings")
+        )
+    }
 }

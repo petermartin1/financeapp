@@ -367,7 +367,7 @@ fun TransactionsScreen(
         EditTransactionDialog(
             transaction = txn,
             onDismiss = { transactionToEdit = null },
-            onSave = { categoryId, memo, date, isCleared, tagIds, splits ->
+            onSave = { categoryId, memo, date, isCleared, tagIds, splits, amount ->
                 viewModel.editTransaction(
                     txn.transaction,
                     categoryId,
@@ -375,7 +375,8 @@ fun TransactionsScreen(
                     date,
                     isCleared,
                     tagIds,
-                    splits
+                    splits,
+                    amount
                 )
                 transactionToEdit = null
             },
