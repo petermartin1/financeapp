@@ -2,6 +2,7 @@ package com.financeapp.ui.alerts
 
 import com.financeapp.data.repository.PreferencesStore
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.AlertOptions
 import com.financeapp.db.schema.AlertThresholds
 import com.financeapp.db.schema.HiddenAlerts
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,10 +28,12 @@ import org.jetbrains.exposed.v1.jdbc.update
  *
  * [lowBalanceThresholds] overrides [LOW_BALANCE_THRESHOLD_CENTS] per account id. [hiddenUntil]
  * maps an [alertKey] to the epoch day it comes back on; [DISMISSED] never comes back.
+ * [billWindowDays] is how many days ahead (inclusive) a bill coming due is alerted.
  */
 data class AlertSettings(
     val lowBalanceThresholds: Map<Long, Long> = emptyMap(),
-    val hiddenUntil: Map<String, Long> = emptyMap()
+    val hiddenUntil: Map<String, Long> = emptyMap(),
+    val billWindowDays: Int = BILL_DUE_WINDOW_DAYS
 ) {
     fun thresholdFor(accountId: Long): Long = lowBalanceThresholds[accountId] ?: LOW_BALANCE_THRESHOLD_CENTS
 
@@ -41,6 +44,9 @@ data class AlertSettings(
 
     companion object {
         const val DISMISSED = Long.MAX_VALUE
+
+        /** The bill window the user may choose, in days. */
+        val BILL_WINDOW_RANGE = 1..60
     }
 }
 
@@ -70,7 +76,11 @@ class AlertSettingsRepository(
                     lowBalanceThresholds = AlertThresholds.selectAll()
                         .associate { it[AlertThresholds.accountId].value.toLong() to it[AlertThresholds.thresholdCents] },
                     hiddenUntil = HiddenAlerts.selectAll()
-                        .associate { it[HiddenAlerts.alertKey] to it[HiddenAlerts.hiddenUntil] }
+                        .associate { it[HiddenAlerts.alertKey] to it[HiddenAlerts.hiddenUntil] },
+                    billWindowDays = AlertOptions.selectAll().where { AlertOptions.id eq OPTIONS_ROW }.singleOrNull()
+                        ?.get(AlertOptions.billWindowDays)
+                        ?.takeIf { it in AlertSettings.BILL_WINDOW_RANGE }
+                        ?: BILL_DUE_WINDOW_DAYS
                 )
             }
         }
@@ -94,6 +104,26 @@ class AlertSettingsRepository(
                 }
             }
         }
+    }
+
+    /**
+     * Sets how many days ahead bills coming due are alerted. Returns false, changing nothing, when
+     * [days] is outside [AlertSettings.BILL_WINDOW_RANGE].
+     */
+    suspend fun setBillWindowDays(days: Int): Boolean {
+        if (days !in AlertSettings.BILL_WINDOW_RANGE) return false
+        _settings.update { it.copy(billWindowDays = days) }
+        val db = database ?: return true
+        withContext(ioDispatcher) {
+            transaction(db) {
+                val updated = AlertOptions.update({ AlertOptions.id eq OPTIONS_ROW }) { it[billWindowDays] = days }
+                if (updated == 0) AlertOptions.insert {
+                    it[id] = OPTIONS_ROW
+                    it[billWindowDays] = days
+                }
+            }
+        }
+        return true
     }
 
     suspend fun dismiss(key: String) = hide(key, AlertSettings.DISMISSED, null)
@@ -180,5 +210,6 @@ class AlertSettingsRepository(
         const val LEGACY_KEY_THRESHOLDS = "alert_low_balance_thresholds"
         const val LEGACY_KEY_HIDDEN = "alert_hidden_until"
         const val MAX_KEY_LENGTH = 1024 // HiddenAlerts.alertKey
+        const val OPTIONS_ROW = 1 // AlertOptions is a single row
     }
 }

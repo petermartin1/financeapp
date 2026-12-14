@@ -85,7 +85,7 @@ On **Goals**, create a goal with a name, target amount, the account it tracks an
 
 ## 9. Dashboard and alerts
 
-The **Dashboard** shows net worth with a 12-month trend, accounts, recent transactions, monthly budget, spending, goals and subscriptions. **Customize** chooses which tiles appear. An alerts panel lists things that need attention: overdue or upcoming bills, accounts running low, overspent budgets and subscription price increases. Low-balance alerts open the account. Each alert can be **snoozed** for 7 days or **dismissed** until it next comes up (a bill's next due date, next month for budgets and balances, the next charge for a price increase). The low-balance level defaults to $100 and can be set per account under **Settings > Alert settings**.
+The **Dashboard** shows net worth with a 12-month trend, accounts, recent transactions, monthly budget, spending, goals and subscriptions. **Customize** chooses which tiles appear. An alerts panel lists things that need attention: overdue or upcoming bills, accounts running low, overspent budgets and subscription price increases. Low-balance alerts open the account. Each alert can be **snoozed** for 7 days or **dismissed** until it next comes up (a bill's next due date, next month for budgets and balances, the next charge for a price increase). The low-balance level defaults to $100 and can be set per account under **Settings > Alert settings**, which also sets how many days ahead upcoming bills are shown (1 to 60 days, 7 by default).
 
 ## 10. Scheduled transactions and forecast
 
@@ -131,4 +131,4 @@ After 10 minutes with no activity the app locks itself and asks for the master p
 
 ## 15. Settings
 
-**Settings** lets you pick a Light, Dark or System theme and shows version information. **Alert settings** sets each account's low-balance alert level. The keyboard shortcut help opens with Ctrl+Shift+/ (Cmd+Shift+/ on macOS).
+**Settings** lets you pick a Light, Dark or System theme and shows version information. **Alert settings** sets how far ahead bills coming due are shown and each account's low-balance alert level. The keyboard shortcut help opens with Ctrl+Shift+/ (Cmd+Shift+/ on macOS).

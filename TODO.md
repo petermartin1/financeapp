@@ -130,7 +130,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       of pace is shown, not alerted). Budget CSV export gains a Period column.
 - [x] **4.7 Low — Alert settings.** Done: per-account low-balance thresholds (Settings > Alert
       settings, default $100) and Snooze 7d / Dismiss on each dashboard alert, stored in the
-      encrypted database. Remaining follow-up: make the 7-day bill window configurable.
+      encrypted database, plus how many days ahead bills coming due are shown (1–60, default 7).
 
 ## 5. Transactions, import and search
 

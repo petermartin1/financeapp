@@ -20,4 +20,14 @@ class ParseThresholdTest {
         assertNull(parseThresholdCents("1.234"))
         assertNull(parseThresholdCents("abc"))
     }
+
+    @Test
+    fun billWindowAcceptsWholeDaysFromOneToSixty() {
+        kotlin.test.assertEquals(1, parseBillWindowDays("1"))
+        kotlin.test.assertEquals(14, parseBillWindowDays(" 14 "))
+        kotlin.test.assertEquals(60, parseBillWindowDays("60"))
+        listOf("", "0", "61", "-3", "7.5", "abc", "1000", "007x").forEach {
+            kotlin.test.assertNull(parseBillWindowDays(it), "accepted '$it'")
+        }
+    }
 }

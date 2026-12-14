@@ -1,5 +1,8 @@
 package com.financeapp.ui.alerts
 
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
+
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.Budget
 import com.financeapp.domain.model.BudgetWithSpending
@@ -78,6 +81,19 @@ class AlertsCalculatorTest {
             bill(2, -50_00, LocalDate(2027, 3, 12), active = false)
         ))
         assertEquals(emptyList(), alerts)
+    }
+
+    @Test
+    fun `the bill window can be lengthened or shortened`() {
+        val inTen = bill(1, -120_00, today.plus(10, DateTimeUnit.DAY))
+        val inThree = bill(2, -50_00, today.plus(3, DateTimeUnit.DAY), payee = "Water")
+        fun due(days: Int) = computeAlerts(today, listOf(awb(1, "Checking", 5_000_00)), listOf(inTen, inThree), emptyList(), emptyList(), emptyList(),
+            AlertSettings(billWindowDays = days)).map { (it as Alert.BillDue).description }
+        assertEquals(listOf("Water"), due(7))
+        assertEquals(listOf("Water", "Electric"), due(14))
+        assertEquals(listOf("Water", "Electric"), due(10))   // inclusive
+        assertEquals(emptyList(), due(2))
+        assertEquals(listOf("Water"), due(3))
     }
 
     @Test
