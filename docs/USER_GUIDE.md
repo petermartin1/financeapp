@@ -48,15 +48,18 @@ A file whose first row is data rather than column names can't be recognised: its
 
 Saved layouts are listed in **Settings > Saved CSV layouts**, where you can delete one. Deleting an account deletes its layouts. They are kept in the encrypted database.
 
-**Brokerage OFX and QIF:** buys, sells, reinvested dividends, income, cash rows, stock splits, returns of capital and shares transferred in or out update the account's holdings, lots and cash. The preview shows each row as "Buy 10 AAPL", "Dividend", "Split AAPL 2-for-1" and so on.
+**Brokerage OFX and QIF:** buys, sells, reinvested dividends, income, cash rows, expenses, margin interest, stock splits, returns of capital and shares transferred in or out update the account's holdings, lots and cash. The preview shows each row as "Buy 10 AAPL", "Dividend", "Split AAPL 2-for-1" and so on.
 
 - A **split** multiplies the shares of the lots held before it and keeps their cost. Cash paid for a fractional share is recorded as a sale of that fraction.
 - A **return of capital** lowers the cost of the lots held (by their shares) and is deposited to the cash, not counted as income.
 - **Shares transferred in** become a lot at the cost basis and original purchase date the file gives. **Shares transferred out** leave the oldest lots first and are not a sale.
-- Splits and share transfers appear in the register with no amount.
+- An imported **sale** sells the oldest lots first (FIFO): brokerage files don't say which lots were sold. To sell specific lots, enter the sale by hand with Sell Shares instead.
+- **Investment expenses** and **margin interest** are taken from the cash.
+- A **journal** row (cash or shares moved between the cash, margin and short sub-accounts of the same account) appears in the register with no amount and changes nothing: the app keeps one cash balance and one holding per security for the account.
+- Splits, share transfers and journals appear in the register with no amount.
 - Rows that can't be applied are listed and skipped, for example a sale or split of shares you haven't entered, or a return of capital larger than their cost. Import the file again once the earlier history is entered and they apply.
-- A **Quicken QIF** export of an investment account (`!Type:Invst`) imports the same way. Securities get the ticker from the file's security list, or keep their name when it has none. Actions that move cash from or to another account (BuyX, SellX, DivX, XIn, XOut and so on) also add that transfer to the cash.
-- Options, journal entries and employee stock grants aren't imported yet and are counted as skipped.
+- A **Quicken QIF** export of an investment account (`!Type:Invst`) imports the same way. Securities get the ticker from the file's security list, or keep their name when it has none. Actions that move cash from or to another account (BuyX, SellX, DivX, XIn, XOut and so on) also add that transfer to the cash. ContribX and WithdrwX (retirement account contributions and withdrawals) add or take the cash once. Mid-term gains (CGMid, ReinvMd) are filed as long-term gains.
+- Options (including employee stock options: Grant, Vest, Exercise, Expire), short sales and buys to cover aren't imported and are counted as skipped.
 
 **Connections** supports OFX Direct Connect for banks that offer it. Syncing a brokerage account applies its trades, income and cash the same way as importing a brokerage OFX file. Logins are kept in your operating system's keystore, not in the database.
 

@@ -312,7 +312,7 @@ class TransactionAmountEditTest {
 
     @Test
     fun theCashSideOfAnInvestmentTradeCantChangeItsAmount() = runBlocking<Unit> {
-        for (type in listOf("BUY", "SELL", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT")) {
+        for (type in listOf("BUY", "SELL", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT", "JOURNAL")) {
             val id = insert(amount = -2_000, type = type)
 
             val error = assertFailsWith<IllegalArgumentException>(type) { saveAmount(id, -2_500) }

@@ -348,17 +348,28 @@ class QifParser {
             }
             fun income(type: String) = amount?.let { row(InvestmentAction.INCOME, it, incomeType = type) }
 
+            // A contribution or withdrawal (retirement accounts) through another account is the cash
+            // moving in or out itself, so it is one row; without the X there is no cash to move.
+            if (base == "contrib" || base == "withdrw") {
+                if (!isTransfer) return null
+                val cents = amount ?: return null
+                return listOf(
+                    if (base == "contrib") cash(cents, payee ?: memo ?: "Contribution from $other")
+                    else cash(-cents, payee ?: memo ?: "Withdrawal to $other")
+                )
+            }
             val main: ImportedInvestmentTransaction = when (base) {
                 "buy" -> traded(InvestmentAction.BUY)
                 "sell" -> traded(InvestmentAction.SELL)
                 "div" -> if (symbol == null) null else income("DIV")
                 "intinc" -> income("INTEREST")
-                "cglong" -> income("CGLONG")
+                // Mid-term gains (a 1997-98 US holding period) were long-term gains.
+                "cglong", "cgmid" -> income("CGLONG")
                 "cgshort" -> income("CGSHORT")
                 "miscinc" -> income("MISC")
                 "reinvdiv" -> traded(InvestmentAction.REINVEST, "DIV")
                 "reinvint" -> traded(InvestmentAction.REINVEST, "INTEREST")
-                "reinvlg" -> traded(InvestmentAction.REINVEST, "CGLONG")
+                "reinvlg", "reinvmd" -> traded(InvestmentAction.REINVEST, "CGLONG")
                 "reinvsh" -> traded(InvestmentAction.REINVEST, "CGSHORT")
                 "shrsin" -> {
                     val shares = quantity ?: return null

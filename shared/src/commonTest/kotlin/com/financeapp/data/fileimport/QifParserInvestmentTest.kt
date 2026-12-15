@@ -173,4 +173,51 @@ class QifParserInvestmentTest {
         assertEquals(listOf(1, 0), sections.map { it.transactions.size })
         assertEquals(listOf(0, 1), sections.map { it.investmentTransactions.size })
     }
+
+    @Test
+    fun `mid-term gains are read as long-term gains`() {
+        val rows = parseOne(brokerage(
+            record("D03/31'24", "NCGMid", "YApple Inc", "T7.00"),
+            record("D03/31'24", "NReinvMd", "YApple Inc", "I250", "Q0.1", "T25.00")
+        )).investmentTransactions
+
+        assertEquals(listOf(InvestmentAction.INCOME, InvestmentAction.REINVEST), rows.map { it.action })
+        assertEquals(listOf("CGLONG", "CGLONG"), rows.map { it.incomeType })
+        assertEquals(listOf(7_00L, 25_00L), rows.map { it.amount })
+        assertEquals(0.1, rows[1].shares)
+        assertEquals("AAPL", rows[1].symbol)
+    }
+
+    @Test
+    fun `a contribution or withdrawal through another account moves the cash once`() {
+        val section = parseOne(brokerage(
+            record("D04/05'24", "NContribX", "T500.00", "L[Checking]", "\$500.00"),
+            record("D04/06'24", "NWithdrwX", "T200.00", "MRMD", "L[Checking]", "\$200.00"),
+            record("D04/07'24", "NContribX", "T50.00", "PPayroll", "L[Checking]")
+        ))
+
+        assertEquals(0, section.skippedRows)
+        val rows = section.investmentTransactions
+        assertEquals(
+            listOf(InvestmentAction.CASH to 500_00L, InvestmentAction.CASH to -200_00L, InvestmentAction.CASH to 50_00L),
+            rows.map { it.action to it.amount }
+        )
+        assertEquals(listOf("Contribution from Checking", "RMD", "Payroll"), rows.map { it.memo })
+    }
+
+    @Test
+    fun `employee stock options and short sales stay skipped`() {
+        val section = parseOne(brokerage(
+            record("D04/08'24", "NGrant", "YApple Inc", "Q100"),
+            record("D04/08'24", "NVest", "YApple Inc", "Q100"),
+            record("D04/08'24", "NExercise", "YApple Inc", "Q100", "T1,000.00"),
+            record("D04/08'24", "NExpire", "YApple Inc", "Q100"),
+            record("D04/08'24", "NShtSell", "YApple Inc", "Q5", "T500.00"),
+            record("D04/09'24", "NCvrShrt", "YApple Inc", "Q5", "T450.00"),
+            record("D04/09'24", "NContrib", "T50.00")
+        ))
+
+        assertEquals(emptyList(), section.investmentTransactions)
+        assertEquals(7, section.skippedRows)
+    }
 }

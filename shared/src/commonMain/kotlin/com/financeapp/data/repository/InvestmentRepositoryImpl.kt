@@ -577,6 +577,8 @@ class InvestmentRepositoryImpl(
                 removeSharesFifo(hid, row.shares, date)
                 insertCashRow(accountId, 0L, date, "Shares out $symbol", "SHRSOUT", transferCategoryId(), row.fitId)
             }
+            // Moves within the account between sub-accounts: no change to its cash or holdings.
+            InvestmentAction.JOURNAL -> insertCashRow(accountId, 0L, date, row.memo ?: "Journal", "JOURNAL", transferCategoryId(), row.fitId)
         }
         return null
     }
@@ -1119,6 +1121,7 @@ class InvestmentRepositoryImpl(
             InvestmentAction.RETURN_OF_CAPITAL -> "Return of capital"
             InvestmentAction.SHARES_IN -> "Shares in"
             InvestmentAction.SHARES_OUT -> "Shares out"
+            InvestmentAction.JOURNAL -> "Journal"
         }
 
         fun formatCents(cents: Long): String =
