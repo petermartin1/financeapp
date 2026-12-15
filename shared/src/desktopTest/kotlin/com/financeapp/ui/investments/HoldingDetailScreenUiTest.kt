@@ -41,8 +41,19 @@ class HoldingDetailScreenUiTest {
         env.close()
     }
 
+    /**
+     * Shows the screen once the view model's first load has finished. The load is staged (the
+     * holding, then its performance, then the chart), and the title appears after the first stage,
+     * so waiting for the title alone would race the rest. The view model runs on the UI thread, as
+     * in the app (TODO 0.72), so the stages interleave with frames.
+     */
     private fun show(holdingId: Long) {
         val vm = env.holdingDetailViewModel(holdingId).also { vms += it }
+        val deadline = System.currentTimeMillis() + UI_WAIT_MS
+        while (!(vm.error.value != null || (vm.holding.value != null && vm.chartData.value != null && !vm.isLoading.value))) {
+            check(System.currentTimeMillis() < deadline) { "view model did not finish loading" }
+            Thread.sleep(10)
+        }
         compose.setContent { MaterialTheme { HoldingDetailScreen(vm, onNavigateBack = { backPresses++ }) } }
     }
 

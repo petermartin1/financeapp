@@ -129,7 +129,7 @@ class InvestmentScreenUiTest {
     @Test
     fun addingAHoldingStoresItAndListsIt() {
         env.account("Brokerage")
-        show()
+        show(investmentAccounts = 1) // the add dialog needs the account loaded
         compose.waitForIdle()
 
         compose.onNodeWithContentDescription("Add Holding").performClick()
@@ -156,7 +156,7 @@ class InvestmentScreenUiTest {
     @Test
     fun anAddedHoldingIsPaidFromTheAccountsCashByDefault() {
         val account = env.account("Brokerage")
-        show()
+        show(investmentAccounts = 1) // the add dialog needs the account loaded
         compose.waitForIdle()
 
         compose.onNodeWithContentDescription("Add Holding").performClick()
@@ -173,7 +173,7 @@ class InvestmentScreenUiTest {
     @Test
     fun aPositionAlreadyHeldCanBeAddedWithoutTouchingCash() {
         val account = env.account("Brokerage")
-        show()
+        show(investmentAccounts = 1) // the add dialog needs the account loaded
         compose.waitForIdle()
 
         compose.onNodeWithContentDescription("Add Holding").performClick()
@@ -190,7 +190,7 @@ class InvestmentScreenUiTest {
     @Test
     fun addIsDisabledForInvalidSharesOrCost() {
         env.account()
-        show()
+        show(investmentAccounts = 1) // the add dialog needs the account loaded
         compose.waitForIdle()
 
         compose.onNodeWithContentDescription("Add Holding").performClick()
