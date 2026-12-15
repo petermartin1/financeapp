@@ -50,10 +50,11 @@ commit 7769afd. Fix each one with a failing regression test first.
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
 
-- [ ] **0.72 Low — Flaky UI test.** `PerformanceTabContentUiTest.whenTheSummaryCannotLoadCreateSnapshotRecoversTheTab`
-      failed once in a full run on 2026-12-14 with `IndexOutOfBoundsException: Index 3, size 3` inside
-      LazyColumn measuring (the list shrank between key lookup and compose), then passed 4/4 alone and in
-      the next full run. Likely the tab's item list changes while a frame is measuring; find the race.
+- [ ] **0.73 Low — Same test-only race in two more UI test classes.** `ImportScreenUiTest` and
+      `ConnectionsScreenUiTest` run Dispatchers.Main on a thread of their own, so (with the compose
+      rule's unconfined composition dispatcher) Compose state is written off the UI thread while it
+      measures; that is what made 0.72's test flaky. Not seen failing yet. Fix as in 0.72: run Main on
+      the Swing event thread, as the app does (`InvestmentUiTestEnv`).
 
 
 ## 1. Bugs and small fixes
