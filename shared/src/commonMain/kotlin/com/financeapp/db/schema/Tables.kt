@@ -13,6 +13,8 @@ object Accounts : IntIdTable("Account") {
     val isActive = bool("is_active").default(true)
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
+    /** A tax-advantaged investment account (IRA/401k, TODO 3.6): sales not taxable, wash-sale losses lost for good. */
+    val isTaxAdvantaged = bool("is_tax_advantaged").default(false)
 }
 
 // Categories for transactions

@@ -88,16 +88,16 @@ class CapitalGainsTest {
         )
         val csv = capitalGainsCsv(buildCapitalGainsReport(year2025, sales, mapOf(1L to "Smith, Joint")))
         val lines = csv.lines()
-        assertEquals("Tax year,Term,Symbol,Account,Shares,Acquired,Sold,Proceeds,Cost basis,Gain or loss,Form 8949 box,Code,Adjustment", lines[0])
-        assertEquals("2025,Short-term,VTI,\"Smith, Joint\",2.5,2024-06-01,2025-03-01,1200.00,1000.00,200.00,B,,", lines[1])
-        assertEquals("2025,Long-term,'=HYPERLINK,\"Smith, Joint\",0.123457,2020-01-01,2025-04-01,450.00,500.00,-50.00,E,,", lines[2])
-        assertTrue("2025,Short-term total,,,,,,1200.00,1000.00,200.00,,,0.00" in lines)
-        assertTrue("2025,Long-term total,,,,,,450.00,500.00,-50.00,,,0.00" in lines)
-        assertTrue("2025,Box B total,,,,,,1200.00,1000.00,200.00,B,,0.00" in lines)
-        assertTrue("2025,Box E total,,,,,,450.00,500.00,-50.00,E,,0.00" in lines)
-        assertTrue("Total short-term,,,,,,,1200.00,1000.00,200.00,,,0.00" in lines)
-        assertTrue("Total long-term,,,,,,,450.00,500.00,-50.00,,,0.00" in lines)
-        assertTrue("Net gain or loss,,,,,,,1650.00,1500.00,150.00,,,0.00" in lines)
+        assertEquals("Tax year,Term,Symbol,Account,Shares,Acquired,Sold,Proceeds,Cost basis,Gain or loss,Form 8949 box,Code,Adjustment,Permanently disallowed", lines[0])
+        assertEquals("2025,Short-term,VTI,\"Smith, Joint\",2.5,2024-06-01,2025-03-01,1200.00,1000.00,200.00,B,,,", lines[1])
+        assertEquals("2025,Long-term,'=HYPERLINK,\"Smith, Joint\",0.123457,2020-01-01,2025-04-01,450.00,500.00,-50.00,E,,,", lines[2])
+        assertTrue("2025,Short-term total,,,,,,1200.00,1000.00,200.00,,,0.00,0.00" in lines)
+        assertTrue("2025,Long-term total,,,,,,450.00,500.00,-50.00,,,0.00,0.00" in lines)
+        assertTrue("2025,Box B total,,,,,,1200.00,1000.00,200.00,B,,0.00,0.00" in lines)
+        assertTrue("2025,Box E total,,,,,,450.00,500.00,-50.00,E,,0.00,0.00" in lines)
+        assertTrue("Total short-term,,,,,,,1200.00,1000.00,200.00,,,0.00,0.00" in lines)
+        assertTrue("Total long-term,,,,,,,450.00,500.00,-50.00,,,0.00,0.00" in lines)
+        assertTrue("Net gain or loss,,,,,,,1650.00,1500.00,150.00,,,0.00,0.00" in lines)
     }
 
     @Test
@@ -108,10 +108,10 @@ class CapitalGainsTest {
             listOf(com.financeapp.domain.model.HeldLot(2, 1, "VTI", LocalDate(2025, 3, 10).toStoredMillis(), 10.0))
         )
         val lines = capitalGainsCsv(report).lines()
-        assertEquals("2025,Short-term,VTI,Brokerage,10,2025-01-02,2025-03-01,800.00,1000.00,0.00,B,W,200.00", lines[1])
-        assertTrue("2025,Short-term total,,,,,,800.00,1000.00,0.00,,,200.00" in lines)
-        assertTrue("2025,Box B total,,,,,,800.00,1000.00,0.00,B,,200.00" in lines)
-        assertTrue("Net gain or loss,,,,,,,800.00,1000.00,0.00,,,200.00" in lines)
+        assertEquals("2025,Short-term,VTI,Brokerage,10,2025-01-02,2025-03-01,800.00,1000.00,0.00,B,W,200.00,", lines[1])
+        assertTrue("2025,Short-term total,,,,,,800.00,1000.00,0.00,,,200.00,0.00" in lines)
+        assertTrue("2025,Box B total,,,,,,800.00,1000.00,0.00,B,,200.00,0.00" in lines)
+        assertTrue("Net gain or loss,,,,,,,800.00,1000.00,0.00,,,200.00,0.00" in lines)
     }
 
     @Test

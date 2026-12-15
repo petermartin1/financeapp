@@ -248,4 +248,75 @@ class AccountsScreenUiTest {
             .performTextInput("12,50")
         compose.onNode(hasClickAction() and hasText("Add")).assertIsNotEnabled()
     }
+
+    // TODO 3.6: tax-advantaged (IRA/401k) investment accounts
+
+    @Test
+    fun `an investment account can be added as tax-advantaged, and the choice is offered only for investments`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+        compose.onNodeWithText("Tax-advantaged (IRA/401k)").assertDoesNotExist()
+
+        compose.onNodeWithText("Account Name").performTextInput("Roth IRA")
+        compose.onNodeWithText("Checking").performClick()
+        compose.onNodeWithText("Investment").performClick()
+        compose.onNodeWithText("Tax-advantaged (IRA/401k)").performClick()
+        compose.onNodeWithText("Add").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { savedAccounts().isNotEmpty() }
+        val saved = savedAccounts().single()
+        assertEquals(AccountType.INVESTMENT, saved.type)
+        assertTrue(saved.isTaxAdvantaged)
+    }
+
+    @Test
+    fun `an investment account is taxable unless marked when added`() {
+        show()
+        compose.onNodeWithContentDescription("Add Account").performClick()
+        compose.onNodeWithText("Account Name").performTextInput("Brokerage")
+        compose.onNodeWithText("Checking").performClick()
+        compose.onNodeWithText("Investment").performClick()
+        compose.onNodeWithText("Add").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { savedAccounts().isNotEmpty() }
+        assertFalse(savedAccounts().single().isTaxAdvantaged)
+    }
+
+    @Test
+    fun `an existing investment account can be marked tax-advantaged and unmarked in its edit dialog`() {
+        account("Rollover", AccountType.INVESTMENT)
+        show()
+        waitForText("Rollover")
+        compose.onNodeWithText("Tax-advantaged (IRA/401k)").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Edit account").performClick()
+        compose.onNodeWithText("Edit Account").assertExists()
+        compose.onNodeWithText("Tax-advantaged (IRA/401k)").performClick()
+        compose.onNodeWithText("Save").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { savedAccounts().single().isTaxAdvantaged }
+        waitForText("Tax-advantaged (IRA/401k)")
+
+        compose.onNodeWithContentDescription("Edit account").performClick()
+        compose.onNode(
+            SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Checkbox)
+        ).performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(UI_WAIT_MS) { !savedAccounts().single().isTaxAdvantaged }
+        assertEquals("Rollover", savedAccounts().single().name)
+    }
+
+    @Test
+    fun `an account's name can be changed in its edit dialog, and only investment accounts offer the tax choice`() {
+        account("Everyday")
+        show()
+        waitForText("Everyday")
+
+        compose.onNodeWithContentDescription("Edit account").performClick()
+        compose.onNodeWithText("Tax-advantaged (IRA/401k)").assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText("Everyday")).performTextReplacement("Main checking")
+        compose.onNodeWithText("Save").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { savedAccounts().single().name == "Main checking" }
+    }
 }

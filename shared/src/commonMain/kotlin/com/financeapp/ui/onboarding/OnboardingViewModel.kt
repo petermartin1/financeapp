@@ -55,7 +55,8 @@ class OnboardingViewModel(
         type: AccountType,
         institution: String?,
         accountNumber: String?,
-        openingBalanceCents: Long
+        openingBalanceCents: Long,
+        isTaxAdvantaged: Boolean = false
     ) {
         scope.launchReporting("add the account") {
             val now = Clock.System.now()
@@ -64,6 +65,7 @@ class OnboardingViewModel(
                 type = type,
                 institution = institution,
                 accountNumber = accountNumber,
+                isTaxAdvantaged = isTaxAdvantaged,
                 createdAt = now,
                 updatedAt = now
             )

@@ -56,7 +56,12 @@ data class LotSale(
      */
     val covered: Boolean = false,
     /** The lot's purchase date was unknown when sold (TODO 0.44b), so [acquiredDate] and the term may be wrong. */
-    val dateUnknown: Boolean = false
+    val dateUnknown: Boolean = false,
+    /**
+     * The sale was made in a tax-advantaged account (IRA/401k, TODO 3.6), so it isn't taxable. Read
+     * from the account when loaded, not stored on the sale.
+     */
+    val taxAdvantaged: Boolean = false
 ) {
     /** Realized gain (negative for a loss), in cents. */
     val gainLoss: Long get() = proceeds - costBasis
@@ -75,7 +80,9 @@ data class HeldLot(
     /** The holding the lot belongs to, for totalling adjustments per holding. */
     val holdingId: Long = 0,
     /** Its purchase date is a placeholder (TODO 0.44b), so it is never taken as a wash-sale replacement. */
-    val dateUnknown: Boolean = false
+    val dateUnknown: Boolean = false,
+    /** Held in a tax-advantaged account (IRA/401k, TODO 3.6): a wash-sale loss it replaces is lost for good. */
+    val taxAdvantaged: Boolean = false
 )
 
 data class LotAnalytics(

@@ -900,6 +900,37 @@ internal fun unknownPurchaseDateWarning(report: CapitalGainsReport): String? {
 }
 
 /**
+ * The note on a capital-gains report that left out sales made in tax-advantaged accounts (TODO 3.6),
+ * or null when there were none.
+ */
+internal fun taxAdvantagedSalesNote(report: CapitalGainsReport): String? = when (val count = report.taxAdvantagedSalesLeftOut) {
+    0 -> null
+    1 -> "1 sale in a tax-advantaged account (IRA/401k) isn't listed: it isn't taxable."
+    else -> "$count sales in tax-advantaged accounts (IRA/401k) aren't listed: they aren't taxable."
+}
+
+/**
+ * A wash sale's line on its row (TODO 3.6): the disallowed loss, the shares bought back in taxable
+ * accounts whose basis it was added to, and the part lost for good because the shares were bought
+ * back in a tax-advantaged account.
+ */
+internal fun washSaleNote(gain: com.financeapp.domain.model.RealizedGain): String {
+    fun shares(list: List<com.financeapp.domain.model.WashSaleReplacement>) = list.joinToString(", ") {
+        "${com.financeapp.ui.investments.formatHoldingShares(it.shares)} shares bought ${it.acquired}"
+    }
+    val (permanent, taxable) = gain.washReplacements.partition { it.permanent }
+    val disallowed = formatCurrency(gain.washSaleDisallowed)
+    return when {
+        permanent.isEmpty() -> "Wash sale (W): $disallowed loss disallowed, added to the basis of ${shares(taxable)}"
+        taxable.isEmpty() ->
+            "Wash sale (W): $disallowed loss disallowed for good: bought back in a tax-advantaged account (${shares(permanent)})"
+        else -> "Wash sale (W): $disallowed loss disallowed, ${formatCurrency(gain.washSaleDisallowed - gain.permanentlyDisallowed)} " +
+            "added to the basis of ${shares(taxable)}; ${formatCurrency(gain.permanentlyDisallowed)} disallowed for good: " +
+            "bought back in a tax-advantaged account (${shares(permanent)})"
+    }
+}
+
+/**
  * Realized gains and losses from recorded sales, by tax year, split into short- and long-term,
  * with a CSV export (TODO 3.2). Each sale shows its Form 8949 box, with a switch for whether the
  * broker reported its basis to the IRS, and any wash-sale adjustment; the report also exports as
@@ -916,7 +947,7 @@ private fun CapitalGainsReportView(
     if (report.years.isEmpty()) {
         EmptyReportMessage(
             "No sales in this period.\n" +
-                "Record a sale from a holding on the Investments screen."
+                (taxAdvantagedSalesNote(report) ?: "Record a sale from a holding on the Investments screen.")
         )
         return
     }
@@ -950,6 +981,12 @@ private fun CapitalGainsReportView(
                     TotalRow("Net realized gain or loss", report.totalGain)
                     if (report.washSaleDisallowed > 0) {
                         TotalRow("Wash-sale losses disallowed", report.washSaleDisallowed, bold = false)
+                    }
+                    if (report.washSalePermanentlyDisallowed > 0) {
+                        TotalRow("Disallowed for good (bought back in an IRA/401k)", report.washSalePermanentlyDisallowed, bold = false)
+                    }
+                    taxAdvantagedSalesNote(report)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
                     }
                     unknownPurchaseDateWarning(report)?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -1014,11 +1051,8 @@ private fun CapitalGainsReportView(
                                 )
                             }
                             if (gain.washSaleDisallowed > 0) {
-                                val bought = gain.washReplacements.joinToString(", ") {
-                                    "${com.financeapp.ui.investments.formatHoldingShares(it.shares)} shares bought ${it.acquired}"
-                                }
                                 Text(
-                                    "Wash sale (W): ${formatCurrency(gain.washSaleDisallowed)} loss disallowed, added to the basis of $bought",
+                                    washSaleNote(gain),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )

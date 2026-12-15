@@ -73,9 +73,9 @@ fun OnboardingScreen(
     if (showAddAccount && state.step == OnboardingStep.WELCOME) {
         AddAccountDialog(
             onDismiss = { showAddAccount = false },
-            onConfirm = { name, type, institution, accountNumber, openingBalanceCents ->
+            onConfirm = { name, type, institution, accountNumber, openingBalanceCents, taxAdvantaged ->
                 showAddAccount = false
-                viewModel.addFirstAccount(name, type, institution, accountNumber, openingBalanceCents)
+                viewModel.addFirstAccount(name, type, institution, accountNumber, openingBalanceCents, taxAdvantaged)
             }
         )
     }

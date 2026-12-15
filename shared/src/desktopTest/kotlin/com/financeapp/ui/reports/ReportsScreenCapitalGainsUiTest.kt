@@ -204,4 +204,52 @@ class ReportsScreenCapitalGainsUiTest {
         assertEquals("capital-gains-2026-05-10-to-2026-06-10.txf", saved?.second)
         assertTrue(saved!!.first.contains("TD\r\nN321\r\nC1\r\nL1\r\nP10 VTI\r\nD01/02/2026\r\nD05/15/2026\r\n$1000.00\r\n$800.00\r\n$200.00\r\n^"))
     }
+
+    // TODO 3.6: tax-advantaged (IRA/401k) accounts
+
+    private suspend fun insertAccount(name: String, taxAdvantaged: Boolean = false) = accounts.insertAccount(
+        TestDataFactory.createTestAccount(name = name, type = com.financeapp.domain.model.AccountType.INVESTMENT)
+            .copy(isTaxAdvantaged = taxAdvantaged)
+    )
+
+    @Test
+    fun `a loss bought back in an IRA shows as disallowed for good`() {
+        runBlocking {
+            val brokerage = insertAccount("Brokerage")
+            val ira = insertAccount("Roth IRA", taxAdvantaged = true)
+            val holding = investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 1_000_00, LocalDate(2026, 1, 2).toStoredMillis(), null, null
+            )
+            investments.sellShares(holding, 10.0, 800_00, LocalDate(2026, 5, 15).toStoredMillis())
+            investments.addHoldingPurchase(ira, "VTI", null, 10.0, 700_00, LocalDate(2026, 5, 20).toStoredMillis(), null, null)
+        }
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("Net realized gain or loss")
+        compose.onNodeWithText(
+            "Wash sale (W): $200.00 loss disallowed for good: bought back in a tax-advantaged account (10.0000 shares bought 2026-05-20)"
+        ).assertExists()
+        compose.onNodeWithText("Disallowed for good (bought back in an IRA/401k)").assertExists()
+    }
+
+    @Test
+    fun `sales in an IRA are left out of the report with a note`() {
+        runBlocking {
+            val ira = insertAccount("Roth IRA", taxAdvantaged = true)
+            val holding = investments.addHoldingPurchase(
+                ira, "VTI", null, 10.0, 1_000_00, LocalDate(2026, 1, 2).toStoredMillis(), null, null
+            )
+            investments.sellShares(holding, 5.0, 900_00, LocalDate(2026, 5, 15).toStoredMillis())
+        }
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("No sales in this period.", substring = true)
+        compose.onNodeWithText(
+            "1 sale in a tax-advantaged account (IRA/401k) isn't listed: it isn't taxable.", substring = true
+        ).assertExists()
+    }
 }

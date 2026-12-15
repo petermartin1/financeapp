@@ -24,7 +24,12 @@ data class Account(
     val currency: String = "USD",
     val isActive: Boolean = true,
     val createdAt: Instant,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    /**
+     * A tax-advantaged investment account (IRA/401k, TODO 3.6): its sales aren't taxable, and a
+     * taxable loss bought back in it within 30 days is disallowed for good.
+     */
+    val isTaxAdvantaged: Boolean = false
 )
 
 data class AccountWithBalance(

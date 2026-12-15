@@ -183,6 +183,16 @@ actual class DatabaseDriverFactory(
 
         transaction(db) {
             try {
+                // Migration: tax-advantaged (IRA/401k) investment accounts (TODO 3.6). Existing
+                // accounts start taxable, as before.
+                exec("ALTER TABLE ${Accounts.tableName} ADD COLUMN IF NOT EXISTS is_tax_advantaged BOOLEAN DEFAULT FALSE NOT NULL")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
+        transaction(db) {
+            try {
                 // Migration: targets by asset class (TODO 3.8). Existing settings stay per symbol.
                 exec("ALTER TABLE ${RebalanceSettings.tableName} ADD COLUMN IF NOT EXISTS target_mode VARCHAR(16) DEFAULT 'SYMBOL' NOT NULL")
                 // Migration: loan follow-ups (TODO 2.9). Existing loans start with no escrow, and

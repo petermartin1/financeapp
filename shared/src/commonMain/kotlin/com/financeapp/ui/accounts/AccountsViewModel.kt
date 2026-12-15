@@ -55,7 +55,8 @@ class AccountsViewModel(
         type: AccountType,
         institution: String?,
         accountNumber: String?,
-        openingBalanceCents: Long = 0
+        openingBalanceCents: Long = 0,
+        isTaxAdvantaged: Boolean = false
     ) {
         scope.launch {
             val now = Clock.System.now()
@@ -64,6 +65,7 @@ class AccountsViewModel(
                 type = type,
                 institution = institution,
                 accountNumber = accountNumber,
+                isTaxAdvantaged = isTaxAdvantaged,
                 createdAt = now,
                 updatedAt = now
             )

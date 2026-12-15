@@ -28,8 +28,16 @@ private fun purchaseKey(sale: LotSale): Long = sale.lotId ?: -sale.id
 /**
  * A disallowed loss attached to some of a purchase's shares until they are sold. [startUnknown]: the
  * holding period was carried over from shares whose purchase date is unknown (TODO 0.44b).
+ * [permanent]: the shares are in a tax-advantaged account, so the loss is lost for good and only
+ * marks them as used up as a replacement; it carries no adjustment or holding period (TODO 3.6).
  */
-private class Tranche(var shares: Double, var adjustment: Long, val holdingStart: LocalDate, val startUnknown: Boolean)
+private class Tranche(
+    var shares: Double,
+    var adjustment: Long,
+    val holdingStart: LocalDate,
+    val startUnknown: Boolean,
+    val permanent: Boolean = false
+)
 
 /** One purchase lot: the shares still held plus every share sold from it. */
 private class Purchase(
@@ -43,7 +51,9 @@ private class Purchase(
     /** True when built from a sale row with no lot link (recorded before TODO 3.5). */
     val legacy: Boolean,
     /** Its purchase date is a placeholder (TODO 0.44b): never a wash-sale replacement. */
-    val dateUnknown: Boolean
+    val dateUnknown: Boolean,
+    /** Bought in a tax-advantaged account (IRA/401k, TODO 3.6). */
+    val taxAdvantaged: Boolean
 ) {
     val tranches = ArrayDeque<Tranche>()
     var processedSold = 0.0
@@ -82,6 +92,11 @@ private fun splitCents(total: Long, weights: List<Double>): List<Long> {
  * the basis of the replacement shares, whose holding period then includes the sold shares'. The
  * replacement shares are taken in the order they were bought, each share absorbing one loss.
  *
+ * Shares bought back in a tax-advantaged account (IRA/401k) still make the loss a wash sale, but the
+ * loss is lost for good (Rev. Rul. 2008-5): the replacement is marked [WashSaleReplacement.permanent]
+ * and nothing is added to those shares' basis or holding period. Sales in a tax-advantaged account
+ * aren't taxable: they give no rows and never make a wash sale (TODO 3.6).
+ *
  * Not replacements: the unsold rest of the same purchase lot (Rev. Rul. 56-602), shares sold
  * on or before the loss sale's date (including other lots sold in the same sale), and lots whose
  * purchase date is unknown (TODO 0.44b), since their placeholder date says nothing about when they
@@ -119,7 +134,8 @@ data class HeldLotWashAdjustment(
 fun heldLotWashAdjustments(sales: List<LotSale>, heldLots: List<HeldLot>): Map<Long, HeldLotWashAdjustment> {
     val purchases = replayWashSales(sales, heldLots, emptyMap()).second
     return heldLots.mapNotNull { lot ->
-        val tranches = purchases[lot.lotId]?.tranches.orEmpty().filter { it.shares > SHARE_EPSILON && it.adjustment != 0L }
+        val tranches = purchases[lot.lotId]?.tranches.orEmpty()
+            .filter { !it.permanent && it.shares > SHARE_EPSILON && it.adjustment != 0L }
         if (tranches.isEmpty()) null
         else lot.lotId to HeldLotWashAdjustment(
             shares = tranches.sumOf { it.shares },
@@ -172,6 +188,8 @@ private fun replayWashSales(
         }
         if (left > SHARE_EPSILON || parts.isEmpty()) parts += Part(left.coerceAtLeast(0.0), 0, bought, sale.dateUnknown)
         purchase.processedSold += sale.shares
+        // Not taxable: no gain or loss to report and no loss to disallow (TODO 3.6).
+        if (sale.taxAdvantaged) continue
 
         val weights = parts.map { it.shares }
         val proceeds = splitCents(sale.proceeds, weights)
@@ -245,8 +263,13 @@ private fun washReplacements(
         val disallowed = if (complete) loss else (loss * (matched / shares)).roundToLong()
         val part = disallowed - disallowedSoFar
         disallowedSoFar = disallowed
-        candidate.tranches.addLast(Tranche(take, part, candidate.acquired.minus(heldDays, DateTimeUnit.DAY), startUnknown))
-        replacements += WashSaleReplacement(candidate.accountId, candidate.acquired, take, part)
+        if (candidate.taxAdvantaged) {
+            // Lost for good: the shares are only marked as used up as a replacement (TODO 3.6).
+            candidate.tranches.addLast(Tranche(take, 0, candidate.acquired, startUnknown = false, permanent = true))
+        } else {
+            candidate.tranches.addLast(Tranche(take, part, candidate.acquired.minus(heldDays, DateTimeUnit.DAY), startUnknown))
+        }
+        replacements += WashSaleReplacement(candidate.accountId, candidate.acquired, take, part, permanent = candidate.taxAdvantaged)
         if (complete) break
     }
     return replacements
@@ -268,7 +291,8 @@ private fun buildPurchases(sales: List<LotSale>, heldLots: List<HeldLot>): Map<L
             sales = sold.map { it.saleDate.toCalendarDate() to it.shares },
             legacy = key < 0,
             // A held lot's own flag is current; a used-up one's comes from its sales.
-            dateUnknown = held?.dateUnknown ?: sold.any { it.dateUnknown }
+            dateUnknown = held?.dateUnknown ?: sold.any { it.dateUnknown },
+            taxAdvantaged = held?.taxAdvantaged ?: first!!.taxAdvantaged
         )
     }
 }

@@ -174,6 +174,7 @@ class AccountRepositoryImpl(
                 it[accountNumber] = account.accountNumber
                 it[currency] = account.currency
                 it[isActive] = account.isActive
+                it[isTaxAdvantaged] = account.isTaxAdvantaged
                 it[createdAt] = now
                 it[updatedAt] = now
             }[Accounts.id].value.toLong()
@@ -188,6 +189,7 @@ class AccountRepositoryImpl(
                 it[accountNumber] = account.accountNumber
                 it[currency] = account.currency
                 it[isActive] = account.isActive
+                it[isTaxAdvantaged] = account.isTaxAdvantaged
                 it[updatedAt] = now
             }
         }
@@ -408,6 +410,7 @@ class AccountRepositoryImpl(
             accountNumber = this[Accounts.accountNumber],
             currency = this[Accounts.currency],
             isActive = this[Accounts.isActive],
+            isTaxAdvantaged = this[Accounts.isTaxAdvantaged],
             createdAt = Instant.fromEpochMilliseconds(this[Accounts.createdAt]),
             updatedAt = Instant.fromEpochMilliseconds(this[Accounts.updatedAt])
         )

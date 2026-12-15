@@ -437,11 +437,17 @@ class InvestmentRepositoryImpl(
 
     override suspend fun getAllSales(): List<LotSale> = withContext(ioDispatcher) {
         transaction(database) {
+            val sheltered = taxAdvantagedAccountIds()
             LotSales.selectAll()
                 .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
-                .map { it.toSaleDomain() }
+                .map { it.toSaleDomain().let { sale -> sale.copy(taxAdvantaged = sale.accountId in sheltered) } }
         }
     }
+
+    /** Ids of the accounts marked tax-advantaged (IRA/401k, TODO 3.6). Call inside a transaction. */
+    private fun taxAdvantagedAccountIds(): Set<Long> =
+        Accounts.select(Accounts.id).where { Accounts.isTaxAdvantaged eq true }
+            .map { it[Accounts.id].value.toLong() }.toSet()
 
     override suspend fun getAllHeldLots(): List<HeldLot> = withContext(ioDispatcher) {
         transaction(database) {
@@ -458,6 +464,10 @@ class InvestmentRepositoryImpl(
                         holdingId = it[HoldingLots.holdingId].value.toLong(),
                         dateUnknown = it[HoldingLots.dateUnknown]
                     )
+                }
+                .let { lots ->
+                    val sheltered = taxAdvantagedAccountIds()
+                    lots.map { it.copy(taxAdvantaged = it.accountId in sheltered) }
                 }
         }
     }

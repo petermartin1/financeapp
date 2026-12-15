@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,6 +33,7 @@ fun AccountsScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var accountToDelete by remember { mutableStateOf<AccountWithBalance?>(null) }
+    var accountToEdit by remember { mutableStateOf<AccountWithBalance?>(null) }
     var loanAccountId by remember { mutableStateOf<Long?>(null) }
 
     Scaffold(
@@ -65,6 +67,7 @@ fun AccountsScreen(
                 totalBalance = uiState.totalBalance,
                 onAccountClick = onAccountClick,
                 onDeleteAccount = { accountToDelete = it },
+                onEditAccount = { accountToEdit = it },
                 onLoanDetails = { loanAccountId = it.account.id },
                 modifier = Modifier.padding(padding)
             )
@@ -74,9 +77,20 @@ fun AccountsScreen(
     if (showAddDialog) {
         AddAccountDialog(
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, type, institution, accountNumber, openingBalanceCents ->
-                viewModel.addAccount(name, type, institution, accountNumber, openingBalanceCents)
+            onConfirm = { name, type, institution, accountNumber, openingBalanceCents, taxAdvantaged ->
+                viewModel.addAccount(name, type, institution, accountNumber, openingBalanceCents, taxAdvantaged)
                 showAddDialog = false
+            }
+        )
+    }
+
+    accountToEdit?.let { editing ->
+        EditAccountDialog(
+            account = editing.account,
+            onDismiss = { accountToEdit = null },
+            onConfirm = {
+                viewModel.updateAccount(it)
+                accountToEdit = null
             }
         )
     }
@@ -158,6 +172,7 @@ private fun AccountsList(
     totalBalance: Long,
     onAccountClick: (Long) -> Unit,
     onDeleteAccount: (AccountWithBalance) -> Unit,
+    onEditAccount: (AccountWithBalance) -> Unit,
     onLoanDetails: (AccountWithBalance) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -216,6 +231,7 @@ private fun AccountsList(
                         accountWithBalance = accountWithBalance,
                         onClick = { onAccountClick(accountWithBalance.account.id) },
                         onDelete = { onDeleteAccount(accountWithBalance) },
+                        onEdit = { onEditAccount(accountWithBalance) },
                         onLoanDetails = if (type == AccountType.LOAN) {
                             { onLoanDetails(accountWithBalance) }
                         } else null
@@ -231,6 +247,7 @@ private fun AccountCard(
     accountWithBalance: AccountWithBalance,
     onClick: () -> Unit,
     onDelete: () -> Unit,
+    onEdit: () -> Unit = {},
     onLoanDetails: (() -> Unit)? = null
 ) {
     Card(
@@ -253,6 +270,13 @@ private fun AccountCard(
                 accountWithBalance.account.institution?.let {
                     Text(
                         text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (accountWithBalance.account.isTaxAdvantaged) {
+                    Text(
+                        text = TAX_ADVANTAGED_LABEL,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -282,6 +306,9 @@ private fun AccountCard(
                 IconButton(onClick = onLoanDetails) {
                     Icon(Icons.Default.DateRange, contentDescription = "Loan details")
                 }
+            }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, contentDescription = "Edit account")
             }
             IconButton(onClick = onDelete) {
                 Icon(

@@ -28,7 +28,8 @@ fun gainTerm(acquired: LocalDate, sold: LocalDate): GainTerm =
  *
  * Wash sales are applied across all of [sales] and [heldLots] (the lots still held), not only the
  * ones in [range], since a loss in one year can adjust a sale in the next (TODO 3.6); see
- * [realizedGainsWithWashSales].
+ * [realizedGainsWithWashSales]. Sales in tax-advantaged accounts (IRA/401k) aren't taxable, so they
+ * aren't listed; [CapitalGainsReport.taxAdvantagedSalesLeftOut] counts those in [range].
  */
 fun buildCapitalGainsReport(
     range: ReportDateRange,
@@ -44,7 +45,11 @@ fun buildCapitalGainsReport(
             CapitalGainsYear(year, yearSales.sortedWith(compareBy({ it.sold }, { it.sale.id }, { it.piece })))
         }
         .sortedByDescending { it.year }
-    return CapitalGainsReport(range = range, years = years)
+    val leftOut = sales
+        .filter { it.taxAdvantaged && it.saleDate.toCalendarDate().let { d -> d >= range.start && d <= range.end } }
+        .distinctBy { it.saleGroupId ?: -it.id }
+        .size
+    return CapitalGainsReport(range = range, years = years, taxAdvantagedSalesLeftOut = leftOut)
 }
 
 /** Shares for CSV: up to 6 decimals, trailing zeros dropped ("2.5", "10"). */
@@ -60,7 +65,9 @@ private fun csvShares(shares: Double): String {
  * (W for a wash sale) and adjustment (the disallowed loss), then a total row per tax year and term
  * and per tax year and box (the Schedule D lines), then the overall short-term, long-term and net
  * totals. Cost basis includes any wash-sale adjustment carried in, and "Acquired" is where the
- * holding period starts (TODO 3.6).
+ * holding period starts (TODO 3.6). The last column, "Permanently disallowed", is the part of the
+ * adjustment lost for good because the shares were bought back in a tax-advantaged account; it is
+ * not on Form 8949, where the whole adjustment is reported with code W.
  */
 fun capitalGainsCsv(report: CapitalGainsReport): String = buildString {
     fun amounts(sales: List<RealizedGain>) = listOf(
@@ -68,9 +75,10 @@ fun capitalGainsCsv(report: CapitalGainsReport): String = buildString {
         csvAmount(sales.sumOf { it.costBasis }),
         csvAmount(sales.sumOf { it.gainLoss })
     ).joinToString(",")
-    fun adjustment(sales: List<RealizedGain>) = csvAmount(sales.sumOf { it.washSaleDisallowed })
+    fun adjustment(sales: List<RealizedGain>) =
+        csvAmount(sales.sumOf { it.washSaleDisallowed }) + "," + csvAmount(sales.sumOf { it.permanentlyDisallowed })
 
-    appendLine("Tax year,Term,Symbol,Account,Shares,Acquired,Sold,Proceeds,Cost basis,Gain or loss,Form 8949 box,Code,Adjustment")
+    appendLine("Tax year,Term,Symbol,Account,Shares,Acquired,Sold,Proceeds,Cost basis,Gain or loss,Form 8949 box,Code,Adjustment,Permanently disallowed")
     report.years.sortedBy { it.year }.forEach { year ->
         year.sales.forEach { gain ->
             appendLine(
@@ -78,7 +86,8 @@ fun capitalGainsCsv(report: CapitalGainsReport): String = buildString {
                     year.year.toString(), gain.term.label, csvField(gain.sale.symbol), csvField(gain.accountName),
                     csvShares(gain.shares), gain.acquired.toString(), gain.sold.toString(), amounts(listOf(gain)),
                     gain.box.name, gain.code,
-                    if (gain.washSaleDisallowed > 0) csvAmount(gain.washSaleDisallowed) else ""
+                    if (gain.washSaleDisallowed > 0) csvAmount(gain.washSaleDisallowed) else "",
+                    if (gain.permanentlyDisallowed > 0) csvAmount(gain.permanentlyDisallowed) else ""
                 ).joinToString(",")
             )
         }
