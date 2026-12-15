@@ -160,4 +160,11 @@ class WashSaleTaxAdvantagedTest {
         assertEquals("2025,Long-term,VTI,Brokerage,10,2024-01-02,2025-03-01,800.00,1000.00,0.00,E,W,200.00,200.00", lines[1])
         assertTrue(lines.any { it.startsWith("Net gain or loss,") && it.endsWith(",200.00,200.00") }, csv)
     }
+
+    @Test
+    fun `TXF reports the whole disallowed loss with the sale, as Form 8949 does`() {
+        val loss = sale(1, LocalDate(2024, 1, 2), LocalDate(2025, 3, 1), 10.0, cost = 1_000_00, proceeds = 800_00)
+        val txf = capitalGainsTxf(report(listOf(loss), listOf(held(2, LocalDate(2025, 3, 10), 10.0, accountId = ira))), LocalDate(2026, 1, 1))
+        assertTrue(txf.contains("D01/02/2024\r\nD03/01/2025\r\n$1000.00\r\n$800.00\r\n$200.00\r\n^"), txf)
+    }
 }
