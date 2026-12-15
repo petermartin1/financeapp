@@ -411,4 +411,33 @@ class InvestmentImportTest {
         assertEquals(12.0, repository.getHoldingsByAccount(account).first().single().shares, 1e-9)
         assertEquals(1, repository.getSales(holding.id).first().size)
     }
+
+    @Test
+    fun `a journal between sub-accounts lists a row with no amount and leaves the shares and cash as they were`() = runTest {
+        val rows = listOf(
+            row("B1", InvestmentAction.BUY, 1000_00L, date = LocalDate(2024, 1, 5), shares = 10.0),
+            row("J1", InvestmentAction.JOURNAL, 0L, date = LocalDate(2024, 1, 10), symbol = null, memo = "Journal: 250.00 moved from CASH to MARGIN"),
+            row("J2", InvestmentAction.JOURNAL, 0L, date = LocalDate(2024, 1, 11), memo = "Journal: 5 AAPL moved from CASH to MARGIN")
+        )
+        val result = repository.importInvestmentTransactions(account, rows)
+
+        assertEquals(3, result.imported)
+        assertEquals(emptyList(), result.notApplied)
+        assertEquals(listOf(Triple(10.0, 1000_00L, LocalDate(2024, 1, 5).toStoredMillis())), lots())
+        val journals = cashRows().filter { it.type == "JOURNAL" }
+        assertEquals(
+            listOf(
+                Cash(0L, "Journal: 250.00 moved from CASH to MARGIN", "JOURNAL", "J1", null),
+                Cash(0L, "Journal: 5 AAPL moved from CASH to MARGIN", "JOURNAL", "J2", null)
+            ),
+            journals.map { it.copy(categoryId = null) }
+        )
+        // Filed as a transfer, so it never shows up as uncategorized spending.
+        assertTrue(journals.all { it.categoryId != null })
+        assertEquals(-1000_00L, cashRows().sumOf { it.amount })
+
+        val again = repository.importInvestmentTransactions(account, rows)
+        assertEquals(0, again.imported)
+        assertEquals(3, again.duplicates)
+    }
 }

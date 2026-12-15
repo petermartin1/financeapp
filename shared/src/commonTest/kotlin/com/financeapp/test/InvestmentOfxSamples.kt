@@ -26,17 +26,23 @@ object InvestmentOfxSamples {
     const val VTI = "922908769"
     const val NO_TICKER = "999999999"
 
-    fun buy(fitId: String, date: String, cusip: String, units: String, price: String, total: String, kind: String = "BUYSTOCK") =
+    fun buy(
+        fitId: String, date: String, cusip: String, units: String, price: String, total: String,
+        kind: String = "BUYSTOCK", buyType: String = "BUY"
+    ) =
         "<$kind><INVBUY><INVTRAN><FITID>$fitId<DTTRADE>$date<MEMO>Bought</INVTRAN>" +
             "<SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID><UNITS>$units<UNITPRICE>$price<COMMISSION>1.00" +
             "<TOTAL>$total<SUBACCTSEC>CASH<SUBACCTFUND>CASH</INVBUY>" +
-            (if (kind == "BUYSTOCK") "<BUYTYPE>BUY" else "") + "</$kind>"
+            (if (kind == "BUYSTOCK") "<BUYTYPE>$buyType" else "") + "</$kind>"
 
-    fun sell(fitId: String, date: String, cusip: String, units: String, price: String, total: String, kind: String = "SELLSTOCK") =
+    fun sell(
+        fitId: String, date: String, cusip: String, units: String, price: String, total: String,
+        kind: String = "SELLSTOCK", sellType: String = "SELL"
+    ) =
         "<$kind><INVSELL><INVTRAN><FITID>$fitId<DTTRADE>$date</INVTRAN>" +
             "<SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID><UNITS>$units<UNITPRICE>$price<COMMISSION>1.00" +
             "<TOTAL>$total<SUBACCTSEC>CASH<SUBACCTFUND>CASH</INVSELL>" +
-            (if (kind == "SELLSTOCK") "<SELLTYPE>SELL" else "") + "</$kind>"
+            (if (kind == "SELLSTOCK") "<SELLTYPE>$sellType" else "") + "</$kind>"
 
     fun income(fitId: String, date: String, cusip: String?, type: String, total: String) =
         "<INCOME><INVTRAN><FITID>$fitId<DTTRADE>$date</INVTRAN>" +
@@ -74,4 +80,22 @@ object InvestmentOfxSamples {
         "<SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID><SUBACCTSEC>CASH<UNITS>$units<TFERACTION>$action<POSTYPE>LONG" +
         (avgCostBasis?.let { "<AVGCOSTBASIS>$it" } ?: "") + "<UNITPRICE>150.00" +
         (purchased?.let { "<DTPURCHASE>$it" } ?: "") + "</TRANSFER>"
+    /** An investment expense (TODO 3.7), e.g. an ADR or account fee, charged against a security. */
+    fun expense(fitId: String, date: String, cusip: String, total: String, memo: String? = null) =
+        "<INVEXPENSE><INVTRAN><FITID>$fitId<DTTRADE>$date" + (memo?.let { "<MEMO>$it" } ?: "") + "</INVTRAN>" +
+            "<SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID><TOTAL>$total<SUBACCTSEC>CASH<SUBACCTFUND>CASH</INVEXPENSE>"
+
+    /** Margin interest charged to the account (TODO 3.7). */
+    fun marginInterest(fitId: String, date: String, total: String, memo: String? = null) =
+        "<MARGININTEREST><INVTRAN><FITID>$fitId<DTTRADE>$date" + (memo?.let { "<MEMO>$it" } ?: "") + "</INVTRAN>" +
+            "<TOTAL>$total<SUBACCTFUND>MARGIN</MARGININTEREST>"
+
+    /** Cash moved between sub-accounts of the account (TODO 3.7). */
+    fun journalFund(fitId: String, date: String, from: String, to: String, total: String) =
+        "<JRNLFUND><INVTRAN><FITID>$fitId<DTTRADE>$date</INVTRAN><SUBACCTTO>$to<SUBACCTFROM>$from<TOTAL>$total</JRNLFUND>"
+
+    /** Shares moved between sub-accounts of the account (TODO 3.7). */
+    fun journalSec(fitId: String, date: String, cusip: String, from: String, to: String, units: String) =
+        "<JRNLSEC><INVTRAN><FITID>$fitId<DTTRADE>$date</INVTRAN><SECID><UNIQUEID>$cusip<UNIQUEIDTYPE>CUSIP</SECID>" +
+            "<SUBACCTTO>$to<SUBACCTFROM>$from<UNITS>$units</JRNLSEC>"
 }

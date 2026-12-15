@@ -472,11 +472,12 @@ private fun InvestmentPreviewItem(row: ImportedInvestmentTransaction) {
         InvestmentAction.RETURN_OF_CAPITAL -> "Return of capital ${row.symbol}"
         InvestmentAction.SHARES_IN -> "Shares in $shares ${row.symbol}"
         InvestmentAction.SHARES_OUT -> "Shares out $shares ${row.symbol}"
+        InvestmentAction.JOURNAL -> row.memo ?: "Journal"
     }
     // The change to the account's cash: a reinvestment's income buys the shares, so it nets to zero.
     val cash = when (row.action) {
         InvestmentAction.BUY -> -row.amount
-        InvestmentAction.REINVEST, InvestmentAction.SHARES_IN, InvestmentAction.SHARES_OUT -> 0L
+        InvestmentAction.REINVEST, InvestmentAction.SHARES_IN, InvestmentAction.SHARES_OUT, InvestmentAction.JOURNAL -> 0L
         else -> row.amount
     }
     Row(

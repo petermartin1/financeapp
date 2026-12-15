@@ -7,7 +7,11 @@ import com.financeapp.test.InvestmentOfxSamples.NO_TICKER
 import com.financeapp.test.InvestmentOfxSamples.VTI
 import com.financeapp.test.InvestmentOfxSamples.buy
 import com.financeapp.test.InvestmentOfxSamples.cash
+import com.financeapp.test.InvestmentOfxSamples.expense
 import com.financeapp.test.InvestmentOfxSamples.income
+import com.financeapp.test.InvestmentOfxSamples.journalFund
+import com.financeapp.test.InvestmentOfxSamples.journalSec
+import com.financeapp.test.InvestmentOfxSamples.marginInterest
 import com.financeapp.test.InvestmentOfxSamples.reinvest
 import com.financeapp.test.InvestmentOfxSamples.returnOfCapital
 import com.financeapp.test.InvestmentOfxSamples.split
@@ -187,5 +191,67 @@ class OfxParserInvestmentTest {
             "</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
 
         assertEquals(emptyList(), parser.parseInvestmentStatements(bank).getOrThrow())
+    }
+
+    @Test
+    fun `an investment expense and margin interest are cash taken from the account`() {
+        val s = parseOne(
+            expense("E1", "20240115", AAPL, "-3.50", "ADR fee") +
+                expense("E2", "20240116", VTI, "2.00") +
+                marginInterest("M1", "20240131", "-12.34") +
+                marginInterest("M2", "20240229", "5.67", "Margin interest Feb")
+        )
+
+        assertEquals(0, s.skippedTransactions)
+        assertTrue(s.transactions.all { it.action == InvestmentAction.CASH })
+        // Whatever sign the broker writes, an expense or interest charge takes cash out.
+        assertEquals(listOf(-3_50L, -2_00L, -12_34L, -5_67L), s.transactions.map { it.amount })
+        assertEquals(listOf("ADR fee", "Expense VTI", "Margin interest", "Margin interest Feb"), s.transactions.map { it.memo })
+        assertEquals(listOf("E1", "E2", "M1", "M2"), s.transactions.map { it.fitId })
+    }
+
+    @Test
+    fun `journal rows between sub-accounts are read as journals that move no cash or shares`() {
+        val s = parseOne(
+            journalFund("J1", "20240110", "CASH", "MARGIN", "250.00") +
+                journalSec("J2", "20240111", AAPL, "MARGIN", "CASH", "5")
+        )
+
+        assertEquals(0, s.skippedTransactions)
+        val (fund, sec) = s.transactions
+        assertEquals(InvestmentAction.JOURNAL, fund.action)
+        assertEquals(0L, fund.amount)
+        assertEquals(0.0, fund.shares)
+        assertEquals("Journal: 250.00 moved from CASH to MARGIN", fund.memo)
+        assertEquals(InvestmentAction.JOURNAL, sec.action)
+        assertEquals("AAPL", sec.symbol)
+        assertEquals(0L, sec.amount)
+        assertEquals(0.0, sec.shares)
+        assertEquals("Journal: 5 AAPL moved from MARGIN to CASH", sec.memo)
+    }
+
+    @Test
+    fun `short sales and buys to cover are skipped, not read as ordinary trades`() {
+        val s = parseOne(
+            sell("S1", "20240210", AAPL, "-4", "250.00", "999.00", sellType = "SELLSHORT") +
+                buy("B1", "20240212", AAPL, "4", "240.00", "-961.00", buyType = "BUYTOCOVER") +
+                sell("S2", "20240213", AAPL, "-1", "250.00", "249.00")
+        )
+
+        assertEquals(listOf("S2"), s.transactions.map { it.fitId })
+        assertEquals(2, s.skippedTransactions)
+    }
+
+    @Test
+    fun `option trades are skipped, not read as trades in shares`() {
+        val s = parseOne(
+            buy("O1", "20240210", AAPL, "2", "3.50", "-701.00", kind = "BUYOPT") +
+                sell("O2", "20240212", AAPL, "-2", "4.00", "799.00", kind = "SELLOPT") +
+                "<CLOSUREOPT><INVTRAN><FITID>O3<DTTRADE>20240315</INVTRAN><SECID><UNIQUEID>$AAPL<UNIQUEIDTYPE>CUSIP</SECID>" +
+                "<OPTACTION>EXPIRE<UNITS>2<SHPERCTRCT>100<SUBACCTSEC>CASH</CLOSUREOPT>"
+        )
+
+        assertEquals(emptyList(), s.transactions)
+        assertEquals(3, s.skippedTransactions)
     }
 }

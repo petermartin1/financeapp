@@ -164,7 +164,14 @@ enum class InvestmentAction {
     /** Shares moved into the account in kind (TODO 3.7): a new lot at the given cost, no cash. */
     SHARES_IN,
     /** Shares moved out of the account in kind (TODO 3.7): oldest lots leave first, no cash and no sale. */
-    SHARES_OUT
+    SHARES_OUT,
+    /**
+     * Cash or shares moved between sub-accounts (cash, margin, short) of the same brokerage
+     * account (OFX JRNLFUND/JRNLSEC, TODO 3.7). The app keeps one cash balance and one holding per
+     * security per account, so it changes neither: it is listed in the register with no amount,
+     * its [ImportedInvestmentTransaction.memo] saying what moved.
+     */
+    JOURNAL
 }
 
 /**

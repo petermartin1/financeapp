@@ -717,7 +717,7 @@ class TransactionRepositoryImpl(
 }
 
 /** Transaction types of the cash rows investment trades write; the trade owns their amounts (0.44c). */
-private val INVESTMENT_TRADE_TYPES = setOf("BUY", "SELL", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT")
+private val INVESTMENT_TRADE_TYPES = setOf("BUY", "SELL", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT", "JOURNAL")
 
 /** Import id suffix of a reinvestment's Buy row; the income row carries the statement's FITID itself. */
 internal const val REINVEST_BUY_SUFFIX = ":reinvest-buy"

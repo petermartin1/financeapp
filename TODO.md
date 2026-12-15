@@ -95,15 +95,21 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Done: bank sync (OFX Direct Connect)
       of an investment connection now runs the same `INVSTMTRS` import as Import > OFX/QFX; OFX `SPLIT`
       (lot shares scaled, cost kept, cash in lieu sold as the fraction), `RETOFCAP` (lot cost lowered by
-      shares, cash credited as a transfer) and `TRANSFER` in/out (lot added at AVGCOSTBASIS x units and
-      DTPURCHASE / oldest lots removed, no sale) are applied; QIF `!Type:Invst` imports (Buy, Sell, Div,
-      IntInc, CGLong/CGShort, MiscInc, Reinv*, ShrsIn/ShrsOut, StkSplit as Q/10, RtrnCap, XIn/XOut, Cash,
-      MiscExp, MargInt, and the X variants' offsetting cash) with tickers from `!Type:Security`. Not done:
-      options (`BUYOPT`/`SELLOPT`/`CLOSUREOPT`), journal rows (`JRNLFUND`/`JRNLSEC`) and OFX
-      `INVEXPENSE`/`MARGININTEREST` are still counted as skipped, as are QIF Grant/Vest/Exercise/Expire,
-      ShtSell/CvrShrt, CGMid/ReinvMd and ContribX/WithdrwX; per-lot sale selection (`<SELLTYPE>`/specific
-      lots) is ignored in favour of FIFO; a return of capital above a lot's cost and cash in lieu that doesn't
-      match the file's post-split share count are refused (listed) rather than booked as a gain.
+      shares, cash credited as a transfer), `TRANSFER` in/out (lot added at AVGCOSTBASIS x units and
+      DTPURCHASE / oldest lots removed, no sale), `INVEXPENSE`/`MARGININTEREST` (cash out, whatever
+      sign TOTAL has) and `JRNLFUND`/`JRNLSEC` (a zero-amount, amount-locked "JOURNAL" register row;
+      sub-accounts aren't modelled, so no cash or shares change) are applied; QIF `!Type:Invst` imports
+      (Buy, Sell, Div, IntInc, CGLong/CGShort/CGMid, MiscInc, Reinv* incl. ReinvMd, ShrsIn/ShrsOut,
+      StkSplit as Q/10, RtrnCap, XIn/XOut, ContribX/WithdrwX, Cash, MiscExp, MargInt, and the X variants'
+      offsetting cash) with tickers from `!Type:Security`. Imported sales stay FIFO: OFX has no lot
+      identifiers (`SELLTYPE` is only SELL/SELLSHORT), so there is nothing to select lots from. Fixed:
+      `BUYOPT`/`SELLOPT` were read as share buys/sells; they are now skipped. Not done (counted as
+      skipped and listed): options (`BUYOPT`/`SELLOPT`/`CLOSUREOPT`, QIF Grant/Vest/Exercise/Expire,
+      which are employee stock options), and short sales (OFX `SELLTYPE` SELLSHORT / `BUYTYPE`
+      BUYTOCOVER, QIF ShtSell/CvrShrt), since a holding can't go below zero shares. Still refused
+      (listed) rather than booked: a return of capital above a lot's cost (the excess is a capital gain
+      with no shares sold, which the sales model can't hold) and cash in lieu that doesn't match the
+      file's post-split share count.
 - [x] **3.8 Low — Rebalancing follow-ups (after 3.4).** Done: Investments &gt; Allocation stores a
       target % per symbol, counts the investment accounts' uninvested cash (register balance) as a
       "Cash" row that takes its own target (no target = invest it all), and holds trades under a

@@ -55,8 +55,8 @@ class OfxParser {
     /**
      * Parses every brokerage statement (INVSTMTRS) in the file (TODO 3.3): buys, sells, income,
      * reinvestments and cash rows, with securities named by the ticker from the file's SECLIST
-     * (the CUSIP when it has none), plus splits, returns of capital and transfers in kind (TODO
-     * 3.7). Other activity (options, journal rows, expenses) is counted as skipped. A file with no brokerage statement yields an empty list.
+     * (the CUSIP when it has none), plus splits, returns of capital, transfers in kind, expenses,
+     * margin interest and journal rows (TODO 3.7). Options and short sales are counted as skipped. A file with no brokerage statement yields an empty list.
      */
     fun parseInvestmentStatements(content: String): Result<List<InvestmentStatement>> {
         if (!content.contains("<INVSTMTRS>", ignoreCase = true)) return Result.success(emptyList())
@@ -112,7 +112,16 @@ class OfxParser {
             val name = extractTag(block, "NAME")?.ifEmpty { null } ?: extractTag(block, "MEMO")?.ifEmpty { null }
             return ImportedInvestmentTransaction(fitId, date, InvestmentAction.CASH, null, null, 0.0, amount, memo = name)
         }
+        // Short positions can't be held (a holding never has fewer than zero shares), so a short
+        // sale or a buy to cover it is skipped rather than read as an ordinary sale or buy.
+        if (extractTag(block, "SELLTYPE").equals("SELLSHORT", ignoreCase = true)) return null
+        if (extractTag(block, "BUYTYPE").equals("BUYTOCOVER", ignoreCase = true)) return null
+        if (kind == "INVEXPENSE" || kind == "MARGININTEREST" || kind == "JRNLFUND" || kind == "JRNLSEC") {
+            return parseCashOrJournal(kind, block, securities)
+        }
         val action = when {
+            // Options (contracts, not shares) aren't supported yet: skipped rather than read as share trades.
+            kind == "BUYOPT" || kind == "SELLOPT" || kind == "CLOSUREOPT" -> return null
             kind.startsWith("BUY") -> InvestmentAction.BUY
             kind.startsWith("SELL") -> InvestmentAction.SELL
             kind == "INCOME" -> InvestmentAction.INCOME
@@ -164,6 +173,44 @@ class OfxParser {
             incomeType = extractTag(block, "INCOMETYPE")?.ifEmpty { null },
             memo = memo
         )
+    }
+
+    /**
+     * An investment expense or margin interest (TODO 3.7): cash taken from the account, whatever
+     * sign the broker gives TOTAL. Or a journal row moving cash (JRNLFUND) or shares (JRNLSEC)
+     * between sub-accounts of the same account: a [InvestmentAction.JOURNAL] row with no amount
+     * or shares, its memo saying what moved.
+     */
+    private fun parseCashOrJournal(kind: String, block: String, securities: Map<String, Security>): ImportedInvestmentTransaction? {
+        val fitId = extractTag(block, "FITID")?.ifEmpty { null } ?: return null
+        val date = parseOfxDate(extractTag(block, "DTTRADE") ?: return null)
+        val securityId = extractTag(block, "UNIQUEID")?.ifEmpty { null }
+        val security = securityId?.let { securities[it] }
+        val symbol = security?.ticker ?: securityId
+        val memo = extractTag(block, "MEMO")?.ifEmpty { null }
+        val from = extractTag(block, "SUBACCTFROM")?.ifEmpty { null }
+        val to = extractTag(block, "SUBACCTTO")?.ifEmpty { null }
+        val route = if (from != null && to != null) "from $from to $to" else "between sub-accounts"
+        return when (kind) {
+            "INVEXPENSE", "MARGININTEREST" -> {
+                val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
+                val label = if (kind == "INVEXPENSE") listOfNotNull("Expense", symbol).joinToString(" ") else "Margin interest"
+                ImportedInvestmentTransaction(fitId, date, InvestmentAction.CASH, null, null, 0.0, -kotlin.math.abs(total), memo = memo ?: label)
+            }
+            "JRNLFUND" -> {
+                val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
+                val moved = java.math.BigDecimal.valueOf(kotlin.math.abs(total), 2).toPlainString()
+                ImportedInvestmentTransaction(fitId, date, InvestmentAction.JOURNAL, null, null, 0.0, 0L, memo = "Journal: $moved moved $route")
+            }
+            else -> {
+                if (symbol == null) return null
+                val units = extractTag(block, "UNITS")?.let(AmountParser::parseDecimal)?.abs()?.takeIf { it.signum() > 0 } ?: return null
+                ImportedInvestmentTransaction(
+                    fitId, date, InvestmentAction.JOURNAL, symbol, security?.name, 0.0, 0L,
+                    memo = "Journal: ${units.stripTrailingZeros().toPlainString()} $symbol moved $route"
+                )
+            }
+        }
     }
 
     /**
@@ -250,7 +297,9 @@ class OfxParser {
             "UNITPRICE", "COMMISSION", "FEES", "TAXES", "LOAD", "TOTAL", "INCOMETYPE", "SUBACCTSEC",
             "SUBACCTFUND", "BUYTYPE", "SELLTYPE", "TFERACTION", "POSTYPE", "MARKUP", "MARKDOWN", "WITHHOLDING",
             // Splits and transfers in kind (TODO 3.7)
-            "OLDUNITS", "NEWUNITS", "NUMERATOR", "DENOMINATOR", "FRACCASH", "AVGCOSTBASIS", "DTPURCHASE"
+            "OLDUNITS", "NEWUNITS", "NUMERATOR", "DENOMINATOR", "FRACCASH", "AVGCOSTBASIS", "DTPURCHASE",
+            // Journal rows between sub-accounts (TODO 3.7)
+            "SUBACCTTO", "SUBACCTFROM"
         )
 
         for (tag in tagsToClose) {
