@@ -84,6 +84,9 @@ tasks.withType<Test>().configureEach {
     // Each test keeps its in-memory H2 database alive (DB_CLOSE_DELAY=-1) and the Compose UI tests
     // add more; the 512 MB default heap runs out.
     maxHeapSize = "2g"
+    // Those databases are never closed, so a single JVM running the whole suite fills even 2 GB
+    // (about 1,700 databases by the end). A fresh test JVM every 100 classes caps the build-up.
+    forkEvery = 100
     // TODO 7.1: the large-ledger timing test is opt-in (-Pperf), so the normal suite stays fast.
     systemProperty("financeapp.perf", if (project.hasProperty("perf")) "true" else "false")
 }
