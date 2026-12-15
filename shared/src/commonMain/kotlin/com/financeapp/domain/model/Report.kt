@@ -128,7 +128,12 @@ data class WashSaleReplacement(
     val acquired: LocalDate,
     val shares: Double,
     /** The part of the loss disallowed by these shares and added to their basis, in cents. */
-    val disallowed: Long
+    val disallowed: Long,
+    /**
+     * The shares were bought in a tax-advantaged account (IRA/401k, TODO 3.6): [disallowed] is lost
+     * for good, not added to their basis (Rev. Rul. 2008-5).
+     */
+    val permanent: Boolean = false
 )
 
 /**
@@ -172,6 +177,9 @@ data class RealizedGain(
     /** The Form 8949 column f adjustment code: "W" for a wash sale. */
     val code: String get() = if (washSaleDisallowed > 0) "W" else ""
 
+    /** The part of [washSaleDisallowed] lost for good because it was bought back in a tax-advantaged account (TODO 3.6). */
+    val permanentlyDisallowed: Long get() = washReplacements.filter { it.permanent }.sumOf { it.disallowed }
+
     /** A key unique within the report. */
     val key: String get() = "sale-${sale.id}-$piece"
 }
@@ -187,6 +195,7 @@ data class CapitalGainsYear(
     val proceeds: Long get() = sales.sumOf { it.proceeds }
     val costBasis: Long get() = sales.sumOf { it.costBasis }
     val washSaleDisallowed: Long get() = sales.sumOf { it.washSaleDisallowed }
+    val washSalePermanentlyDisallowed: Long get() = sales.sumOf { it.permanentlyDisallowed }
     /** Rows whose holding period start is unknown, so their term may be wrong (TODO 0.44b). */
     val unknownDateSales: List<RealizedGain> get() = sales.filter { it.dateUnknown }
 }
@@ -194,12 +203,15 @@ data class CapitalGainsYear(
 /** Realized gains and losses of the sales made in [range], newest tax year first (TODO 3.2). */
 data class CapitalGainsReport(
     val range: ReportDateRange? = null,
-    val years: List<CapitalGainsYear> = emptyList()
+    val years: List<CapitalGainsYear> = emptyList(),
+    /** Sales in [range] made in tax-advantaged accounts (IRA/401k), which aren't taxable and so aren't listed (TODO 3.6). */
+    val taxAdvantagedSalesLeftOut: Int = 0
 ) {
     val shortTermGain: Long get() = years.sumOf { it.shortTermGain }
     val longTermGain: Long get() = years.sumOf { it.longTermGain }
     val totalGain: Long get() = years.sumOf { it.totalGain }
     val washSaleDisallowed: Long get() = years.sumOf { it.washSaleDisallowed }
+    val washSalePermanentlyDisallowed: Long get() = years.sumOf { it.washSalePermanentlyDisallowed }
     /** Rows whose holding period start is unknown, so their term may be wrong (TODO 0.44b). */
     val unknownDateSales: List<RealizedGain> get() = years.flatMap { it.unknownDateSales }
 }
