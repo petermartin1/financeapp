@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -500,5 +501,56 @@ class ReportsScreenUiTest {
         compose.onNodeWithText("All Time").performClick()
         waitForText("Pick a period to compare", substring = true)
         compose.onNodeWithText("Export CSV").assertDoesNotExist()
+    }
+
+    @Test
+    fun `compare categories shows picked categories month by month and exports them`() {
+        val food = category("Food")
+        val dining = category("Dining")
+        category("Rent")
+        txn(-20_00, 1, food)
+        txn(-12_00, 15, food, month = 5)
+        txn(-5_00, 2, dining)
+        val saved = mutableListOf<Pair<String, String>>()
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, today = { today }).also { viewModels += it }
+        compose.setContent {
+            MaterialTheme {
+                ReportsScreen(viewModel = vm, onBack = {}, onSaveFile = { content, name ->
+                    saved += content to name
+                    com.financeapp.SaveOutcome.SAVED
+                })
+            }
+        }
+
+        compose.onNodeWithText("Compare Categories").performClick()
+        waitForText("Pick categories to compare", substring = true)
+        compose.onNodeWithText("Export CSV").assertDoesNotExist()
+
+        compose.onNodeWithText("Add category").performClick()
+        waitForText("Rent")
+        compose.onNodeWithText("Food").performClick()
+        compose.onNodeWithText("Add category").performClick()
+        waitForText("Dining")
+        compose.onNodeWithText("Dining").performClick()
+
+        // Totals (May 12 + Jun 20 for Food), then each month newest first with both categories.
+        waitForText("$32.00")
+        kotlin.test.assertTrue(compose.onAllNodesWithText("$5.00").fetchSemanticsNodes().isNotEmpty())
+        scrollTo("Jun 2026")
+        compose.onNodeWithText("Jun 2026").assertExists()
+        scrollTo("May 2026")
+        compose.onNodeWithText("May 2026").assertExists()
+        compose.onNodeWithText("$12.00").assertExists()
+
+        compose.onNodeWithText("Export CSV").performClick()
+        waitForText("Saved category-comparison-", substring = true)
+        assertEquals("category-comparison-2026-05-01-to-2026-06-10.csv", saved.single().second)
+        kotlin.test.assertTrue(saved.single().first.contains("2026-06,20.00,5.00"))
+
+        compose.onNodeWithContentDescription("Remove Dining").performClick()
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithContentDescription("Remove Dining").fetchSemanticsNodes().isEmpty() }
+        scrollTo("$32.00")
+        compose.onNodeWithText("$32.00").assertExists()
+        compose.onAllNodesWithText("$5.00").assertCountEquals(0)
     }
 }

@@ -52,7 +52,7 @@ fun ReportsScreen(
         ReportType.TAX_SUMMARY -> false
         ReportType.CAPITAL_GAINS -> false
         ReportType.YEAR_OVER_YEAR -> !uiState.yearOverYearReport.isEmpty
-        ReportType.CATEGORY_COMPARISON -> false
+        ReportType.CATEGORY_COMPARISON -> !uiState.categoryComparisonReport.isEmpty
     }
 
     val monthNames = listOf(
@@ -176,7 +176,14 @@ fun ReportsScreen(
                         onSetCovered = viewModel::setSaleCovered
                     )
                     ReportType.YEAR_OVER_YEAR -> YearOverYearReportView(uiState.yearOverYearReport)
-                    ReportType.CATEGORY_COMPARISON -> Unit
+                    ReportType.CATEGORY_COMPARISON -> CategoryComparisonReportView(
+                        report = uiState.categoryComparisonReport,
+                        selectedIds = uiState.comparisonCategoryIds,
+                        options = uiState.comparisonCategoryOptions,
+                        monthNames = monthNames,
+                        onAdd = viewModel::addComparisonCategory,
+                        onRemove = viewModel::removeComparisonCategory
+                    )
                 }
             }
         }
@@ -1153,6 +1160,204 @@ internal fun yearOverYearChangeText(change: Long): String =
 internal fun yearOverYearPercentText(percent: Double): String {
     val rounded = kotlin.math.round(percent).toLong()
     return if (rounded > 0) "+$rounded%" else "$rounded%"
+}
+
+/**
+ * Picked categories' monthly totals side by side (TODO 2.7): the picker, each category's total,
+ * a grouped bar chart (one bar per category each month) and the months newest first.
+ */
+@Composable
+private fun CategoryComparisonReportView(
+    report: CategoryComparisonReport,
+    selectedIds: List<Long>,
+    options: List<ComparisonCategoryOption>,
+    monthNames: List<String>,
+    onAdd: (Long) -> Unit,
+    onRemove: (Long) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        ComparisonCategoryPicker(selectedIds, options, onAdd, onRemove)
+        when {
+            selectedIds.isEmpty() ->
+                EmptyReportMessage("Pick categories to compare their monthly totals side by side.")
+            report.isEmpty -> EmptyReportMessage("No transactions for this period")
+            else -> CategoryComparisonContent(report, monthNames)
+        }
+    }
+}
+
+@Composable
+private fun ComparisonCategoryPicker(
+    selectedIds: List<Long>,
+    options: List<ComparisonCategoryOption>,
+    onAdd: (Long) -> Unit,
+    onRemove: (Long) -> Unit
+) {
+    val namesById = options.associate { it.id to it.name }
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        selectedIds.forEachIndexed { index, id ->
+            val name = namesById[id] ?: return@forEachIndexed
+            InputChip(
+                selected = true,
+                onClick = { onRemove(id) },
+                label = { Text(name) },
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .background(comparisonColor(index), shape = MaterialTheme.shapes.small)
+                    )
+                },
+                trailingIcon = {
+                    Icon(Icons.Default.Close, contentDescription = "Remove $name", modifier = Modifier.size(16.dp))
+                }
+            )
+        }
+        val remaining = options.filter { it.id !in selectedIds }
+        Box {
+            TextButton(onClick = { menuOpen = true }, enabled = remaining.isNotEmpty()) { Text("Add category") }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                remaining.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.name) },
+                        onClick = {
+                            menuOpen = false
+                            onAdd(option.id)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The color of the [index]th picked category, in its chip, total row and bars. */
+private fun comparisonColor(index: Int): Color = ChartColors.DefaultPalette[index % ChartColors.DefaultPalette.size]
+
+@Composable
+private fun CategoryComparisonContent(report: CategoryComparisonReport, monthNames: List<String>) {
+    val spansYears = report.months.first().year != report.months.last().year
+    fun barLabel(month: YearMonth): String {
+        val name = monthNames.getOrElse(month.month.ordinal) { "?" }
+        return if (spansYears) "$name '${(month.year % 100).toString().padStart(2, '0')}" else name
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Each category's total over the period, with its monthly average.
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    report.series.forEachIndexed { index, series ->
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .background(comparisonColor(index), shape = MaterialTheme.shapes.small)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                series.name + if (series.type == CategoryType.INCOME) " (income)" else "",
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(formatCurrency(series.totalCents), fontWeight = FontWeight.Bold)
+                                Text(
+                                    "avg ${formatCurrency(series.totalCents / report.months.size)}/mo",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // One group per month, one bar per category; the legend hides or shows a category.
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Monthly Comparison", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    GroupedBarChart(
+                        data = report.months.mapIndexed { i, month ->
+                            GroupedBarData(
+                                label = barLabel(month),
+                                values = report.series.mapIndexed { index, series ->
+                                    BarValue(
+                                        value = series.monthlyCents[i].toFloat() / 100f,
+                                        color = comparisonColor(index),
+                                        legend = series.name
+                                    )
+                                }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().height(350.dp),
+                        showGrid = true,
+                        showLabels = true,
+                        showLegend = true
+                    )
+                }
+            }
+        }
+
+        // The months newest first, each category's amount side by side.
+        item {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Spacer(modifier = Modifier.weight(1f))
+                report.series.forEach {
+                    Text(
+                        it.name,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        items(report.months.indices.reversed().toList(), key = { "month-${report.months[it]}" }) { i ->
+            val month = report.months[i]
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${monthNames.getOrElse(month.month.ordinal) { "?" }} ${month.year}",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    report.series.forEach { series ->
+                        Text(
+                            formatCurrency(series.monthlyCents[i]),
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.End
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
