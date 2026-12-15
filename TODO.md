@@ -25,7 +25,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 1. 2.3 Loan and mortgage accounts, 2.4 Tax summary (in progress)
 2. 3.1 Record sales, then 3.2 Realized capital-gains report
 3. 2.5 Report export, 2.6 Year-over-year comparison
-4. Small follow-ups: 2.7 category comparison, 3.6/3.7 remaining items
+4. Small follow-ups: 3.6/3.7 remaining items
 5. 4.1 Budget rollover, 4.2 Alerts
 
 ---
@@ -72,10 +72,6 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **2.5 Low — PDF export of reports.** CSV export is done (Export CSV in the Reports top bar for
       spending, income/expense and net worth; the tax summary has its own). PDF takes much more work for
       little extra benefit.
-- [ ] **2.7 Low — More drill-down (remaining).** Done: Income vs Expenses drill-down from a month row
-      or a tap on that month's bars in the chart (the chart shades the open month and scrolls its lines
-      into view; a line opens the edit dialog), and clicking a chart legend entry hides/shows its series.
-      Not done: comparing two categories side by side.
 - [x] **2.9 Low — Loan follow-ups (after 2.3).** Done: an escrow part of the payment (charged to
       "Loan Escrow"), a scheduled loan payment that splits itself by the amortization when entered,
       dated adjustable-rate (ARM) changes with an optional new payment, and OFX export of loans as

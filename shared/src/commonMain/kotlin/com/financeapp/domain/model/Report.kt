@@ -70,7 +70,31 @@ enum class ReportType(val displayName: String) {
     NET_WORTH("Net Worth Trend"),
     TAX_SUMMARY("Tax Summary"),
     CAPITAL_GAINS("Capital Gains"),
-    YEAR_OVER_YEAR("Year over Year")
+    YEAR_OVER_YEAR("Year over Year"),
+    CATEGORY_COMPARISON("Compare Categories")
+}
+
+/**
+ * One picked category in a [CategoryComparisonReport] (TODO 2.7): its total for each of the
+ * report's months, in the same order. Expense categories show money spent (refunds lower it, so a
+ * month can be negative); income categories show money received.
+ */
+data class CategoryComparisonSeries(
+    val categoryId: Long,
+    /** "Parent: Child" for a subcategory. */
+    val name: String,
+    val type: CategoryType,
+    val monthlyCents: List<Long>
+) {
+    val totalCents: Long get() = monthlyCents.sum()
+}
+
+/** Picked categories' monthly totals side by side (TODO 2.7); [months] are oldest first. */
+data class CategoryComparisonReport(
+    val months: List<YearMonth> = emptyList(),
+    val series: List<CategoryComparisonSeries> = emptyList()
+) {
+    val isEmpty: Boolean get() = series.isEmpty() || months.isEmpty()
 }
 
 /**

@@ -98,9 +98,10 @@ The **Forecast** tab projects each account's balance over the next 30, 60 or 90 
 
 ## 11. Reports
 
-**Reports** has tabs for Spending by Category, Income vs Expenses, Net Worth Trend, Tax Summary, Capital Gains and Year over Year. Pick a period of 1, 3 or 6 months, 1 year, Last Year, All Time, or a Custom From/To range.
+**Reports** has tabs for Spending by Category, Income vs Expenses, Net Worth Trend, Tax Summary, Capital Gains, Year over Year and Compare Categories. Pick a period of 1, 3 or 6 months, 1 year, Last Year, All Time, or a Custom From/To range.
 
 - **Year over Year** compares the chosen period with the same dates a year earlier, by category.
+- **Compare Categories** puts two or more categories side by side, month by month. Click **Add category** to pick each one (click a picked category's chip to remove it). You see each category's total and monthly average, a bar chart with one bar per category each month, and a row per month. A category includes its subcategories, a split purchase counts each split under its own category, and transfers are left out. Expense categories show what was spent less refunds; income categories show what was received. Your picks stay while the app is open.
 - **Tax Summary** totals income and expenses in categories you've marked tax-related.
 - **Capital Gains** lists realized gains from recorded sales by tax year, split into short- and long-term.
   - **Purchase date unknown:** a sale drawn from a lot whose purchase date is unknown is marked "Purchase date unknown: short- or long-term may be wrong", and a note at the top of the report counts such sales. Enter the real date in the holding's **Manage Lots**; if the sale used up the lot, undo the sale, enter the date, then record the sale again.
