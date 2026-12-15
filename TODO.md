@@ -54,6 +54,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       failed once in a full run on 2026-12-14 with `IndexOutOfBoundsException: Index 3, size 3` inside
       LazyColumn measuring (the list shrank between key lookup and compose), then passed 4/4 alone and in
       the next full run. Likely the tab's item list changes while a frame is measuring; find the race.
+      Also `InvestmentScreenUiTest` (a different test each time, e.g. `noHoldingsShowsTheEmptyState`,
+      `lotsCanBeAddedFromTheEditDialog`) hit its 30 s `waitUntil` timeout in 2 full runs and 2 of 3
+      runs alone on 2026-12-14 while the machine was loaded (load average ~9); 6/6 runs passed (base and
+      branch alike) once the load dropped. Look for a wait that depends on wall-clock speed.
 
 
 ## 1. Bugs and small fixes
