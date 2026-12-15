@@ -22,11 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 2.3 Loan and mortgage accounts, 2.4 Tax summary (in progress)
-2. 3.1 Record sales, then 3.2 Realized capital-gains report
-3. 2.5 Report export, 2.6 Year-over-year comparison
-4. Small follow-ups: 3.6/3.7 remaining items
-5. 4.1 Budget rollover, 4.2 Alerts
+1. 0.73/0.74 test-only races in UI tests (cheap; keeps the suite reliable)
+2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
+3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
+4. 5.1 drag and drop onto the attachment dialog (no new dependency)
+5. 2.5 PDF export and 5.1 PDF preview (deferred until a PDF library is wanted)
 
 ---
 
@@ -77,7 +77,7 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 
 - [ ] **2.5 Low — PDF export of reports.** CSV export is done (Export CSV in the Reports top bar for
       spending, income/expense and net worth; the tax summary has its own). PDF takes much more work for
-      little extra benefit.
+      little extra benefit. Deferred by Peter on 2026-12-14 (no PDF library for now).
 - [x] **2.9 Low — Loan follow-ups (after 2.3).** Done: an escrow part of the payment (charged to
       "Loan Escrow"), a scheduled loan payment that splits itself by the amortization when entered,
       dated adjustable-rate (ARM) changes with an optional new payment, and OFX export of loans as
@@ -143,14 +143,11 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - [ ] **5.1 Low — Attachment follow-ups** (after 5.5). The register now shows a paperclip on rows
       with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
       preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
-      and drop onto the dialog.
+      and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
 
 ## 6. Security
 
-- [ ] **6.1 Low — Touch ID / Windows Hello unlock.** Saves typing the master password on every
-      launch, but it needs native code on each OS, and the key still has to come from somewhere
-      (a keystore-wrapped copy weakens the password-only design). `BiometricAuth.desktop.kt` is a
-      stub.
+Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 ## 7. Quality, polish and docs
 
@@ -188,6 +185,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
 - **Empty-state illustrations, icon caching:** no measurable benefit.
 - **Architecture decision records:** the design specs in `docs/superpowers/specs/` already serve
   as ADRs.
+
+- **6.1 Touch ID / Windows Hello unlock (decided 2026-12-14):** it needs native code on each OS
+  and a keystore- or Keychain-held copy of the database key, so the master password would no longer
+  be the only way in. Keep the password-only design; `BiometricAuth.desktop.kt` stays a stub.
 
 ## Known limitations (accepted)
 
