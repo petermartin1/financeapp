@@ -24,8 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.asCoroutineDispatcher
-import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineDispatcher
+import javax.swing.SwingUtilities
+import kotlin.coroutines.CoroutineContext
 import org.jetbrains.exposed.v1.jdbc.insert
 
 /**
@@ -35,9 +36,16 @@ import org.jetbrains.exposed.v1.jdbc.insert
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class InvestmentUiTestEnv {
-    /** The view models launch on Dispatchers.Main; the headless test JVM has none, so give it one thread. */
-    private val mainExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "test-main").apply { isDaemon = true } }
-    private val mainDispatcher = mainExecutor.asCoroutineDispatcher()
+    /**
+     * The view models launch on Dispatchers.Main, which in the app is the Swing event thread that
+     * also composes and measures. Use that thread here too, not a thread of its own: the test's
+     * composition dispatcher is unconfined, so collectAsState writes Compose state on whichever
+     * thread the view model emitted from, and a write from another thread can change a LazyColumn's
+     * item count while the UI thread is measuring it ("Index 3, size 3", TODO 0.72).
+     */
+    private val mainDispatcher = object : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) = SwingUtilities.invokeLater(block)
+    }
     init { Dispatchers.setTestMain(mainDispatcher) }
 
     val database = createTestDatabase()
@@ -89,6 +97,5 @@ class InvestmentUiTestEnv {
         serviceScope.cancel()
         database.clearAllTables()
         Dispatchers.resetTestMain()
-        mainDispatcher.close()
     }
 }
