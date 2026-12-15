@@ -52,6 +52,7 @@ fun ReportsScreen(
         ReportType.TAX_SUMMARY -> false
         ReportType.CAPITAL_GAINS -> false
         ReportType.YEAR_OVER_YEAR -> !uiState.yearOverYearReport.isEmpty
+        ReportType.CATEGORY_COMPARISON -> false
     }
 
     val monthNames = listOf(
@@ -175,6 +176,7 @@ fun ReportsScreen(
                         onSetCovered = viewModel::setSaleCovered
                     )
                     ReportType.YEAR_OVER_YEAR -> YearOverYearReportView(uiState.yearOverYearReport)
+                    ReportType.CATEGORY_COMPARISON -> Unit
                 }
             }
         }

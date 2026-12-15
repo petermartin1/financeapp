@@ -195,6 +195,7 @@ class ReportsViewModel(
                             isLoading = false
                         )
                     }
+                    ReportType.CATEGORY_COMPARISON -> _uiState.value = _uiState.value.copy(isLoading = false)
                     ReportType.NET_WORTH -> {
                         val report = loadNetWorthReport(startDate, endDate)
                         _uiState.value = _uiState.value.copy(
@@ -359,6 +360,7 @@ class ReportsViewModel(
             ReportType.YEAR_OVER_YEAR -> state.yearOverYearReport.takeIf { !it.isEmpty }?.let {
                 saveExport(save, yearOverYearCsv(it), reportFileName("year-over-year", it.current), failed)
             }
+            ReportType.CATEGORY_COMPARISON -> Unit
         }
     }
 
