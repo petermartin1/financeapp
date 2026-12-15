@@ -223,6 +223,44 @@ class PerformanceTabContentUiTest {
         assertEquals(1L, transaction(env.database) { PortfolioSnapshots.selectAll().count() })
     }
 
+    /**
+     * TODO 0.72: the tab's LazyColumn picks its items from several view-model flows. In the app
+     * the view model runs on Dispatchers.Main (the Swing event thread), so every Compose state
+     * write lands on the thread that measures. The test's composition dispatcher is unconfined:
+     * a collector resumes on whichever thread emitted, so if the view model ran on its own thread
+     * the item count could change while the UI thread was measuring the list ("Index 3, size 3").
+     */
+    @Test
+    fun theTabsComposeStateIsOnlyWrittenOnTheUiThread() {
+        twoHoldings()
+        var failing = true
+        val repo = object : PerformanceRepository by env.performance {
+            override suspend fun getPerformanceSummary(): PerformanceSummary =
+                if (failing) throw IllegalStateException("not ready") else env.performance.getPerformanceSummary()
+        }
+        // The test thread drives frames synchronously (it waits while the UI thread renders), so
+        // its writes can't overlap a measure; any other thread's can.
+        val testThread = Thread.currentThread()
+        val offUiThread = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val observer = androidx.compose.runtime.snapshots.Snapshot.registerGlobalWriteObserver {
+            val thread = Thread.currentThread()
+            if (!javax.swing.SwingUtilities.isEventDispatchThread() && thread != testThread) offUiThread += thread.name.substringBefore(" @")
+        }
+        try {
+            show(repo)
+            waitForText("No Performance Data")
+            failing = false
+            compose.onNodeWithText("Create Snapshot").performClick()
+            waitForText("Portfolio Summary")
+            compose.waitUntil(UI_WAIT_MS) { vms.single().chartData.value != null && !vms.single().isLoading.value }
+            compose.waitForIdle()
+        } finally {
+            observer.dispose()
+        }
+
+        assertEquals(emptyList(), offUiThread.distinct(), "Compose state written off the UI thread")
+    }
+
     @Test
     fun aRangeErrorIsShownAndCanBeDismissed() {
         // No holdings, so the error card is near the top rather than below the holdings list.
