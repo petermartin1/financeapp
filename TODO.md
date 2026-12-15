@@ -88,10 +88,13 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       off by default), and CSV and TXF v042 exports. A held replacement lot shows its adjusted
       basis, the adjustment and the carried-over holding period in Manage Lots, and holding cost and
       gain everywhere (Lots totals, the Investments list, portfolio totals, Performance and new
-      snapshots; older snapshots keep the cost they recorded) use that adjusted basis. Not done: the
-      covered flag is per sale, not set on the lot or read from an imported 1099-B; boxes C/F (no
-      1099-B); IRA repurchases (loss permanently disallowed) and "substantially identical" beyond
-      the same symbol.
+      snapshots; older snapshots keep the cost they recorded) use that adjusted basis. Investment
+      accounts can be marked "Tax-advantaged (IRA/401k)" (add or Edit dialog): a taxable loss bought
+      back in one within 30 days is code W but disallowed for good (no basis or holding period
+      carried over; shown on the row, in the summary and a CSV "Permanently disallowed" column), and
+      sales inside one are left out of the report (counted in a note) and never make a wash sale.
+      Not done: the covered flag is per sale, not set on the lot or read from an imported 1099-B;
+      boxes C/F (no 1099-B); "substantially identical" beyond the same symbol.
 - [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Done: bank sync (OFX Direct Connect)
       of an investment connection now runs the same `INVSTMTRS` import as Import > OFX/QFX; OFX `SPLIT`
       (lot shares scaled, cost kept, cash in lieu sold as the fraction), `RETOFCAP` (lot cost lowered by
