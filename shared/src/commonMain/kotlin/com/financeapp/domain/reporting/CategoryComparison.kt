@@ -63,7 +63,7 @@ fun buildCategoryComparison(
             val sign = if (category.type == CategoryType.INCOME) 1 else -1
             CategoryComparisonSeries(
                 categoryId = category.id,
-                name = comparisonName(category, byId),
+                name = categoryPathName(category, byId),
                 type = category.type,
                 monthlyCents = sums.getValue(category.id).map { it * sign }
             )
@@ -72,7 +72,7 @@ fun buildCategoryComparison(
 }
 
 /** "Parent: Child" for a subcategory (its full path), the plain name otherwise. */
-private fun comparisonName(category: Category, byId: Map<Long, Category>): String {
+fun categoryPathName(category: Category, byId: Map<Long, Category>): String {
     val names = mutableListOf(category.name)
     val seen = mutableSetOf(category.id)
     var parent = category.parentId?.let { byId[it] }

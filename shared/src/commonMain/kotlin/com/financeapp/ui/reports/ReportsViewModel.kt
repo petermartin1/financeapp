@@ -22,6 +22,9 @@ import com.financeapp.domain.reporting.buildYearOverYear
 import com.financeapp.domain.reporting.expandSpendingLines
 import com.financeapp.domain.reporting.previousYearRange
 import com.financeapp.domain.reporting.yearOverYearCsv
+import com.financeapp.domain.reporting.buildCategoryComparison
+import com.financeapp.domain.reporting.categoryComparisonCsv
+import com.financeapp.domain.reporting.categoryPathName
 import com.financeapp.SaveOutcome
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -195,7 +198,19 @@ class ReportsViewModel(
                             isLoading = false
                         )
                     }
-                    ReportType.CATEGORY_COMPARISON -> _uiState.value = _uiState.value.copy(isLoading = false)
+                    ReportType.CATEGORY_COMPARISON -> {
+                        // Calendar-month columns, aligned like Income vs Expenses.
+                        val monthStart = if (state.selectedPeriod == ReportPeriod.CUSTOM) startDate
+                            else LocalDate(startDate.year, startDate.month, 1)
+                        val loaded = loadCategoryComparison(state, monthStart, endDate)
+                        _uiState.value = _uiState.value.copy(
+                            categoryComparisonReport = loaded.report,
+                            comparisonCategoryOptions = loaded.options,
+                            comparisonCategoryIds = loaded.selectedIds,
+                            reportRange = exportRange(monthStart),
+                            isLoading = false
+                        )
+                    }
                     ReportType.NET_WORTH -> {
                         val report = loadNetWorthReport(startDate, endDate)
                         _uiState.value = _uiState.value.copy(
@@ -327,6 +342,58 @@ class ReportsViewModel(
         )
     }
 
+    private class LoadedComparison(
+        val report: CategoryComparisonReport,
+        val options: List<ComparisonCategoryOption>,
+        val selectedIds: List<Long>
+    )
+
+    /**
+     * The Compare Categories report (TODO 2.7) for the categories picked in [state], from
+     * [start] to [end]. All Time runs from the first transaction's month to the last one's. Picked
+     * categories that no longer exist (or are now transfer-typed) are dropped from the selection.
+     */
+    private suspend fun loadCategoryComparison(state: ReportsUiState, start: LocalDate, end: LocalDate): LoadedComparison {
+        val categories = categoryRepository.getAllCategories().first()
+        val byId = categories.associateBy { it.id }
+        val comparable = categories.filter { it.type != CategoryType.TRANSFER }
+        val options = comparable
+            .map { ComparisonCategoryOption(it.id, categoryPathName(it, byId), it.type) }
+            .sortedBy { it.name.lowercase() }
+        val comparableIds = comparable.map { it.id }.toSet()
+        val selectedIds = state.comparisonCategoryIds.filter { it in comparableIds }
+        if (selectedIds.isEmpty()) return LoadedComparison(CategoryComparisonReport(), options, selectedIds)
+
+        val transactions = transactionRepository.getTransactionsByDateRange(start, end).first()
+        val range = if (state.selectedPeriod == ReportPeriod.ALL_TIME) {
+            val dates = transactions.map { it.date }
+            if (dates.isEmpty()) return LoadedComparison(CategoryComparisonReport(), options, selectedIds)
+            ReportDateRange(dates.min(), dates.max())
+        } else ReportDateRange(start, end)
+        val splits = transactionRepository.getSplitsByTransactionIds(transactions.map { it.id })
+        return LoadedComparison(
+            buildCategoryComparison(range, transactions, splits, categories, selectedIds),
+            options,
+            selectedIds
+        )
+    }
+
+    /** Adds a category to the Compare Categories report (TODO 2.7); one already there is ignored. */
+    fun addComparisonCategory(categoryId: Long) {
+        val state = _uiState.value
+        if (categoryId in state.comparisonCategoryIds) return
+        _uiState.value = state.copy(comparisonCategoryIds = state.comparisonCategoryIds + categoryId, exportMessage = null)
+        loadReport()
+    }
+
+    /** Takes a category out of the Compare Categories report. */
+    fun removeComparisonCategory(categoryId: Long) {
+        val state = _uiState.value
+        if (categoryId !in state.comparisonCategoryIds) return
+        _uiState.value = state.copy(comparisonCategoryIds = state.comparisonCategoryIds - categoryId, exportMessage = null)
+        loadReport()
+    }
+
     /**
      * Saves the shown tax summary as CSV through [save] (which asks where), and sets
      * [ReportsUiState.exportMessage] to what happened; a cancelled save clears it (TODO 2.4).
@@ -360,7 +427,9 @@ class ReportsViewModel(
             ReportType.YEAR_OVER_YEAR -> state.yearOverYearReport.takeIf { !it.isEmpty }?.let {
                 saveExport(save, yearOverYearCsv(it), reportFileName("year-over-year", it.current), failed)
             }
-            ReportType.CATEGORY_COMPARISON -> Unit
+            ReportType.CATEGORY_COMPARISON -> state.categoryComparisonReport.takeIf { !it.isEmpty }?.let {
+                saveExport(save, categoryComparisonCsv(it), reportFileName("category-comparison", state.reportRange), failed)
+            }
         }
     }
 
@@ -555,10 +624,15 @@ data class ReportsUiState(
     val netWorthReport: NetWorthReport = NetWorthReport(emptyList(), 0),
     val taxSummaryReport: TaxSummaryReport = TaxSummaryReport(),
     val yearOverYearReport: YearOverYearReport = YearOverYearReport(),
+    val categoryComparisonReport: CategoryComparisonReport = CategoryComparisonReport(),
+    /** The categories picked for Compare Categories, in the order they were added (TODO 2.7). */
+    val comparisonCategoryIds: List<Long> = emptyList(),
+    /** Every category that can be compared (all but transfer-typed ones), by name. */
+    val comparisonCategoryOptions: List<ComparisonCategoryOption> = emptyList(),
     val capitalGainsReport: CapitalGainsReport = CapitalGainsReport(),
     /** The result of the last export on the current tab, shown beside its button; null = nothing to say. */
     val exportMessage: String? = null,
-    /** The dates the spending / income-vs-expenses report covers, for export file names; null = All Time. */
+    /** The dates the spending / income-vs-expenses / comparison report covers, for export file names; null = All Time. */
     val reportRange: ReportDateRange? = null,
     val isLoading: Boolean = true,
     /** Drill-down selection: key into detailLinesByCategory (0L = Uncategorized); null = none. */
@@ -566,3 +640,6 @@ data class ReportsUiState(
     /** The Income vs Expenses month whose lines are shown (key into detailByMonth); null = none. */
     val selectedIncomeExpenseMonth: YearMonth? = null
 )
+
+/** A category the Compare Categories report can show; [name] is "Parent: Child" for a subcategory. */
+data class ComparisonCategoryOption(val id: Long, val name: String, val type: CategoryType)
