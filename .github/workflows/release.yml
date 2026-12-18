@@ -89,7 +89,7 @@ jobs:
           all='[
             {"id":"linux","name":"Linux (.deb)","os":"ubuntu-latest","task":"packageDeb","glob":"desktopApp/build/compose/binaries/main/deb/*.deb","suffix":"linux-amd64"},
             {"id":"windows","name":"Windows (.msi)","os":"windows-latest","task":"packageMsi","glob":"desktopApp/build/compose/binaries/main/msi/*.msi","suffix":"windows-x64"},
-            {"id":"macos-arm","name":"macOS Apple Silicon (.dmg)","os":"macos-14","task":"packageDmg","glob":"desktopApp/build/compose/binaries/main/dmg/*.dmg","suffix":"macos-arm64"}
+            {"id":"macos-arm","name":"macOS Apple Silicon (.dmg)","os":"macos-latest","task":"packageDmg","glob":"desktopApp/build/compose/binaries/main/dmg/*.dmg","suffix":"macos-arm64"}
           ]'
           p="${PLATFORM:-all}"
           if [ "$p" = "all" ]; then
