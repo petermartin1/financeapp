@@ -24,9 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.CoroutineDispatcher
-import javax.swing.SwingUtilities
-import kotlin.coroutines.CoroutineContext
+import com.financeapp.test.SwingMainDispatcher
 import org.jetbrains.exposed.v1.jdbc.insert
 
 /**
@@ -36,17 +34,8 @@ import org.jetbrains.exposed.v1.jdbc.insert
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class InvestmentUiTestEnv {
-    /**
-     * The view models launch on Dispatchers.Main, which in the app is the Swing event thread that
-     * also composes and measures. Use that thread here too, not a thread of its own: the test's
-     * composition dispatcher is unconfined, so collectAsState writes Compose state on whichever
-     * thread the view model emitted from, and a write from another thread can change a LazyColumn's
-     * item count while the UI thread is measuring it ("Index 3, size 3", TODO 0.72).
-     */
-    private val mainDispatcher = object : CoroutineDispatcher() {
-        override fun dispatch(context: CoroutineContext, block: Runnable) = SwingUtilities.invokeLater(block)
-    }
-    init { Dispatchers.setTestMain(mainDispatcher) }
+    // Main is the Swing event thread, as in the app (see SwingMainDispatcher, TODO 0.72).
+    init { Dispatchers.setTestMain(SwingMainDispatcher) }
 
     val database = createTestDatabase()
     val investments = InvestmentRepositoryImpl(database)

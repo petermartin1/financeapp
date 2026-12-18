@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 0.73/0.74 test-only races in UI tests (cheap; keeps the suite reliable)
+1. 5.7 check the category guesses against real data
 2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
 3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
 4. 5.1 drag and drop onto the attachment dialog (no new dependency)
@@ -35,21 +35,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 Paths are under `shared/src/commonMain/kotlin/com/financeapp/` unless noted. Line numbers are as of
 commit 7769afd. Fix each one with a failing regression test first.
 
-### Found by the 2026-12 coverage tests
-
-Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
-
-- [ ] **0.73 Low — Same test-only race in two more UI test classes.** `ImportScreenUiTest` and
-      `ConnectionsScreenUiTest` run Dispatchers.Main on a thread of their own, so (with the compose
-      rule's unconfined composition dispatcher) Compose state is written off the UI thread while it
-      measures; that is what made 0.72's test flaky. Not seen failing yet. Fix as in 0.72: run Main on
-      the Swing event thread, as the app does (`InvestmentUiTestEnv`).
-- [ ] **0.74 Low — InvestmentScreenUiTest timeouts under load.** On 2026-12-14 tests in
-      `InvestmentScreenUiTest` (a different one each time, e.g. `noHoldingsShowsTheEmptyState`,
-      `lotsCanBeAddedFromTheEditDialog`, `refreshingPricesPullsNewQuotes`) hit the 30 s `waitUntil`
-      timeout while the machine was heavily loaded (four test suites at once, load average ~9); they
-      passed once the load dropped. 0.72's fix (Main on the Swing thread; waiting for the account to
-      load) may cover it; if it recurs, look for a wait that depends on wall-clock speed.
+Nothing open (0.73 and 0.74 closed on 2026-12-18).
 
 ## 1. Bugs and small fixes
 

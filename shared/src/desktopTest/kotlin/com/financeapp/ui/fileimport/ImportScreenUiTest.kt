@@ -1,5 +1,6 @@
 package com.financeapp.ui.fileimport
 
+import com.financeapp.test.SwingMainDispatcher
 import com.financeapp.ui.UI_WAIT_MS
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
@@ -35,9 +36,7 @@ import com.financeapp.test.createTestDatabase
 import com.financeapp.test.storedTransactions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
-import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import org.junit.Rule
 import kotlin.test.BeforeTest
@@ -61,12 +60,11 @@ class ImportScreenUiTest {
     private var backPressed = 0
     private var accountId = 0L
 
-    // Tests run headless, where there is no Swing main dispatcher: the view model gets its own thread.
-    private val mainThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setTestMain(mainThread)
+        // Main is the Swing event thread, as in the app (TODO 0.73).
+        Dispatchers.setTestMain(SwingMainDispatcher)
         stack = ImportTestStack(createTestDatabase(), Dispatchers.IO)
         accountId = runBlocking { stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Everyday Checking")) }
     }
@@ -74,7 +72,6 @@ class ImportScreenUiTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetTestMain()
-        mainThread.close()
     }
 
     private fun open() {

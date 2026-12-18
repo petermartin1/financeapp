@@ -1,5 +1,6 @@
 package com.financeapp.ui.connections
 
+import com.financeapp.test.SwingMainDispatcher
 import com.financeapp.ui.UI_WAIT_MS
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
@@ -37,14 +38,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.Rule
-import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -59,8 +58,6 @@ class ConnectionsScreenUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    // Headless tests have no Swing main dispatcher: the view model gets its own thread.
-    private val mainThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private lateinit var stack: ImportTestStack
     private lateinit var credentials: FakeBankCredentialStore
     private lateinit var repo: OfxRepository
@@ -70,7 +67,8 @@ class ConnectionsScreenUiTest {
 
     @BeforeTest
     fun setup() {
-        Dispatchers.setTestMain(mainThread)
+        // Main is the Swing event thread, as in the app (TODO 0.73).
+        Dispatchers.setTestMain(SwingMainDispatcher)
         stack = ImportTestStack(createTestDatabase(), Dispatchers.IO)
         credentials = FakeBankCredentialStore()
         val client = OfxClient { _ ->
@@ -83,7 +81,6 @@ class ConnectionsScreenUiTest {
     fun tearDown() {
         if (::vm.isInitialized) vm.cleanup()
         Dispatchers.resetTestMain()
-        mainThread.close()
     }
 
     private fun open() {
