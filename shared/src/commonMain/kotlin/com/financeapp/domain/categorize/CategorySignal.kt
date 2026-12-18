@@ -13,14 +13,19 @@ interface CategorySignal {
 }
 
 /**
- * Wraps the trained per-user [TransactionCategoryModel] as the top cascade layer. Commits to the
- * top leaf when it clears [CategorizationThresholds.LEAF_MIN]; otherwise rolls sibling-leaf scores
- * up to their parent and commits there if the aggregate clears the floor; otherwise abstains.
+ * Wraps the trained per-user [TransactionCategoryModel]. Commits to the top leaf when it clears
+ * [CategorizationThresholds.LEAF_MIN]; otherwise rolls sibling-leaf scores up to their parent and
+ * commits there if the aggregate clears the floor; otherwise abstains. Scores are capped by how much
+ * of the name the model recognised ([TransactionCategoryModel.evidence]).
+ *
+ * With [exactMatchOnly] it answers only for a merchant whose every word it has seen, so the cascade
+ * can put the user's own exact history ahead of the bundled SIC table and partial guesses after it.
  */
 class UserModelSignal(
     private val model: TransactionCategoryModel,
     private val resolver: CategoryNameResolver,
-    private val featureExtractor: FeatureExtractor = FeatureExtractor()
+    private val featureExtractor: FeatureExtractor = FeatureExtractor(),
+    private val exactMatchOnly: Boolean = false
 ) : CategorySignal {
 
     override val source = PredictionSource.LEARNED_MODEL
@@ -29,15 +34,21 @@ class UserModelSignal(
         if (model.isEmpty) return null
 
         val features = featureExtractor.extract(input.merchantName, input.sic, input.amountCents)
-        val scores = model.scores(features)
+        val groupOf: (Long) -> Long = { resolver.parentIdOf(it) ?: it }
+        val evidence = model.evidence(features, groupOf) ?: return null
+        if (exactMatchOnly && !evidence.exactMatch) return null
+        val scores = model.scores(features, groupOf)
         if (scores.isEmpty()) return null
 
+        // The classifier picks the category; the confidence is how much of the name was recognised
+        // (strength) times how consistently the recognised parts point to that category (votes).
         val top = scores.maxByOrNull { it.value } ?: return null
-        if (top.value >= CategorizationThresholds.LEAF_MIN) {
+        val leafConfidence = evidence.strength * (evidence.votes[top.key] ?: 0.0)
+        if (leafConfidence >= CategorizationThresholds.LEAF_MIN) {
             val name = resolver.nameOf(top.key) ?: return null
             return SignalResult(
                 categoryName = name,
-                confidence = top.value,
+                confidence = leafConfidence,
                 reason = "Similar to transactions you categorized as $name",
                 categoryId = top.key
             )
@@ -45,16 +56,17 @@ class UserModelSignal(
 
         // Leaf isn't confident on its own — aggregate scores under each leaf's parent.
         val byParent = HashMap<Long, Double>()
-        for ((categoryId, score) in scores) {
+        for ((categoryId, share) in evidence.votes) {
             val parentId = resolver.parentIdOf(categoryId) ?: continue
-            byParent[parentId] = (byParent[parentId] ?: 0.0) + score
+            byParent[parentId] = (byParent[parentId] ?: 0.0) + share
         }
         val topParent = byParent.maxByOrNull { it.value } ?: return null
-        if (topParent.value >= CategorizationThresholds.LEAF_MIN) {
+        val parentConfidence = evidence.strength * topParent.value
+        if (parentConfidence >= CategorizationThresholds.LEAF_MIN) {
             val name = resolver.nameOf(topParent.key) ?: return null
             return SignalResult(
                 categoryName = name,
-                confidence = topParent.value,
+                confidence = parentConfidence,
                 reason = "Looks like $name based on your history",
                 categoryId = topParent.key
             )
@@ -64,16 +76,40 @@ class UserModelSignal(
 }
 
 /** Bundled OFX SIC-code → category. Suggests (never auto-applies) via a fixed prior. */
-class SicLexiconSignal(private val coldStart: ColdStartKnowledge) : CategorySignal {
+class SicLexiconSignal(
+    private val coldStart: ColdStartKnowledge,
+    private val resolver: CategoryNameResolver? = null
+) : CategorySignal {
     override val source = PredictionSource.SIC
 
     override fun predict(input: PredictionInput): SignalResult? {
         val category = coldStart.categoryForSic(input.sic) ?: return null
+        refinedByKeyword(category, input.merchantName)?.let { keyword ->
+            return SignalResult(
+                categoryName = keyword,
+                confidence = CategorizationThresholds.SIC_PRIOR,
+                reason = "Merchant category code ${input.sic?.trim()} is $category or similar; the name says $keyword"
+            )
+        }
         return SignalResult(
             categoryName = category,
             confidence = CategorizationThresholds.SIC_PRIOR,
             reason = "Merchant category code ${input.sic?.trim()} is usually $category"
         )
+    }
+
+    /**
+     * An MCC is coarse (5814 is coffee shops and fast food alike), so a keyword in the name may pick
+     * a sibling: it is used only when both land under the same parent category in the user's tree.
+     */
+    private fun refinedByKeyword(sicCategory: String, merchantName: String): String? {
+        val resolver = resolver ?: return null
+        val keyword = coldStart.categoryForName(merchantName) ?: return null
+        val sicId = resolver.resolve(sicCategory) ?: return null
+        val keywordId = resolver.resolve(keyword) ?: return null
+        if (keywordId == sicId) return null
+        val family = { id: Long -> resolver.parentIdOf(id) ?: id }
+        return keyword.takeIf { family(keywordId) == family(sicId) }
     }
 }
 

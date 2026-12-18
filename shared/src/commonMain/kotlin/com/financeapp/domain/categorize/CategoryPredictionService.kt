@@ -23,9 +23,12 @@ class CategoryPredictionService(
         val resolver = CategoryNameResolver(categories)
         val model = modelStore.model()
         return CategoryPredictor(
+            // The user's history for an exact known merchant beats everything; the card network's
+            // MCC beats a learned guess from part of the name; that guess beats the generic keywords.
             signals = listOf(
+                UserModelSignal(model, resolver, featureExtractor, exactMatchOnly = true),
+                SicLexiconSignal(coldStart, resolver),
                 UserModelSignal(model, resolver, featureExtractor),
-                SicLexiconSignal(coldStart),
                 KeywordLexiconSignal(coldStart),
                 AmountSignDefaultSignal()
             ),

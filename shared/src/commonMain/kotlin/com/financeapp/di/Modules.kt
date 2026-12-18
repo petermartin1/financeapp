@@ -15,7 +15,7 @@ import com.financeapp.data.repository.BudgetRepositoryImpl
 import com.financeapp.domain.matching.PayeeMatcher
 import com.financeapp.domain.categorize.CategoryModelStore
 import com.financeapp.domain.categorize.CategoryPredictionService
-import com.financeapp.domain.categorize.TrainingSample
+import com.financeapp.domain.categorize.trainingSamples
 import com.financeapp.domain.repository.BudgetRepository
 import com.financeapp.db.DatabaseDriverFactory
 import com.financeapp.domain.repository.AccountRepository
@@ -141,16 +141,7 @@ val sharedModule = module {
     single {
         val transactionRepository = get<TransactionRepository>()
         CategoryModelStore(trainingData = {
-            transactionRepository.getAllTransactionsWithDetails().first()
-                .filter { it.transaction.categoryId != null }
-                .map { details ->
-                    TrainingSample(
-                        merchantName = details.payeeName ?: "",
-                        sic = details.transaction.sic,
-                        amountCents = details.transaction.amount,
-                        categoryId = details.transaction.categoryId!!
-                    )
-                }
+            trainingSamples(transactionRepository.getAllTransactionsWithDetails().first())
         })
     }
     single { CategoryPredictionService(get()) }

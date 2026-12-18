@@ -14,9 +14,10 @@ class ColdStartKnowledge(
 ) {
     private val sicToCategory: Map<String, String> = parse(sicCsv) { code -> code }
     // Keywords sorted longest-first so the most specific phrase wins (e.g. "amazon prime" beats
-    // "amazon"). Each is matched as a whole word/phrase against the lowercased merchant name.
+    // "amazon"). Keyword and merchant name are normalized the same way ([normalize]) and each keyword
+    // is matched as a whole word/phrase.
     private val keywordEntries: List<Pair<String, String>> =
-        parse(keywordCsv) { it.lowercase() }
+        parse(keywordCsv) { normalize(it) }
             .entries
             .sortedByDescending { it.key.length }
             .map { it.key to it.value }
@@ -28,7 +29,7 @@ class ColdStartKnowledge(
     }
 
     fun categoryForName(merchantName: String): String? {
-        val name = merchantName.lowercase()
+        val name = normalize(merchantName)
         for ((keyword, category) in keywordEntries) {
             if (containsWord(name, keyword)) return category
         }
@@ -43,8 +44,8 @@ class ColdStartKnowledge(
             if (idx < 0) return false
             val before = idx - 1
             val after = idx + needle.length
-            val boundedLeft = before < 0 || !haystack[before].isLetter()
-            val boundedRight = after >= haystack.length || !haystack[after].isLetter()
+            val boundedLeft = before < 0 || !haystack[before].isLetterOrDigit()
+            val boundedRight = after >= haystack.length || !haystack[after].isLetterOrDigit()
             if (boundedLeft && boundedRight) return true
             from = idx + 1
         }
@@ -71,6 +72,22 @@ class ColdStartKnowledge(
     }
 
     companion object {
+        /**
+         * Lowercase; drop apostrophes and ampersands so "WENDY'S" is "wendys" and "AT&T" is "att";
+         * every other non-alphanumeric run ("RENT-A-CAR", "CVS/PHARMACY", "SQ *") becomes one space.
+         */
+        internal fun normalize(text: String): String {
+            val out = StringBuilder(text.length)
+            for (ch in text.lowercase()) {
+                when {
+                    ch == '\'' || ch == '’' || ch == '&' -> Unit
+                    ch.isLetterOrDigit() -> out.append(ch)
+                    out.isNotEmpty() && out.last() != ' ' -> out.append(' ')
+                }
+            }
+            return out.toString().trim()
+        }
+
         /** The cold-start knowledge shipped with the app. */
         fun bundled(): ColdStartKnowledge =
             ColdStartKnowledge(ColdStartData.SIC_CSV, ColdStartData.MERCHANT_KEYWORDS_CSV)

@@ -47,7 +47,8 @@ class AutoCategorizer(private val predictionService: CategoryPredictionService) 
         return candidates.mapNotNull { details ->
             val txn = details.transaction
             val merchant = merchantOf(details) ?: return@mapNotNull null
-            val prediction = predictor.predict(PredictionInput(merchant, txn.sic, txn.amount))
+            val text = predictionText(details) ?: return@mapNotNull null
+            val prediction = predictor.predict(PredictionInput(text, txn.sic, txn.amount))
                 ?: return@mapNotNull null
             if (prediction.source == PredictionSource.AMOUNT_SIGN) return@mapNotNull null
             CategorySuggestion(

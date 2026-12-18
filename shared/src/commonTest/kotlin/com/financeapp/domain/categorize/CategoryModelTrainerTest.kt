@@ -86,4 +86,13 @@ class CategoryModelTrainerTest {
         val model = trainer.train(listOf(sample("Starbucks", coffee), sample("Starbucks Coffee", coffee)))
         assertTrue(model.isEmpty, "with only one class there is nothing to choose between; model should abstain")
     }
+
+    @Test
+    fun `a payee's number of transactions does not change what the model learns`() {
+        // One frequent payee must not drown the rest: each distinct payee and category counts once.
+        val few = listOf(sample("Starbucks Seattle", coffee), sample("Shell Gas", gas), sample("Seattle Safeway", groceries))
+        val many = List(100) { sample("Starbucks Seattle", coffee) } + few.drop(1)
+        val input = FeatureExtractor().extract("Seattle Safeway", sic = null, amountCents = -1000)
+        assertEquals(trainer.train(few).scores(input), trainer.train(many).scores(input))
+    }
 }

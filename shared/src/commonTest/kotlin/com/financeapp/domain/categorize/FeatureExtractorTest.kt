@@ -109,4 +109,18 @@ class FeatureExtractorTest {
             .filter { it.startsWith("w:") }.toSet()
         assertEquals(bare, prefixed, "the processor prefix should not change the merchant features")
     }
+
+    @Test
+    fun `drops state codes and filler words that say nothing about the merchant`() {
+        val tokens = extractor.extract("THE HOME DEPOT STORE SEATTLE WA", sic = null, amountCents = -500)
+        val words = tokens.filter { it.startsWith("w:") }
+        assertEquals(listOf("w:home", "w:depot", "w:seattle"), words)
+        assertFalse("c:sto" in tokens, "a dropped word must not leave its trigrams behind")
+    }
+
+    @Test
+    fun `an apostrophe does not split a merchant word`() {
+        val words = extractor.extract("WENDY'S #123", sic = null, amountCents = -500).filter { it.startsWith("w:") }
+        assertTrue("w:wendys" in words, "got $words")
+    }
 }

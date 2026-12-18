@@ -171,7 +171,12 @@ internal object ColdStartData {
         5999,Shopping
     """.trimIndent()
 
-    /** Merchant-name keywords (whole word/phrase, case-insensitive) → category name. */
+    /**
+     * Merchant-name keywords → category name. Brands, plus generic words that name the kind of
+     * business ("pizza", "pharmacy", "parking"). Matched as whole words after normalizing both sides
+     * (see ColdStartKnowledge.normalize: case, apostrophes, ampersands and punctuation don't matter);
+     * the longest matching keyword wins ("animal hospital" over "hospital", "costco gas" over "costco").
+     */
     val MERCHANT_KEYWORDS_CSV = """
         keyword,categoryName
         starbucks,Coffee Shops
@@ -251,5 +256,306 @@ internal object ColdStartData {
         regal cinemas,Movies & Shows
         cinemark,Movies & Shows
         amazon,Shopping
+        coffee,Coffee Shops
+        espresso,Coffee Shops
+        roasters,Coffee Shops
+        roastery,Coffee Shops
+        cafe,Coffee Shops
+        tim hortons,Coffee Shops
+        dutch bros,Coffee Shops
+        caribou coffee,Coffee Shops
+        blue bottle,Coffee Shops
+        coffee bean,Coffee Shops
+        pizza,Restaurants
+        pizzeria,Restaurants
+        taqueria,Restaurants
+        sushi,Restaurants
+        ramen,Restaurants
+        pho,Restaurants
+        thai,Restaurants
+        bistro,Restaurants
+        grill,Restaurants
+        kitchen,Restaurants
+        restaurant,Restaurants
+        diner,Restaurants
+        steakhouse,Restaurants
+        trattoria,Restaurants
+        cantina,Restaurants
+        noodle,Restaurants
+        bbq,Restaurants
+        olive garden,Restaurants
+        applebees,Restaurants
+        chilis,Restaurants
+        red robin,Restaurants
+        cheesecake factory,Restaurants
+        pf changs,Restaurants
+        buffalo wild wings,Restaurants
+        ihop,Restaurants
+        dennys,Restaurants
+        outback,Restaurants
+        texas roadhouse,Restaurants
+        panera,Restaurants
+        dominos,Restaurants
+        pizza hut,Restaurants
+        papa johns,Restaurants
+        sweetgreen,Restaurants
+        cava,Restaurants
+        burger,Fast Food
+        five guys,Fast Food
+        in n out,Fast Food
+        shake shack,Fast Food
+        panda express,Fast Food
+        jack in the box,Fast Food
+        sonic drive,Fast Food
+        arbys,Fast Food
+        kfc,Fast Food
+        dairy queen,Fast Food
+        jimmy johns,Fast Food
+        jersey mikes,Fast Food
+        wingstop,Fast Food
+        carls jr,Fast Food
+        whataburger,Fast Food
+        del taco,Fast Food
+        little caesars,Fast Food
+        qdoba,Fast Food
+        raising canes,Fast Food
+        brewing,Alcohol & Bars
+        brewery,Alcohol & Bars
+        taproom,Alcohol & Bars
+        tavern,Alcohol & Bars
+        pub,Alcohol & Bars
+        bar,Alcohol & Bars
+        saloon,Alcohol & Bars
+        liquor,Alcohol & Bars
+        wine,Alcohol & Bars
+        spirits,Alcohol & Bars
+        total wine,Alcohol & Bars
+        bevmo,Alcohol & Bars
+        grocery,Groceries
+        supermarket,Groceries
+        albertsons,Groceries
+        heb,Groceries
+        meijer,Groceries
+        food lion,Groceries
+        sprouts,Groceries
+        harris teeter,Groceries
+        ralphs,Groceries
+        vons,Groceries
+        giant eagle,Groceries
+        stop shop,Groceries
+        hy vee,Groceries
+        winco,Groceries
+        save mart,Groceries
+        smart final,Groceries
+        h mart,Groceries
+        costco gas,Gas & Fuel
+        fuel,Gas & Fuel
+        bp,Gas & Fuel
+        sunoco,Gas & Fuel
+        citgo,Gas & Fuel
+        marathon,Gas & Fuel
+        speedway,Gas & Fuel
+        phillips 66,Gas & Fuel
+        conoco,Gas & Fuel
+        wawa,Gas & Fuel
+        sheetz,Gas & Fuel
+        quiktrip,Gas & Fuel
+        circle k,Gas & Fuel
+        kwik trip,Gas & Fuel
+        racetrac,Gas & Fuel
+        pilot travel,Gas & Fuel
+        loves travel,Gas & Fuel
+        gas station,Gas & Fuel
+        parking,Parking
+        parkmobile,Parking
+        paybyphone,Parking
+        spothero,Parking
+        laz parking,Parking
+        parking garage,Parking
+        toll,Tolls
+        tolls,Tolls
+        ezpass,Tolls
+        e zpass,Tolls
+        fastrak,Tolls
+        sunpass,Tolls
+        good to go,Tolls
+        transit,Public Transit
+        metro transit,Public Transit
+        amtrak,Public Transit
+        clipper,Public Transit
+        ventra,Public Transit
+        taxi,Rideshare/Taxi
+        cab,Rideshare/Taxi
+        jiffy lube,Auto Maintenance
+        valvoline,Auto Maintenance
+        oil change,Auto Maintenance
+        tire,Auto Maintenance
+        tires,Auto Maintenance
+        discount tire,Auto Maintenance
+        car wash,Auto Maintenance
+        autozone,Auto Maintenance
+        oreilly auto,Auto Maintenance
+        napa auto,Auto Maintenance
+        pep boys,Auto Maintenance
+        auto parts,Auto Maintenance
+        pharmacy,Pharmacy/Prescriptions
+        drugs,Pharmacy/Prescriptions
+        drug store,Pharmacy/Prescriptions
+        duane reade,Pharmacy/Prescriptions
+        hospital,Doctor/Medical
+        medical,Doctor/Medical
+        clinic,Doctor/Medical
+        urgent care,Doctor/Medical
+        pediatrics,Doctor/Medical
+        physicians,Doctor/Medical
+        labcorp,Doctor/Medical
+        quest diagnostics,Doctor/Medical
+        pet hospital,Vet Bills
+        animal hospital,Vet Bills
+        veterinary,Vet Bills
+        vet clinic,Vet Bills
+        banfield,Vet Bills
+        vca,Vet Bills
+        dental,Dentist
+        dentist,Dentist
+        orthodontics,Dentist
+        optometry,Vision/Eyecare
+        optical,Vision/Eyecare
+        eye care,Vision/Eyecare
+        warby parker,Vision/Eyecare
+        barber,Haircuts
+        barbershop,Haircuts
+        salon,Haircuts
+        great clips,Haircuts
+        supercuts,Haircuts
+        sport clips,Haircuts
+        sephora,Cosmetics
+        ulta,Cosmetics
+        fitness,Gym/Fitness
+        gym,Gym/Fitness
+        yoga,Gym/Fitness
+        crossfit,Gym/Fitness
+        orangetheory,Gym/Fitness
+        peloton,Gym/Fitness
+        ymca,Gym/Fitness
+        24 hour fitness,Gym/Fitness
+        city light,Electric
+        electric,Electric
+        energy,Electric
+        power,Electric
+        con edison,Electric
+        duke energy,Electric
+        pge,Electric
+        water,Water & Sewer
+        sewer,Water & Sewer
+        public utilities,Water & Sewer
+        centurylink,Internet
+        spectrum,Internet
+        cox communications,Internet
+        frontier communications,Internet
+        optimum,Internet
+        google fiber,Internet
+        t mobile,Phone/Mobile
+        att,Phone/Mobile
+        sprint,Phone/Mobile
+        mint mobile,Phone/Mobile
+        cricket wireless,Phone/Mobile
+        visible,Phone/Mobile
+        verizon wireless,Phone/Mobile
+        verizon wrls,Phone/Mobile
+        disneyplus,Cable/Streaming
+        disney,Cable/Streaming
+        paramount,Cable/Streaming
+        peacock,Cable/Streaming
+        sling,Cable/Streaming
+        max com,Cable/Streaming
+        apple tv,Cable/Streaming
+        ikea,Household Items
+        bed bath,Household Items
+        wayfair,Household Items
+        dollar tree,Household Items
+        dollar general,Household Items
+        family dollar,Household Items
+        five below,Household Items
+        big lots,Household Items
+        container store,Household Items
+        hardware,Home Improvement
+        menards,Home Improvement
+        true value,Home Improvement
+        nordstrom,Clothing
+        uniqlo,Clothing
+        old navy,Clothing
+        gap,Clothing
+        tj maxx,Clothing
+        marshalls,Clothing
+        ross stores,Clothing
+        kohls,Clothing
+        macys,Clothing
+        zara,Clothing
+        h m,Clothing
+        nike,Clothing
+        banana republic,Clothing
+        jcrew,Clothing
+        rei,Clothing
+        micro center,Electronics
+        newegg,Electronics
+        apple store,Electronics
+        books,Books
+        bookstore,Books
+        book co,Books
+        barnes noble,Books
+        kindle,Books
+        cinema,Movies & Shows
+        cinemas,Movies & Shows
+        theatre,Movies & Shows
+        theater,Movies & Shows
+        regal,Movies & Shows
+        fandango,Movies & Shows
+        amc theatres,Movies & Shows
+        hotel,Hotels
+        inn,Hotels
+        resort,Hotels
+        suites,Hotels
+        holiday inn,Hotels
+        hampton inn,Hotels
+        best western,Hotels
+        sheraton,Hotels
+        westin,Hotels
+        vrbo,Hotels
+        booking com,Hotels
+        motel,Hotels
+        airlines,Airfare
+        air lines,Airfare
+        airways,Airfare
+        alaska air,Airfare
+        jetblue,Airfare
+        spirit airl,Airfare
+        frontier airlines,Airfare
+        rent a car,Car Rental
+        hertz,Car Rental
+        avis,Car Rental
+        enterprise rent,Car Rental
+        budget rent,Car Rental
+        national car,Car Rental
+        alamo,Car Rental
+        turo,Car Rental
+        pet supplies,Pet Supplies
+        red cross,Donations & Charity
+        donation,Donations & Charity
+        charity,Donations & Charity
+        church,Donations & Charity
+        unicef,Donations & Charity
+        salvation army,Donations & Charity
+        payroll,Salary & Wages
+        geico,Auto Insurance
+        progressive,Auto Insurance
+        allstate,Auto Insurance
+        state farm,Auto Insurance
+        turbotax,Tax Preparation
+        hr block,Tax Preparation
+        taxact,Tax Preparation
+        irs,Federal Tax
+        usataxpymt,Federal Tax
+        us treasury,Federal Tax
     """.trimIndent()
 }

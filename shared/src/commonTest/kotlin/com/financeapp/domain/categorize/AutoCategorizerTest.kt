@@ -113,4 +113,12 @@ class AutoCategorizerTest {
         assertEquals(PredictionSource.LEARNED_MODEL, s[0].source)
         assertTrue(s[0].autoApply)
     }
+
+    @Test
+    fun `predicts from the bank's text even when the payee was renamed`() = runTest {
+        // The user renamed the payee to something the lexicon can't know; the bank text still says Starbucks.
+        val s = AutoCategorizer(service()).suggest(listOf(row(11, "Morning coffee", importedName = "STARBUCKS #42")), categories)
+        assertEquals(coffee.id, s.single().categoryId)
+        assertEquals("Morning coffee", s.single().payeeName, "the payee is still what the preview shows")
+    }
 }

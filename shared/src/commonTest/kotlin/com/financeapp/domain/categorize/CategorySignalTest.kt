@@ -105,4 +105,15 @@ class CategorySignalTest {
         assertEquals("Food & Dining", result?.categoryName,
             "split sibling leaves should roll up to their parent")
     }
+
+    @Test
+    fun `a brand keyword refines a coarse MCC within the same parent category`() {
+        // MCC 5814 covers coffee shops and fast food alike; the bundled table maps it to one leaf.
+        val cs = ColdStartKnowledge("sicCode,categoryName\n5814,Restaurants", "keyword,categoryName\nstarbucks,Coffee Shops\nshell,Gas & Fuel")
+        val refined = SicLexiconSignal(cs, resolver).predict(input("STARBUCKS STORE 01234", sic = "5814"))
+        assertEquals("Coffee Shops", refined?.categoryName)
+        // A keyword from a different family does not override the MCC.
+        val kept = SicLexiconSignal(cs, resolver).predict(input("SHELL CAFE", sic = "5814"))
+        assertEquals("Restaurants", kept?.categoryName)
+    }
 }

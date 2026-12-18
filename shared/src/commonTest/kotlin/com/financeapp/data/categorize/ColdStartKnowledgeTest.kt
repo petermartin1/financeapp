@@ -132,4 +132,35 @@ class ColdStartKnowledgeTest {
 
         assertTrue(offenders.isEmpty(), "cold-start data references categories that don't exist: $offenders")
     }
+
+    @Test
+    fun `apostrophes in the bank text do not stop a keyword matching`() {
+        val k = ColdStartKnowledge("sicCode,categoryName", "keyword,categoryName\nwendys,Fast Food\nlowe's,Home Improvement")
+        assertEquals("Fast Food", k.categoryForName("WENDY'S #123 KIRKLAND WA"))
+        assertEquals("Home Improvement", k.categoryForName("LOWES #1234"))
+        assertEquals("Home Improvement", k.categoryForName("LOWE’S #1234"))
+    }
+
+    @Test
+    fun `hyphens, slashes and ampersands are matched the same way in keyword and bank text`() {
+        val k = ColdStartKnowledge(
+            "sicCode,categoryName",
+            "keyword,categoryName\nrent a car,Car Rental\nt-mobile,Phone/Mobile\nat&t,Phone/Mobile\npharmacy,Pharmacy/Prescriptions"
+        )
+        assertEquals("Car Rental", k.categoryForName("HERTZ RENT-A-CAR SEA"))
+        assertEquals("Phone/Mobile", k.categoryForName("T MOBILE AUTO PAY"))
+        assertEquals("Phone/Mobile", k.categoryForName("AT&T *WIRELESS"))
+        assertEquals("Pharmacy/Prescriptions", k.categoryForName("CVS/PHARMACY #01234"))
+    }
+
+    @Test
+    fun `the bundled keywords cover generic words in names never seen before`() {
+        val b = ColdStartKnowledge.bundled()
+        assertEquals("Restaurants", b.categoryForName("JOES PIZZA SEATTLE WA"))
+        assertEquals("Doctor/Medical", b.categoryForName("SEATTLE CHILDRENS HOSPITAL"))
+        assertEquals("Vet Bills", b.categoryForName("BANFIELD PET HOSPITAL #123"), "the longer phrase must win over 'hospital'")
+        assertEquals("Gas & Fuel", b.categoryForName("COSTCO GAS #0001 KIRKLAND WA"), "'costco gas' must win over 'costco'")
+        assertEquals("Coffee Shops", b.categoryForName("SQ *SOME NEW ESPRESSO BAR"))
+        assertEquals("Parking", b.categoryForName("CITY CENTER PARKING GARAGE"))
+    }
 }

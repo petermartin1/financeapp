@@ -105,6 +105,12 @@ Nothing open.
       with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
       preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
       and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
+- [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new
+      payees (precision 1.00 without an MCC, 0.97 with one, on 94 sample merchants). Left: a few MCCs
+      are too generic for the bundled table (6300 is only "Insurance", so GEICO isn't Auto Insurance;
+      5734 "software" makes TurboTax Electronics), and a brand keyword only refines an MCC within the
+      same parent category. Local merchants with no telling word ("UWAJIMAYA") get no guess, by design.
+      Not yet checked against real data; if guesses look wrong, add the bank strings to the benchmark.
 
 ## 6. Security
 
