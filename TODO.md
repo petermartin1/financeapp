@@ -35,17 +35,6 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 Paths are under `shared/src/commonMain/kotlin/com/financeapp/` unless noted. Line numbers are as of
 commit 7769afd. Fix each one with a failing regression test first.
 
-### Wrong money or misleading numbers
-
-
-### Data integrity and broken flows
-
-
-
-
-### Security, backup and export
-
-
 ### Found by the 2026-12 coverage tests
 
 Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")`; the test file is named.
@@ -62,26 +51,15 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       passed once the load dropped. 0.72's fix (Main on the Swing thread; waiting for the account to
       load) may cover it; if it recurs, look for a wait that depends on wall-clock speed.
 
-
 ## 1. Bugs and small fixes
 
-- [x] **1.1 High — The Chase CSV preset probably flips every amount.** Replaced: CSV presets are
-      gone. A CSV is mapped from its own header row (a column dropdown per field, with an example
-      value), with a live preview, a "Flip signs" switch and the hint that purchases should be
-      negative. The mapping is saved per account and header row in the encrypted database
-      (`CsvLayouts`), reused next time, and offered (to confirm) for another account with the same
-      headers. Chase's names are only a suggestion and it is never inverted by default; regression
-      test with Chase's header and rows in `CsvMappingTest`.
+Nothing open.
 
 ## 2. Reports and planning
 
 - [ ] **2.5 Low — PDF export of reports.** CSV export is done (Export CSV in the Reports top bar for
       spending, income/expense and net worth; the tax summary has its own). PDF takes much more work for
       little extra benefit. Deferred by Peter on 2026-12-14 (no PDF library for now).
-- [x] **2.9 Low — Loan follow-ups (after 2.3).** Done: an escrow part of the payment (charged to
-      "Loan Escrow"), a scheduled loan payment that splits itself by the amortization when entered,
-      dated adjustable-rate (ARM) changes with an optional new payment, and OFX export of loans as
-      CREDITLINE (OFX 1.02 has no loan statement).
 
 ## 3. Investments
 
@@ -116,27 +94,10 @@ Each one has a failing regression test checked in under `@Ignore("BUG NEW: …")
       (listed) rather than booked: a return of capital above a lot's cost (the excess is a capital gain
       with no shares sold, which the sales model can't hold) and cash in lieu that doesn't match the
       file's post-split share count.
-- [x] **3.8 Low — Rebalancing follow-ups (after 3.4).** Done: Investments &gt; Allocation stores a
-      target % per symbol, counts the investment accounts' uninvested cash (register balance) as a
-      "Cash" row that takes its own target (no target = invest it all), and holds trades under a
-      stored minimum-trade amount (the cash row shows the change after the trades actually made).
-      Targets can instead be set by asset class (Stocks/Bonds/Cash/Other; each symbol defaults to
-      Stocks and can be reassigned; uninvested cash is in Cash): drift and trades per class, each
-      class's trade split across its holdings in proportion to current value (largest remainder to
-      the cent; a class with no holdings leaves its buy in cash).
 
 ## 4. Budgets, goals and subscriptions
 
-- [x] **4.6 Low — Annual budgets.** Done: "Copy last month's budgets" (amounts and rollover
-      flags, never overwriting budgets already set; says how many were copied or that there was
-      nothing to copy). A category can have a yearly amount instead of monthly budgets (not both
-      in one year); the Budget screen and dashboard budget tile show spent year to date against
-      the annual amount, the monthly pace (a twelfth) and an even pace by day. An annual budget
-      is alerted as overspent once spending this year passes the annual amount (running ahead
-      of pace is shown, not alerted). Budget CSV export gains a Period column.
-- [x] **4.7 Low — Alert settings.** Done: per-account low-balance thresholds (Settings > Alert
-      settings, default $100) and Snooze 7d / Dismiss on each dashboard alert, stored in the
-      encrypted database, plus how many days ahead bills coming due are shown (1–60, default 7).
+Nothing open.
 
 ## 5. Transactions, import and search
 
@@ -151,11 +112,7 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 ## 7. Quality, polish and docs
 
-- [x] **7.4 Low — User guide.** Done: `docs/USER_GUIDE.md`, linked from the README. Update it when a user-visible feature changes.
-- [x] **7.5 Low — UI polish.** Done: user-facing errors go through `ErrorMessages.describe`
-      (what happened plus a suggested fix; no raw exception text, SQL or paths). Typography audit
-      found no hard-coded font sizes outside the theme and chart axis labels. A broader
-      per-screen spacing pass is not done; raise specific screens as separate items.
+Nothing open.
 
 ---
 
