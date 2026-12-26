@@ -4,8 +4,9 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import kotlin.math.pow
-import kotlin.math.ceil
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 
 /** One scheduled loan payment and how it splits between interest and principal (all cents). */
 data class AmortizationRow(
@@ -56,18 +57,20 @@ object Amortization {
     }
 
     /**
-     * The level monthly payment that repays [principalCents] over [months]. The annuity formula
-     * needs a power, so it is evaluated in floating point, then rounded UP to the cent so the loan
-     * is repaid within [months] (rounding to the nearest cent can leave a tiny extra payment). The
-     * stored and projected amounts stay integer cents.
+     * The level monthly payment that repays [principalCents] over [months], by the annuity formula in
+     * decimal arithmetic, rounded UP to the cent so the loan is repaid within [months] (rounding to
+     * the nearest cent can leave a tiny extra payment).
      */
     fun paymentFor(principalCents: Long, annualRateMilliPercent: Int, months: Int): Long {
         require(months > 0) { "The term must be at least one month" }
         if (principalCents <= 0) return 0
         if (annualRateMilliPercent <= 0) return (principalCents + months - 1) / months
-        val r = annualRateMilliPercent.toDouble() / MONTHLY_RATE_DENOMINATOR
-        // Tolerance so a result that is a whole number of cents up to float noise isn't bumped up a cent.
-        return ceil(principalCents * r / (1 - (1 + r).pow(-months)) - 1e-6).toLong()
+        val mc = MathContext.DECIMAL128
+        val r = BigDecimal(annualRateMilliPercent).divide(BigDecimal(MONTHLY_RATE_DENOMINATOR), mc)
+        val growth = (BigDecimal.ONE + r).pow(months, mc)
+        val exact = BigDecimal(principalCents).multiply(r, mc).multiply(growth, mc).divide(growth - BigDecimal.ONE, mc)
+        // A whole number of cents but for the last digits' rounding isn't bumped up a cent.
+        return exact.setScale(6, RoundingMode.HALF_UP).setScale(0, RoundingMode.CEILING).toLong()
     }
 
     /**
