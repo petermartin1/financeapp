@@ -108,9 +108,9 @@ class PayeeRepositoryImpl(
     }
 
     private fun insertOrFindPayee(payee: Payee): Long =
-        findPayeeByNameKey(payee.name)?.let { it[Payees.id].value.toLong() }
+        findPayeeByNameKey(clipPayeeName(payee.name))?.let { it[Payees.id].value.toLong() }
             ?: Payees.insert {
-                it[name] = payee.name.trim()
+                it[name] = clipPayeeName(payee.name)
                 it[defaultCategoryId] = payee.defaultCategoryId?.toInt()
             }[Payees.id].value.toLong()
 
@@ -186,6 +186,12 @@ class PayeeRepositoryImpl(
         )
     }
 }
+
+/** The most characters a payee's name can have (its column's size). */
+private const val MAX_PAYEE_NAME_LENGTH = 255
+
+/** [name] as it is stored for a new payee: trimmed, and cut to what the database can hold. */
+fun clipPayeeName(name: String): String = name.trim().take(MAX_PAYEE_NAME_LENGTH).trim()
 
 /** The key payee names are unique by: case and surrounding spaces don't count (TODO 0.34). */
 fun payeeNameKey(name: String): String = name.trim().lowercase()

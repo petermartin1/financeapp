@@ -79,7 +79,10 @@ class OfxParser {
             .mapNotNull { match ->
                 val block = match.groupValues[1]
                 val id = extractTag(block, "UNIQUEID")?.ifEmpty { null } ?: return@mapNotNull null
-                id to Security(extractTag(block, "TICKER")?.ifEmpty { null }, extractTag(block, "SECNAME")?.ifEmpty { null })
+                id to Security(
+                    extractTag(block, "TICKER")?.ifEmpty { null },
+                    extractTag(block, "SECNAME")?.ifEmpty { null }?.take(MAX_SECURITY_NAME_LENGTH)
+                )
             }
             .toMap()
 
@@ -133,7 +136,7 @@ class OfxParser {
         val date = parseOfxDate(extractTag(block, "DTTRADE") ?: return null)
         val securityId = extractTag(block, "UNIQUEID")?.ifEmpty { null }
         val security = securityId?.let { securities[it] }
-        val symbol = security?.ticker ?: securityId
+        val symbol = (security?.ticker ?: securityId)?.let(::symbolFor)
         val memo = extractTag(block, "MEMO")?.ifEmpty { null }
         if (action == null) {
             // Splits, returns of capital and transfers in kind (TODO 3.7); all need a security.
@@ -206,7 +209,7 @@ class OfxParser {
                 if (symbol == null) return null
                 val units = extractTag(block, "UNITS")?.let(AmountParser::parseDecimal)?.abs()?.takeIf { it.signum() > 0 } ?: return null
                 ImportedInvestmentTransaction(
-                    fitId, date, InvestmentAction.JOURNAL, symbol, security?.name, 0.0, 0L,
+                    fitId, date, InvestmentAction.JOURNAL, symbolFor(symbol), security?.name, 0.0, 0L,
                     memo = "Journal: ${units.stripTrailingZeros().toPlainString()} $symbol moved $route"
                 )
             }
@@ -278,7 +281,7 @@ class OfxParser {
 
     private fun normalizeOfx(content: String): String {
         // Remove headers (everything before <OFX>)
-        val ofxStart = content.indexOf("<OFX>")
+        val ofxStart = content.indexOf("<OFX>", ignoreCase = true)
         if (ofxStart == -1) {
             throw ImportError.ParseError("No <OFX> tag found")
         }
@@ -350,7 +353,8 @@ class OfxParser {
 
     /** Returns the readable transactions and how many STMTTRN blocks had to be skipped. */
     private fun parseTransactions(content: String): Pair<List<ImportedTransaction>, Int> {
-        val transactions = mutableListOf<ImportedTransaction>()
+        // Each row with its FITID, null when the bank gives none.
+        val rows = mutableListOf<Pair<String?, RawImported>>()
         var skipped = 0
 
         // Find all STMTTRN blocks (case-insensitive for compatibility)
@@ -360,11 +364,12 @@ class OfxParser {
         for (match in matches) {
             val block = match.groupValues[1]
 
-            val fitId = extractTag(block, "FITID") ?: run { skipped++; continue }
+            val fitId = extractTag(block, "FITID")?.ifEmpty { null }
             val dateStr = extractTag(block, "DTPOSTED") ?: run { skipped++; continue }
             val amountStr = extractTag(block, "TRNAMT") ?: run { skipped++; continue }
-            val name = extractTag(block, "NAME") ?: extractTag(block, "MEMO") ?: "Unknown"
+            val payee = extractTag(block, "NAME")?.ifEmpty { null }
             val memo = extractTag(block, "MEMO")
+            val name = payee ?: memo?.ifEmpty { null } ?: "Unknown"
             val checkNum = extractTag(block, "CHECKNUM")
             val typeStr = extractTag(block, "TRNTYPE") ?: "OTHER"
             val sic = extractTag(block, "SIC")
@@ -375,18 +380,24 @@ class OfxParser {
             val amount = parseAmount(amountStr) ?: run { skipped++; continue }
             val type = parseTransactionType(typeStr)
 
-            transactions.add(ImportedTransaction(
-                fitId = fitId,
+            rows += fitId to RawImported(
                 date = date,
                 amount = amount,
                 name = name.trim(),
                 memo = memo?.trim(),
                 checkNumber = checkNum,
                 type = type,
-                sic = sic
-            ))
+                sic = sic,
+                payeeGiven = payee != null
+            )
         }
 
+        // Rows with no FITID get an id from their content. Older versions stored the first of them
+        // under the empty FITID, hence the empty legacy id.
+        val derived = rows.filter { it.first == null }.map { it.second }.withStableFitIds("OFX").iterator()
+        val transactions = rows.map { (fitId, raw) ->
+            if (fitId == null) derived.next().copy(legacyFitIds = listOf("")) else raw.toImported(fitId)
+        }
         return transactions to skipped
     }
 

@@ -1,5 +1,6 @@
 package com.financeapp.data.fileimport
 
+import com.financeapp.data.repository.clipPayeeName
 import com.financeapp.data.repository.payeeNameKey
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
@@ -96,7 +97,9 @@ class ImportRepository(
     ): Result<ImportSummary> = withContext(ioDispatcher) {
         val investments = investmentRepository
             ?: return@withContext Result.failure(IllegalStateException("Investment import is not available."))
-        runCatching { investments.importInvestmentTransactions(accountId, rows) }.map { result ->
+        runCatching {
+            investments.importInvestmentTransactions(accountId, transaction(database) { reuseStoredTradeIds(accountId, rows) })
+        }.map { result ->
             afterCommit { accountRepository.notifyBalancesChanged() }
             afterCommit { transactionRepository.notifyTransactionsChanged() }
             ImportSummary(
@@ -157,9 +160,11 @@ class ImportRepository(
                 it.copy(totalInFile = it.totalInFile + parsed.skippedRows, errors = it.errors + parsed.skippedRows)
             }
         }
-        importTransactions(parsed.transactions, accountId, skippedRows = parsed.skippedRows)
+        val bank = importTransactions(parsed.transactions, accountId, skippedRows = parsed.skippedRows)
+            .getOrElse { return@withContext Result.failure(it) }
+        if (parsed.investmentTransactions.isEmpty()) return@withContext Result.success(bank)
+        importInvestmentTransactions(parsed.investmentTransactions, accountId).map { bank + it }
     }
-
 
     suspend fun importOfxFile(
         content: String,
@@ -181,7 +186,8 @@ class ImportRepository(
      * file import does: a remembered alias picks its payee and preferred category, then the payee's
      * default category, then a confident prediction; unknown names become new payees. All writes
      * happen in one DB transaction via [importWithMappings]. (TODO 0.17) A brokerage-only statement
-     * (INVSTMTRS) goes through [importInvestmentTransactions] instead (TODO 3.7).
+     * (INVSTMTRS) goes through [importInvestmentTransactions] instead (TODO 3.7). A brokerage
+     * statement next to the bank one is another account, so its rows are reported, not imported.
      */
     suspend fun importOfxFileUnattended(
         content: String,
@@ -203,7 +209,18 @@ class ImportRepository(
         val parsed = ofxParser.parse(content).getOrElse { return@withContext Result.failure(it) }
         currencyMismatch(parsed.account.currency, accountId)?.let { return@withContext Result.failure(it) }
         val mappings = unattendedMappings(parsed.transactions).getOrElse { return@withContext Result.failure(it) }
-        importWithMappings(parsed.transactions, accountId, mappings, skippedRows = parsed.skippedTransactions)
+        val leftOut = investment.filter { it.transactions.isNotEmpty() }
+        importWithMappings(parsed.transactions, accountId, mappings, skippedRows = parsed.skippedTransactions).map { summary ->
+            val rows = leftOut.sumOf { it.transactions.size }
+            summary.copy(
+                totalInFile = summary.totalInFile + rows,
+                errors = summary.errors + rows,
+                notApplied = summary.notApplied + leftOut.map {
+                    "${it.transactions.size} rows of the brokerage account ending ${it.account.accountId.takeLast(4)} weren't imported. " +
+                        "Import them into that account."
+                }
+            )
+        }
     }
 
     /** Refuses a statement whose currency differs from the target account's (TODO 5.2). */
@@ -326,6 +343,19 @@ class ImportRepository(
         payeeMappings: Map<String, PayeeMapping>,
         skippedRows: Int = 0
     ): Result<ImportSummary> {
+        // A name longer than its column would make the database refuse the whole import. The id was
+        // already derived from the full text, which is kept in the memo when that is free.
+        if (transactions.any { it.name.length > MAX_IMPORTED_NAME_LENGTH }) {
+            return importWithMappings(
+                transactions.map {
+                    if (it.name.length <= MAX_IMPORTED_NAME_LENGTH) it
+                    else it.copy(name = it.name.take(MAX_IMPORTED_NAME_LENGTH), memo = it.memo ?: it.name)
+                },
+                accountId,
+                payeeMappings.mapKeys { it.key.take(MAX_IMPORTED_NAME_LENGTH) },
+                skippedRows
+            )
+        }
         val first = importWithMappingsOnce(transactions, accountId, payeeMappings, skippedRows)
         // Another import committed the same rows between our duplicate check and our insert, and
         // the unique (account, import id) index refused them (TODO 0.18). Nothing of ours was
@@ -348,16 +378,18 @@ class ImportRepository(
     }
 
     private suspend fun importWithMappingsOnce(
-        transactions: List<ImportedTransaction>,
+        fileRows: List<ImportedTransaction>,
         accountId: Long,
         payeeMappings: Map<String, PayeeMapping>,
         skippedRows: Int
     ): Result<ImportSummary> = withContext(ioDispatcher) {
-        if (transactions.isEmpty()) {
+        if (fileRows.isEmpty()) {
             return@withContext Result.success(ImportSummary(skippedRows, 0, 0, skippedRows))
         }
 
         try {
+            val transactions = transaction(database) { reuseStoredImportIds(accountId, fileRows) }
+                .map { it.copy(checkNumber = it.checkNumber?.take(MAX_CODE_LENGTH), sic = it.sic?.take(MAX_CODE_LENGTH)) }
             val nowMillis = Clock.System.now().toEpochMilliseconds()
 
             // --- Reads / dedup precomputation (no writes) ---
@@ -382,6 +414,7 @@ class ImportRepository(
             // New payees to create (deduplicated by name, skipping ones that already exist)
             val newPayeesToCreate = payeeMappings.values
                 .filter { it.createNew && it.newPayeeName != null }
+                .map { it.copy(newPayeeName = clipPayeeName(it.newPayeeName!!)) }
                 .groupBy { payeeNameKey(it.newPayeeName!!) }
                 .mapNotNull { (normalizedName, mappings) ->
                     if (normalizedName in existingPayeesByName) null
@@ -417,8 +450,7 @@ class ImportRepository(
                 for ((importedName, mapping) in payeeMappings) {
                     val payeeId = when {
                         mapping.createNew && mapping.newPayeeName != null ->
-                            newPayeeIds[payeeNameKey(mapping.newPayeeName)]
-                                ?: existingPayeesByName[payeeNameKey(mapping.newPayeeName)]?.id
+                            payeeNameKey(clipPayeeName(mapping.newPayeeName)).let { newPayeeIds[it] ?: existingPayeesByName[it]?.id }
                         mapping.resolvedPayeeId != null -> mapping.resolvedPayeeId
                         else -> null
                     }
@@ -472,6 +504,14 @@ class ImportRepository(
                     else payeeMap[importedTxn.name.lowercase()]
                 }
                 merges = mergeIntoSchedulePosted(scheduleMatches, rowsToWrite, nowMillis)
+                for ((index, entry) in scheduleMatches) {
+                    val row = rowsToWrite[index]
+                    if (!row.isCleared) continue
+                    Transactions.update({ Transactions.id eq entry.id.toInt() }) {
+                        it[Transactions.isCleared] = true
+                        if (row.isReconciled) it[Transactions.isReconciled] = true
+                    }
+                }
                 // A transfer side already recorded here (created by the other account's import, or
                 // entered by hand) is this row: it takes the row's import id instead of a second copy.
                 val claims = claimRecordedTransferSides(accountId, planned, nowMillis)
@@ -486,7 +526,7 @@ class ImportRepository(
                         it[Transactions.accountId] = accountId.toInt()
                         it[Transactions.date] = dateMillis
                         it[Transactions.amount] = importedTxn.amount
-                        // Checks never carry a payee — leave it unassigned for the user to fill in.
+                        // A check the file gives no payee for is left for the user to fill in.
                         it[Transactions.payeeId] = if (importedTxn.isCheck) null
                             else payeeMap[importedTxn.name.lowercase()]?.toInt()
                         // The file's own category (QIF L) is per-transaction, so it wins over the payee
@@ -497,7 +537,8 @@ class ImportRepository(
                         it[Transactions.memo] = importedTxn.memo
                         it[Transactions.checkNumber] = importedTxn.effectiveCheckNumber
                         it[Transactions.importedName] = importedTxn.name
-                        it[Transactions.isCleared] = false
+                        it[Transactions.isCleared] = importedTxn.isCleared
+                        it[Transactions.isReconciled] = importedTxn.isReconciled
                         it[Transactions.importId] = importedTxn.fitId
                         it[Transactions.transactionType] = importedTxn.type.name
                         it[Transactions.sic] = importedTxn.sic
@@ -585,6 +626,40 @@ private fun List<ImportedTransaction>.newRows(existingIds: Set<String>): List<Im
     return filter { taken.add(it.fitId) }
 }
 
+/**
+ * [rows], each with the import id it is already stored under in [accountId] when an older version,
+ * misreading the file, gave it another one ([ImportedTransaction.legacyFitIds]). An empty id says
+ * nothing about which row it was, so it must also match on date, amount and name. Call inside a DB
+ * transaction.
+ */
+private fun reuseStoredImportIds(accountId: Long, rows: List<ImportedTransaction>): List<ImportedTransaction> {
+    if (rows.all { it.legacyFitIds.isEmpty() }) return rows
+    val stored = existingImportIdsIn(accountId, rows.flatMap { it.legacyFitIds + it.fitId })
+    val blankIdRow = if ("" !in stored) null else Transactions.selectAll()
+        .where { (Transactions.accountId eq accountId.toInt()) and (Transactions.importId eq "") }.singleOrNull()
+    fun isBlankIdRow(row: ImportedTransaction) = blankIdRow != null && blankIdRow[Transactions.amount] == row.amount &&
+        blankIdRow[Transactions.date].toCalendarDate() == row.date &&
+        blankIdRow[Transactions.importedName].let { it.isNullOrBlank() || it == row.name }
+
+    val claimed = rows.map { it.fitId }.filter { it in stored }.toMutableSet()
+    return rows.map { row ->
+        if (row.fitId in stored) return@map row
+        val old = row.legacyFitIds.firstOrNull { it in stored && it !in claimed && (it.isNotEmpty() || isBlankIdRow(row)) }
+        if (old == null) row else row.copy(fitId = old).also { claimed += old }
+    }
+}
+
+/** [reuseStoredImportIds] for brokerage rows. Call inside a DB transaction. */
+private fun reuseStoredTradeIds(accountId: Long, rows: List<ImportedInvestmentTransaction>): List<ImportedInvestmentTransaction> {
+    if (rows.all { it.legacyFitId == null }) return rows
+    val stored = existingImportIdsIn(accountId, rows.flatMap { listOfNotNull(it.fitId, it.legacyFitId) })
+    val claimed = rows.map { it.fitId }.filter { it in stored }.toMutableSet()
+    return rows.map { row ->
+        val old = row.legacyFitId?.takeIf { row.fitId !in stored && it in stored }
+        if (old != null && claimed.add(old)) row.copy(fitId = old) else row
+    }
+}
+
 /** [importIds] already stored in [accountId]. Call inside a DB transaction. */
 private fun existingImportIdsIn(accountId: Long, importIds: List<String>): Set<String> =
     importIds.distinct().chunked(1000).flatMap { chunk ->
@@ -596,6 +671,12 @@ private fun existingImportIdsIn(accountId: Long, importIds: List<String>): Set<S
 /** True if this failure (or a cause) is a unique-constraint violation (SQLSTATE 23505). */
 private fun Throwable.isUniqueViolation(): Boolean =
     generateSequence(this) { it.cause }.any { (it as? java.sql.SQLException)?.sqlState == "23505" }
+
+/** The most characters of a bank's description kept as a row's imported name (its column's size). */
+private const val MAX_IMPORTED_NAME_LENGTH = 1024
+
+/** The most characters of a check number or SIC code (their columns' size). */
+private const val MAX_CODE_LENGTH = 50
 
 data class ImportSummary(
     val totalInFile: Int,
@@ -620,6 +701,19 @@ data class ImportSummary(
     val unlinkedTransfers: List<UnlinkedTransfers> = emptyList()
 ) {
     val matchedScheduled: Int get() = merges.size
+
+    /** This and [other] together, for a file whose bank and brokerage rows are imported separately. */
+    operator fun plus(other: ImportSummary) = ImportSummary(
+        totalInFile = totalInFile + other.totalInFile,
+        imported = imported + other.imported,
+        duplicates = duplicates + other.duplicates,
+        errors = errors + other.errors,
+        merges = merges + other.merges,
+        notApplied = notApplied + other.notApplied,
+        transfersMatched = transfersMatched + other.transfersMatched,
+        transfersCreated = transfersCreated + other.transfersCreated,
+        unlinkedTransfers = unlinkedTransfers + other.unlinkedTransfers
+    )
 
     /** Summary lines about transfers: how many were matched or created, then any left unlinked. */
     fun transferNotes(): List<String> {
@@ -648,7 +742,7 @@ private val ImportedTransaction.needsCategories: Boolean
     get() = splits.isNotEmpty() || !category.isNullOrBlank()
 
 /** The user's categories, for resolving imported split categories. Call inside a DB transaction. */
-private fun loadCategoriesForSplits(): List<Category> =
+internal fun loadCategoriesForSplits(): List<Category> =
     Categories.selectAll().map { row ->
         Category(
             id = row[Categories.id].value.toLong(),

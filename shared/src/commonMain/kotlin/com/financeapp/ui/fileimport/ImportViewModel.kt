@@ -16,6 +16,8 @@ import com.financeapp.data.fileimport.ImportSection
 import com.financeapp.data.fileimport.ImportRepository
 import com.financeapp.data.fileimport.ImportSummary
 import com.financeapp.data.fileimport.currencyMismatchMessage
+import com.financeapp.data.repository.clipPayeeName
+import com.financeapp.data.repository.payeeNameKey
 import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.ImportedInvestmentTransaction
@@ -352,7 +354,8 @@ class ImportViewModel(
                 return
             }
         }
-        if (_uiState.value.previewInvestmentTransactions.isNotEmpty()) importInvestments() else startPayeeMapping()
+        // An account's section can have both; the brokerage rows then follow the bank rows' payee review.
+        if (_uiState.value.previewTransactions.isEmpty()) importInvestments() else startPayeeMapping()
     }
 
     /** Applies a previewed brokerage statement's trades, income and cash rows to the selected account (TODO 3.3). */
@@ -360,6 +363,7 @@ class ImportViewModel(
         val state = _uiState.value
         val accountId = state.selectedAccountId ?: return
         val rows = state.previewInvestmentTransactions
+        if (rows.isEmpty()) return
         _uiState.value = state.copy(isImporting = true, error = null)
 
         scope.launch {
@@ -543,6 +547,24 @@ class ImportViewModel(
         return matches.map { it.payee }
     }
 
+    /**
+     * Keeps [importedName] as the payee's name, for a skipped name. When a payee of that name
+     * exists its rows go to it, with its default category, as in an unattended bank sync.
+     */
+    private fun ownNameMapping(importedName: String): PayeeMapping {
+        val key = payeeNameKey(clipPayeeName(importedName))
+        val categoryId = _uiState.value.allPayees.find { payeeNameKey(it.name) == key }?.defaultCategoryId
+        return PayeeMapping(
+            importedName = importedName,
+            resolvedPayeeId = null,
+            createNew = true,
+            newPayeeName = importedName,
+            categoryId = categoryId,
+            applyCategory = categoryId != null,
+            rememberMapping = false
+        )
+    }
+
     fun skipPayee() {
         // Skip current payee - use original name
         val state = _uiState.value
@@ -550,14 +572,7 @@ class ImportViewModel(
 
         val updatedMappings = state.payeeMappings.toMutableMap()
 
-        // Create mapping to keep its original name
-        updatedMappings[currentPayee.importedName] = PayeeMapping(
-            importedName = currentPayee.importedName,
-            resolvedPayeeId = null,
-            createNew = true,
-            newPayeeName = currentPayee.importedName,
-            rememberMapping = false
-        )
+        updatedMappings[currentPayee.importedName] = ownNameMapping(currentPayee.importedName)
 
         _uiState.value = state.copy(payeeMappings = updatedMappings)
         nextPayee()
@@ -570,13 +585,7 @@ class ImportViewModel(
 
         for (payee in state.unresolvedPayees) {
             if (payee.importedName !in updatedMappings) {
-                updatedMappings[payee.importedName] = PayeeMapping(
-                    importedName = payee.importedName,
-                    resolvedPayeeId = null,
-                    createNew = true,
-                    newPayeeName = payee.importedName,
-                    rememberMapping = false
-                )
+                updatedMappings[payee.importedName] = ownNameMapping(payee.importedName)
             }
         }
 
@@ -674,6 +683,7 @@ class ImportViewModel(
         val state = _uiState.value
         val accountId = state.selectedAccountId ?: return
         val transactions = state.previewTransactions
+        val investments = state.previewInvestmentTransactions
         val csv = state.csvMapping
 
         _uiState.value = state.copy(
@@ -682,7 +692,12 @@ class ImportViewModel(
         )
 
         scope.launch {
-            val result = importRepository.importWithMappings(transactions, accountId, mappings)
+            // If the brokerage rows fail after the bank rows are stored, the preview stays open and
+            // importing again finds the bank rows as duplicates.
+            val result = importRepository.importWithMappings(transactions, accountId, mappings).mapCatching { bank ->
+                if (investments.isEmpty()) bank
+                else bank + importRepository.importInvestmentTransactions(investments, accountId).getOrThrow()
+            }
 
             if (result.isSuccess) {
                 // The CSV layout used is remembered for this account and these headers. Failing to save
@@ -702,6 +717,7 @@ class ImportViewModel(
                         it.copy(totalInFile = it.totalInFile + state.previewSkippedRows, errors = it.errors + state.previewSkippedRows)
                     },
                     previewTransactions = emptyList(),
+                    previewInvestmentTransactions = emptyList(),
                     previewSkippedRows = 0,
                     previewAccountNumber = null,
                     previewSections = emptyList(),

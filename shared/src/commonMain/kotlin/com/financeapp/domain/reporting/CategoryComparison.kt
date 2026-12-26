@@ -71,8 +71,8 @@ fun buildCategoryComparison(
     )
 }
 
-/** "Parent: Child" for a subcategory (its full path), the plain name otherwise. */
-fun categoryPathName(category: Category, byId: Map<Long, Category>): String {
+/** "Parent: Child" for a subcategory (its full path, joined by [separator]), the plain name otherwise. */
+fun categoryPathName(category: Category, byId: Map<Long, Category>, separator: String = ": "): String {
     val names = mutableListOf(category.name)
     val seen = mutableSetOf(category.id)
     var parent = category.parentId?.let { byId[it] }
@@ -80,7 +80,7 @@ fun categoryPathName(category: Category, byId: Map<Long, Category>): String {
         names.add(0, parent.name)
         parent = parent.parentId?.let { byId[it] }
     }
-    return names.joinToString(": ")
+    return names.joinToString(separator)
 }
 
 /** Every calendar month from [first] to [last], inclusive. */

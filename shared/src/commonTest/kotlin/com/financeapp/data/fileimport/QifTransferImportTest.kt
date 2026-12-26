@@ -535,4 +535,51 @@ class QifTransferImportTest {
             summary.transferNotes()
         )
     }
+
+    // --- brokerage trades and cleared marks ---
+
+    @Test
+    fun `a stock purchase or sale is never taken for the other side of a transfer`() = runTest {
+        val checking = account("Checking")
+        val brokerage = account("Brokerage")
+        repo.importQifFile(
+            "!Type:Invst\nD01/02/2024\nNShrsIn\nYAAPL\nQ20\nT2000.00\n^\nD01/16/2024\nNSell\nYAAPL\nQ1\nT500.00\n^\n" +
+                "D01/16/2024\nNMiscInc\nT300.00\n^\n",
+            brokerage
+        ).getOrThrow()
+        val before = rowsIn(brokerage)
+
+        val summary = repo.importQifFile(
+            qif(record("01/15/2024", "-500.00", "To broker", "[Brokerage]"), record("01/15/2024", "-300.00", "To broker", "[Brokerage]")), checking
+        ).getOrThrow()
+
+        assertEquals(0, summary.transfersMatched)
+        assertEquals(2, summary.transfersCreated)
+        assertEquals(before, rowsIn(brokerage).take(before.size))
+    }
+
+    @Test
+    fun `a brokerage's own cash deposit is still matched`() = runTest {
+        val checking = account("Checking")
+        val brokerage = account("Brokerage")
+        repo.importQifFile("!Type:Invst\nD01/16/2024\nNXIn\nT500.00\n^\n", brokerage).getOrThrow()
+
+        val summary = repo.importQifFile(qif(record("01/15/2024", "-500.00", "To broker", "[Brokerage]")), checking).getOrThrow()
+
+        assertEquals(1, summary.transfersMatched)
+        assertLinked(rowsIn(checking).single(), rowsIn(brokerage).single())
+    }
+
+    @Test
+    fun `a recorded transfer side takes the cleared mark of the row that claims it`() = runTest {
+        val checking = account("Checking")
+        val savings = account("Savings")
+        repo.importQifFile(qif(record("01/15/2024", "-500.00", "To Savings", "[Savings]")), checking).getOrThrow()
+        assertEquals(0L, stack.accountRepository.getClearedBalance(savings))
+
+        repo.importQifFile(qif(record("01/16/2024", "500.00", "From Checking", "[Checking]", extra = "CX\n")), savings).getOrThrow()
+
+        assertEquals(50_000L, stack.accountRepository.getReconciledBalance(savings))
+        assertEquals(1, rowsIn(savings).size)
+    }
 }

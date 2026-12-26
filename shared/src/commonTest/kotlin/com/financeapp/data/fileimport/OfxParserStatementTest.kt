@@ -259,4 +259,41 @@ class OfxParserStatementTest {
         assertEquals(1, statements.size)
         assertEquals(listOf("F1"), statements.single().transactions.map { it.fitId })
     }
+
+    @Test
+    fun `rows with an empty or missing FITID each get their own stable id`() {
+        val noId = "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240112<TRNAMT>-3.00<NAME>SHOP</STMTTRN>"
+        val file = bankStatement(
+            trn("DEBIT", "20240110", "-1.00", "") + trn("DEBIT", "20240111", "-2.00", "") + trn("DEBIT", "20240111", "-2.00", "") + noId
+        )
+        val first = parser.parse(file).getOrThrow()
+
+        assertEquals(listOf(-100L, -200L, -200L, -300L), first.transactions.map { it.amount })
+        assertEquals(4, first.transactions.map { it.fitId }.distinct().size)
+        assertTrue(first.transactions.none { it.fitId.isBlank() })
+        assertEquals(0, first.skippedTransactions)
+        assertEquals(first.transactions.map { it.fitId }, parser.parse(file).getOrThrow().transactions.map { it.fitId })
+    }
+
+    @Test
+    fun `an empty NAME falls back to the memo`() {
+        val t = parser.parse(bankStatement(trn("DEBIT", "20240110", "-1.00", "F1", "<NAME></NAME><MEMO>CITY WATER DEPT"))).getOrThrow()
+            .transactions.single()
+        assertEquals("CITY WATER DEPT", t.name)
+    }
+
+    @Test
+    fun `a lower-case ofx tag is recognised`() {
+        val file = bankStatement(trn("DEBIT", "20240110", "-1.00", "F1")).replace("<OFX>", "<ofx>").replace("</OFX>", "</ofx>")
+        assertEquals(listOf(-100L), parser.parse(file).getOrThrow().transactions.map { it.amount })
+    }
+
+    @Test
+    fun `a named row with a reference number is not a check`() {
+        val rows = parser.parse(bankStatement(
+            trn("DEBIT", "20240110", "-1.00", "F1", "<NAME>ELECTRIC CO<CHECKNUM>1042") +
+                trn("DEBIT", "20240110", "-1.00", "F2", "<NAME>CHECK<CHECKNUM>1043")
+        )).getOrThrow().transactions
+        assertEquals(listOf(false, true), rows.map { it.isCheck })
+    }
 }

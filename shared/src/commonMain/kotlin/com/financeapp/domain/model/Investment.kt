@@ -205,7 +205,9 @@ data class ImportedInvestmentTransaction(
     /** SPLIT only: new shares per old share (2.0 for 2-for-1, 0.5 for 1-for-2). */
     val splitRatio: Double? = null,
     /** SHARES_IN only: when the shares were first bought, if the file says; else [date]. */
-    val acquiredDate: LocalDate? = null
+    val acquiredDate: LocalDate? = null,
+    /** The id older versions gave this row because they misread the file; only for finding duplicates. */
+    val legacyFitId: String? = null
 )
 
 /** A split ratio as people say it: 2.0 is "2-for-1", 0.5 is "1-for-2", 1.5 is "3-for-2". */

@@ -19,15 +19,16 @@ object AmountParser {
      * - ".45" -> 45
      *
      * @param amountStr The amount string to parse
-     * @return The amount in cents, or null if parsing fails
+     * @return The amount in cents, or null if parsing fails, it has letters that aren't a currency
+     *   ("1.5E3", "12.34 DR"), or it doesn't fit in a Long
      */
     fun parseToCents(amountStr: String): Long? {
-        if (amountStr.isBlank()) return null
+        if (amountStr.isBlank() || hasUnexpectedLetters(amountStr)) return null
 
         try {
             // Clean the string: keep only digits, separators and sign/paren markers. This
             // drops currency symbols ($, €, £, "USD", …) and any thousands spaces.
-            var cleaned = amountStr.filter { it.isDigit() || it in ".,-+()" }
+            var cleaned = amountStr.replace(MINUS_SIGN, '-').filter { it.isDigit() || it in ".,-+()" }
 
             if (cleaned.isEmpty()) return null
 
@@ -104,7 +105,7 @@ object AmountParser {
                 }
             }
 
-            val totalCents = dollars * 100 + cents
+            val totalCents = Math.addExact(Math.multiplyExact(dollars, 100L), cents)
             return if (isNegative) -totalCents else totalCents
 
         } catch (e: Exception) {
@@ -150,6 +151,27 @@ object AmountParser {
             }
             else -> value
         }
+    }
+
+    private const val MINUS_SIGN = '\u2212'
+
+    private val letters = Regex("\\p{L}+")
+    private val currencyAbbreviations = setOf("kr", "zł", "kč", "ft", "fr", "rs")
+    private val currencyCodes: Set<String> by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() }
+
+    /**
+     * True when [text] has letters other than a currency before or after the number: an ISO code
+     * ("USD"), a common abbreviation ("kr"), or the letters of a symbol ("US$"). Dropping any other
+     * letters would misread the amount: "Rs. 500" as 0.50, "1.5E3" as 1.53, "5.00 DR" as a credit.
+     */
+    private fun hasUnexpectedLetters(text: String): Boolean = letters.findAll(text).any { run ->
+        val before = text.substring(0, run.range.first)
+        val after = text.substring(run.range.last + 1)
+        val isCurrency = run.value.uppercase() in currencyCodes || run.value.lowercase() in currencyAbbreviations ||
+            after.firstOrNull()?.category == CharCategory.CURRENCY_SYMBOL
+        val insideNumber = before.any { it.isDigit() } && after.any { it.isDigit() }
+        val dotBeforeNumber = after.startsWith(".") && after.any { it.isDigit() }
+        !isCurrency || insideNumber || dotBeforeNumber
     }
 
     private val plainDecimal = Regex("^-?\\d{1,15}(\\.\\d{1,10})?$")

@@ -95,4 +95,32 @@ class ImportFilesTest {
         override fun isDataFlavorSupported(flavor: DataFlavor) = flavor == DataFlavor.javaFileListFlavor
         override fun getTransferData(flavor: DataFlavor): Any = files
     }
+
+    private fun read(bytes: ByteArray) = readImportFile(File(dir, "f").apply { writeBytes(bytes) })
+
+    @Test
+    fun `a Windows-1252 file keeps its accents`() {
+        val text = "OFXHEADER:100\nCHARSET:1252\n<OFX><NAME>CAFÉ MÜLLER – €5"
+        assertEquals(text, read(text.toByteArray(charset("windows-1252"))))
+        assertEquals("PCafé", read("PCafé".toByteArray(charset("windows-1252"))))
+    }
+
+    @Test
+    fun `a file that names another Windows code page is read in it`() {
+        val text = "OFXHEADER:100\nCHARSET:1251\n<OFX><NAME>МАГНИТ"
+        assertEquals(text, read(text.toByteArray(charset("windows-1251"))))
+    }
+
+    @Test
+    fun `UTF-8 is read as UTF-8 whatever the header says, without its byte-order mark`() {
+        val text = "CHARSET:1252\nCAFÉ"
+        assertEquals(text, read(text.toByteArray()))
+        assertEquals("!Type:Invst", read(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "!Type:Invst".toByteArray()))
+    }
+
+    @Test
+    fun `a UTF-16 file is read by its byte-order mark`() {
+        assertEquals("Date,É", read(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "Date,É".toByteArray(Charsets.UTF_16LE)))
+        assertEquals("Date,É", read(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "Date,É".toByteArray(Charsets.UTF_16BE)))
+    }
 }

@@ -1,5 +1,7 @@
 package com.financeapp.data.backup
 
+import com.financeapp.data.fileimport.loadCategoriesForSplits
+import com.financeapp.domain.reporting.categoryPathName
 import com.financeapp.domain.reporting.csvField
 
 import com.financeapp.domain.time.toCalendarDate
@@ -42,7 +44,7 @@ class ExportRepository(
         }
 
         val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
-        val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
+        val categories = categoryPaths()
         val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
         // A split transaction is written as one row per split line (TODO 0.49).
         val splitsByTx = SplitItems.selectAll().orderBy(SplitItems.id to SortOrder.ASC)
@@ -127,6 +129,7 @@ class ExportRepository(
         sb.appendLine("</SONRS>")
         sb.appendLine("</SIGNONMSGSRSV1>")
 
+        val today = formatOfxDate(kotlin.time.Clock.System.now().toEpochMilliseconds())
         var totalCount = 0
         val bankStatements = StringBuilder()
         val cardStatements = StringBuilder()
@@ -140,11 +143,13 @@ class ExportRepository(
             val isCard = account[Accounts.type] == AccountType.CREDIT_CARD.name
 
             val stmt = StringBuilder()
+            val dates = mutableListOf<String>()
             accountTxs.forEach { tx ->
                 if (!options.includeCleared && tx[Transactions.isCleared]) return@forEach
                 if (!options.includeReconciled && tx[Transactions.isReconciled]) return@forEach
 
                 val amount = tx[Transactions.amount]
+                dates += formatOfxDate(tx[Transactions.date])
                 val payeeName = escapeXml(tx[Transactions.payeeId]?.value?.toLong()?.let { payees[it] } ?: "Unknown")
                 // Keep the bank's own FITID for imported rows, so re-importing this export into the
                 // same account deduplicates against them; locally-entered rows get a local id.
@@ -166,6 +171,13 @@ class ExportRepository(
                 totalCount++
             }
 
+            // OFX requires a date range on every transaction list and a ledger balance on every statement.
+            // The balance is the account's own, whatever rows the options leave out of the file.
+            val dateRange = "<DTSTART>${dates.minOrNull() ?: today}</DTSTART>\n<DTEND>${dates.maxOrNull() ?: today}</DTEND>"
+            val balance = accountTxs.sumOf { it[Transactions.amount] }
+            val balanceDate = maxOf(today, accountTxs.maxOf { formatOfxDate(it[Transactions.date]) })
+            val ledgerBalance = "<LEDGERBAL>\n<BALAMT>${formatAmountFromCents(balance)}</BALAMT>\n<DTASOF>$balanceDate</DTASOF>\n</LEDGERBAL>"
+
             // Credit cards use OFX's credit-card statement (CCSTMTRS/CCACCTFROM); bank ACCTTYPE only
             // allows CHECKING/SAVINGS/MONEYMRKT/CREDITLINE, so other local types are mapped (M21).
             if (isCard) {
@@ -178,8 +190,10 @@ class ExportRepository(
                 cardStatements.appendLine("<ACCTID>$accountId</ACCTID>")
                 cardStatements.appendLine("</CCACCTFROM>")
                 cardStatements.appendLine("<BANKTRANLIST>")
+                cardStatements.appendLine(dateRange)
                 cardStatements.append(stmt)
                 cardStatements.appendLine("</BANKTRANLIST>")
+                cardStatements.appendLine(ledgerBalance)
                 cardStatements.appendLine("</CCSTMTRS>")
                 cardStatements.appendLine("</CCSTMTTRNRS>")
             } else {
@@ -194,8 +208,10 @@ class ExportRepository(
                 bankStatements.appendLine("<ACCTTYPE>${ofxBankAccountType(account[Accounts.type])}</ACCTTYPE>")
                 bankStatements.appendLine("</BANKACCTFROM>")
                 bankStatements.appendLine("<BANKTRANLIST>")
+                bankStatements.appendLine(dateRange)
                 bankStatements.append(stmt)
                 bankStatements.appendLine("</BANKTRANLIST>")
+                bankStatements.appendLine(ledgerBalance)
                 bankStatements.appendLine("</STMTRS>")
                 bankStatements.appendLine("</STMTTRNRS>")
             }
@@ -214,6 +230,12 @@ class ExportRepository(
         sb.appendLine("</OFX>")
 
         sb.toString() to totalCount
+    }
+
+    /** Each category's name with its parents' ("Auto > Insurance"), by id. Call inside a DB transaction. */
+    private fun categoryPaths(): Map<Long, String> {
+        val byId = loadCategoriesForSplits().associateBy { it.id }
+        return byId.mapValues { (_, category) -> categoryPathName(category, byId, separator = " > ") }
     }
 
     fun exportAccounts(): Pair<String, Int> = transaction(database) {
@@ -238,9 +260,10 @@ class ExportRepository(
 
         val sb = StringBuilder()
         sb.appendLine("Name,Type,Icon,Color")
+        val paths = categoryPaths()
 
         categories.forEach { category ->
-            val name = escapeCsv(category[Categories.name])
+            val name = escapeCsv(paths.getValue(category[Categories.id].value.toLong()))
             val icon = escapeCsv(category[Categories.icon] ?: "")
             val color = escapeCsv(category[Categories.color] ?: "")
             sb.appendLine("$name,${category[Categories.type]},$icon,$color")
@@ -250,7 +273,7 @@ class ExportRepository(
     }
 
     fun exportBudgets(): Pair<String, Int> = transaction(database) {
-        val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
+        val categories = categoryPaths()
 
         // Query all budgets at once and sort in code
         val allBudgets = Budgets

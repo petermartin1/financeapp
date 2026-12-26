@@ -1,5 +1,8 @@
 package com.financeapp.data.repository
 
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.insert
+import com.financeapp.db.schema.PayeeAliases
 import com.financeapp.test.createTestDatabase
 import com.financeapp.test.clearAllTables
 import com.financeapp.domain.matching.PayeeMatcher
@@ -88,5 +91,24 @@ class ImportSimilarityResolutionTest {
         val byName = result.needsReview.associateBy { it.importedName }
         assertEquals("5812", byName.getValue("SQ *BLUE BOTTLE COFFEE").sic, "SIC should be surfaced on the review entry")
         assertEquals(null, byName.getValue("SOME UNKNOWN VENDOR").sic, "names without a SIC should stay null")
+    }
+
+    @Test
+    fun `a mapping remembered before accents were kept still resolves its name`() = runTest {
+        val cafe = payeeRepo.insertPayee(Payee(name = "Café Müller"))
+        transaction(database) { // as older versions stored it, accented letters dropped
+            PayeeAliases.insert {
+                it[aliasName] = "caf mller 12"
+                it[canonicalPayeeId] = cafe.toInt()
+                it[matchType] = "MANUAL"
+                it[createdAt] = 0L
+            }
+        }
+
+        val result = matchingRepo.resolvePayeeNames(listOf("CAFÉ MÜLLER 12", "スターバックス 12"), emptyList(), 0.75)
+
+        assertEquals(cafe, result.autoResolved.getValue("CAFÉ MÜLLER 12").payeeId)
+        assertEquals(cafe, matchingRepo.getAliasByName("Café Müller 12")?.canonicalPayeeId)
+        assertEquals(listOf("スターバックス 12"), result.needsReview.map { it.importedName })
     }
 }

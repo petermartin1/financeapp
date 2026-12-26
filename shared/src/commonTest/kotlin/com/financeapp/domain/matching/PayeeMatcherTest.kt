@@ -178,4 +178,21 @@ class PayeeMatcherTest {
             "'Amazon Prime' is a real Company Name, not a qualifier — its lines must still group"
         )
     }
+
+    // --- Names outside a-z ---
+
+    @Test
+    fun `different names in a non-Latin script don't match, the same one does`() {
+        val existing = payees("ローソン", "Магнит")
+        assertTrue(matcher.findSimilarPayees("スターバックス", existing).isEmpty())
+        assertTrue(matcher.findSimilarNames("スターバックス", listOf("ローソン")).isEmpty())
+        assertTrue(matchesName("ローソン 123", existing, "ローソン"))
+        assertTrue(matchesName("МАГНИТ", existing, "Магнит"))
+    }
+
+    @Test
+    fun `names with no letters or digits match nothing`() {
+        assertTrue(matcher.findSimilarPayees("***", payees("---", "Shop")).isEmpty())
+        assertTrue(matcher.findSimilarNames("***", listOf("---", "Shop")).isEmpty())
+    }
 }

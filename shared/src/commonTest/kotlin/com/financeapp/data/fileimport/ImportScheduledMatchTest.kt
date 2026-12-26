@@ -175,4 +175,16 @@ class ImportScheduledMatchTest {
         assertEquals(1, second.imported)
         assertEquals(2, stack.database.storedTransactions().size)
     }
+
+    @Test
+    fun `a cleared QIF row marks the schedule-posted entry it merges into as cleared`() = runTest {
+        val acct = account()
+        val landlord = stack.payeeRepository.insertPayee(Payee(name = "LANDLORD"))
+        schedulePosted(acct, landlord, -4_000_00, LocalDate(2024, 1, 1))
+
+        val summary = repo.importQifFile("!Type:Bank\nD01/02/2024\nT-4000.00\nCX\nPLANDLORD\n^\n", acct).getOrThrow()
+
+        assertEquals(1, summary.matchedScheduled)
+        assertEquals(-4_000_00L, stack.accountRepository.getReconciledBalance(acct))
+    }
 }

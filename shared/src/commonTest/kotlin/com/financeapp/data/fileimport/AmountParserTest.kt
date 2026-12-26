@@ -51,4 +51,30 @@ class AmountParserTest {
 
     @Test fun `blank is null`() = assertNull(AmountParser.parseToCents("   "))
     @Test fun `letters are null`() = assertNull(AmountParser.parseToCents("abc"))
+
+    // --- Letters and sizes that can't be read as money ---
+
+    @Test fun `an abbreviation with a dot is refused, not read as a decimal point`() =
+        assertNull(AmountParser.parseToCents("Rs. 500"))
+
+    @Test fun `an exponent is refused`() = assertNull(AmountParser.parseToCents("1.5E3"))
+
+    @Test fun `a debit or credit marker is refused rather than losing its sign`() {
+        assertNull(AmountParser.parseToCents("12.34 DR"))
+        assertNull(AmountParser.parseToCents("12.34 CR"))
+    }
+
+    @Test fun `an amount too large for cents is refused, not wrapped around`() {
+        assertNull(AmountParser.parseToCents("92233720368547759.00"))
+        assertEquals(Long.MAX_VALUE, AmountParser.parseToCents("92233720368547758.07"))
+    }
+
+    @Test fun `a typographic minus sign is negative`() = assertEquals(-5000L, AmountParser.parseToCents("\u221250.00"))
+
+    @Test fun `currency codes and symbols are still ignored`() {
+        assertEquals(123456L, AmountParser.parseToCents("USD 1,234.56"))
+        assertEquals(-123456L, AmountParser.parseToCents("-1.234,56 EUR"))
+        assertEquals(500L, AmountParser.parseToCents("US${'$'}5.00"))
+        assertEquals(123450L, AmountParser.parseToCents("1 234,50 kr"))
+    }
 }

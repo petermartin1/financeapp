@@ -368,6 +368,11 @@ fun PayeeMappingDialog(
                     currentIndex = currentIndex,
                     totalCount = unresolvedPayees.size,
                     canGoBack = currentIndex > 0,
+                    // An unfinished choice would be dropped silently; Skip is the way to not choose.
+                    canGoNext = when (mappingMode) {
+                        MappingMode.MAP_TO_EXISTING -> selectedPayeeId != 0L
+                        MappingMode.CREATE_NEW -> newPayeeName.isNotBlank()
+                    },
                     onPrevious = { saveDraft(); onPrevious() },
                     onSkip = onSkip,
                     onNext = {
@@ -858,6 +863,7 @@ private fun RecentlyCreatedPayeeItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagSelector(
     selectedTagIds: List<Long>,
@@ -880,12 +886,11 @@ private fun TagSelector(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                allTags.take(5).forEach { tag ->
+                allTags.forEach { tag ->
                     FilterChip(
                         selected = tag.id in selectedTagIds,
                         onClick = {
@@ -909,6 +914,7 @@ private fun PayeeMappingFooter(
     currentIndex: Int,
     totalCount: Int,
     canGoBack: Boolean,
+    canGoNext: Boolean,
     onPrevious: () -> Unit,
     onSkip: () -> Unit,
     onNext: () -> Unit,
@@ -938,7 +944,7 @@ private fun PayeeMappingFooter(
         }
 
         // Next/Import button
-        Button(onClick = onNext) {
+        Button(onClick = onNext, enabled = canGoNext) {
             Text(if (isLastPayee) "Import" else "Next")
             if (!isLastPayee) {
                 Spacer(modifier = Modifier.width(4.dp))

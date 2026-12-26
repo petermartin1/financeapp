@@ -162,4 +162,27 @@ class ImportViewModelInvestmentTest {
         assertEquals(20.0, holding.shares, 1e-9)
         assertEquals(1501_00L, holding.costBasis)
     }
+
+    @Test
+    fun `an account with bank and brokerage rows imports both, reviewing the bank rows' payees`() = runTest(dispatcher) {
+        open()
+        vm.selectFormat(ImportFormat.QIF)
+        val qif = "!Account\nNBroker\nTInvst\n^\n!Type:Bank\nD01/02/2024\nT500.00\nPEmployer\n^\nD13/45/2024\nT1.00\nPBad\n^\n" +
+            "!Type:Invst\nD01/05/2024\nNBuy\nYAAPL\nQ1\nT150.00\n^\n"
+        vm.previewFile(qif)
+        advanceUntilIdle()
+
+        vm.confirmImport()
+        advanceUntilIdle()
+        assertEquals(PayeeMappingStep.Reviewing, state.payeeMappingStep)
+        vm.skipAllPayees()
+        advanceUntilIdle()
+
+        assertNull(state.error)
+        assertEquals(listOf(500_00L, -150_00L), stack.database.storedTransactions().map { it.amount })
+        val summary = state.lastImportSummary!!
+        assertEquals(listOf(3, 2, 1), listOf(summary.totalInFile, summary.imported, summary.errors))
+        assertEquals(emptyList(), state.previewInvestmentTransactions)
+        assertEquals(emptyList(), state.previewTransactions)
+    }
 }

@@ -770,4 +770,30 @@ class ImportViewModelTest {
         assertEquals(listOf("Second"), state.previewTransactions.map { it.name })
         assertNull(state.error)
     }
+
+    @Test
+    fun `skipping gives rows of an existing payee that payee's default category`() = runTest(dispatcher) {
+        val fuel = category("Gas & Fuel")
+        stack.payeeRepository.insertPayee(Payee(name = "Shell", defaultCategoryId = fuel))
+        reviewOf("SHELL" to "-40.00", "Zoo" to "-5.00")
+
+        vm.skipPayee()
+        vm.skipPayee()
+        advanceUntilIdle()
+
+        assertEquals(listOf(fuel, null), stack.database.storedTransactions().map { it.categoryId })
+    }
+
+    @Test
+    fun `skip all gives rows of existing payees their default category`() = runTest(dispatcher) {
+        val fuel = category("Gas & Fuel")
+        stack.payeeRepository.insertPayee(Payee(name = "Shell", defaultCategoryId = fuel))
+        reviewOf("Shell" to "-40.00", "Zoo" to "-5.00")
+
+        vm.skipAllPayees()
+        advanceUntilIdle()
+
+        assertEquals(listOf(fuel, null), stack.database.storedTransactions().map { it.categoryId })
+        assertEquals(listOf("Shell", "Zoo"), stack.database.payeeNames())
+    }
 }

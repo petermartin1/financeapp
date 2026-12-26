@@ -140,14 +140,15 @@ class PayeeMappingDialogUiTest {
     }
 
     @Test
-    fun `a blank new payee name is not saved but the review still moves on`() {
+    fun `a blank new payee name must be filled in, or the name skipped, to move on`() {
         show(listOf(unresolved("X")))
         compose.onNode(hasText("Payee Name")).performTextClearance()
 
-        compose.onNodeWithText("Import").performClick()
+        compose.onNodeWithText("Import").assertIsNotEnabled().performClick()
+        assertEquals(emptyList(), events)
 
-        assertEquals(emptyList(), createdPayees)
-        assertEquals(listOf("next"), events)
+        compose.onNodeWithText("Skip").performClick()
+        assertEquals(listOf("skip"), events)
     }
 
     @Test
@@ -187,15 +188,20 @@ class PayeeMappingDialogUiTest {
     }
 
     @Test
-    fun `map-to-existing with nothing picked saves no mapping`() {
+    fun `map-to-existing needs a payee picked to move on`() {
         show(listOf(unresolved("MYSTERY")))
 
         mapToExistingRadio().performClick()
         scrollTo("Choose an existing payee:").assertIsDisplayed()
+        compose.onNodeWithText("Import").assertIsNotEnabled().performClick()
+        assertEquals(emptyList(), events)
+
+        scrollTo("Search all payees").performTextInput("Kroger F")
+        compose.onNodeWithText("Import").assertIsNotEnabled()
+        compose.onNodeWithText("Kroger Fuel").performClick()
         compose.onNodeWithText("Import").performClick()
 
-        assertEquals(emptyList(), mapped)
-        assertEquals(emptyList(), createdPayees)
+        assertEquals(6L, mapped.single().payeeId)
         assertEquals(listOf("next"), events)
     }
 
@@ -306,5 +312,17 @@ class PayeeMappingDialogUiTest {
         compose.onNodeWithText("Previous").performClick()
 
         compose.onNode(hasText("Blue Bottle")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `every tag can be chosen, however many there are`() {
+        val tags = (1L..30L).map { Tag(id = it, name = "Long tag name $it", color = null) } + Tag(id = 99, name = "Vacation", color = null)
+        show(listOf(unresolved("DELTA AIR")), tags = tags)
+
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Remember this mapping for future imports"))
+        compose.onNodeWithText("Vacation").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Import").performClick()
+
+        assertEquals(listOf(99L), createdPayees.single().tagIds)
     }
 }

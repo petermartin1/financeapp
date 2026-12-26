@@ -140,9 +140,10 @@ val sharedModule = module {
     // plus bundled cold-start knowledge. No table, no migration.
     single {
         val transactionRepository = get<TransactionRepository>()
-        CategoryModelStore(trainingData = {
-            trainingSamples(transactionRepository.getAllTransactionsWithDetails().first())
-        })
+        CategoryModelStore(
+            trainingData = { trainingSamples(transactionRepository.getAllTransactionsWithDetails().first()) },
+            dataVersion = { transactionRepository.transactionChanges.first() }
+        )
     }
     single { CategoryPredictionService(get()) }
     single {

@@ -548,4 +548,165 @@ class ImportRepositoryIntegrationTest {
         assertEquals(1, stack.database.storedTransactions().size) // the rows were committed
         assertEquals(1, result.getOrNull()?.imported, "import reported as failed: ${result.exceptionOrNull()}")
     }
+
+    // --- nothing is lost to long text, mixed files, blank ids or old readings ---
+
+    @Test
+    fun `a QIF account with bank and brokerage rows imports both`() = runTest {
+        val acct = account("Brokerage")
+        val file = "!Account\nNBroker\nTInvst\n^\n!Type:Bank\nD01/02/2024\nT500.00\nPDeposit\n^\nD13/45/2024\nT1.00\nPBad\n^\n" +
+            "!Type:Invst\nD01/05/2024\nNBuy\nYAAPL\nQ1\nT150.00\n^\n"
+
+        val first = repo.importQifFile(file, acct).getOrThrow()
+        val again = repo.importQifFile(file, acct).getOrThrow()
+
+        assertEquals(listOf(50_000L, -15_000L), stack.database.storedTransactions().map { it.amount })
+        assertEquals(ImportSummary(totalInFile = 3, imported = 2, duplicates = 0, errors = 1), first)
+        assertEquals(ImportSummary(totalInFile = 3, imported = 0, duplicates = 2, errors = 1), again)
+    }
+
+    @Test
+    fun `a synced statement that also has a brokerage account says its rows were left out`() = runTest {
+        val acct = account()
+        val brokerage = com.financeapp.test.InvestmentOfxSamples.statement(
+            com.financeapp.test.InvestmentOfxSamples.cash("C1", "20240102", "5000.00", "Deposit")
+        )
+        val invBlock = brokerage.substring(brokerage.indexOf("<OFX>") + 5)
+        val file = ofx(trn("F1", "-5.00", "SHOP")).replace("</OFX>", invBlock)
+
+        val summary = repo.importOfxFileUnattended(file, acct).getOrThrow()
+
+        assertEquals(listOf(-500L), stack.database.storedTransactions().map { it.amount })
+        assertEquals(1, summary.errors)
+        assertTrue(summary.notApplied.single().contains("brokerage"), summary.notApplied.toString())
+    }
+
+    @Test
+    fun `a long security name doesn't stop the import`() = runTest {
+        val acct = account("Brokerage")
+        val name = "Vanguard Total Stock Market Index"
+        val file = "!Type:Invst\nD01/05/2024\nNBuy\nY$name\nQ10\nT150.00\n^\nD01/06/2024\nNSell\nY$name\nQ4\nT80.00\n^\n"
+
+        val summary = repo.importQifFile(file, acct).getOrThrow()
+
+        assertEquals(2, summary.imported)
+        val holding = stack.investmentRepository.getHoldingsByAccount(acct).first().single()
+        assertEquals(6.0, holding.shares)
+        assertEquals(name, holding.name)
+    }
+
+    @Test
+    fun `a very long description is kept, with its payee name cut to what fits`() = runTest {
+        val acct = account()
+        val note = "Dinner " + "x".repeat(270)
+        val huge = "Huge " + "y".repeat(1100)
+
+        val summary = repo.importPreviewedTransactions(
+            listOf(txn("F1", note, -100), txn("F2", note, -200), txn("F3", huge, -300)), acct
+        ).getOrThrow()
+
+        assertEquals(3, summary.imported)
+        val rows = stack.database.storedTransactions()
+        assertEquals(listOf(note.take(255), note.take(255), huge.take(255)), rows.map { it.payeeName })
+        assertEquals(note, rows.first().importedName)
+        assertEquals(huge, rows.last().memo, "text that doesn't fit the imported name is kept in the memo")
+        assertEquals(3, repo.importPreviewedTransactions(listOf(txn("F1", note, -100), txn("F2", note, -200), txn("F3", huge, -300)), acct).getOrThrow().duplicates)
+    }
+
+    @Test
+    fun `a remembered mapping for a very long description is saved and found again`() = runTest {
+        val acct = account()
+        val note = "Dinner " + "x".repeat(270)
+        val mapping = PayeeMapping(importedName = note, resolvedPayeeId = null, createNew = true, newPayeeName = "Venmo", rememberMapping = true)
+
+        repo.importWithMappings(listOf(txn("F1", note, -100)), acct, mapOf(note to mapping)).getOrThrow()
+
+        assertEquals(setOf(note), repo.analyzeImportPayees(listOf(txn("F2", note, -200))).getOrThrow().autoResolved.keys)
+    }
+
+    @Test
+    fun `every row with an empty FITID imports, once`() = runTest {
+        val acct = account()
+        val file = ofx(trn("", "-1.00", "A"), trn("", "-2.00", "B"), trn("", "-2.00", "B"))
+
+        assertEquals(3, repo.importOfxFile(file, acct).getOrThrow().imported)
+        assertEquals(3, repo.importOfxFile(file, acct).getOrThrow().duplicates)
+        assertEquals(3, stack.database.storedTransactions().size)
+    }
+
+    @Test
+    fun `the one empty-FITID row an older version stored is still found as a duplicate`() = runTest {
+        val acct = account()
+        repo.importPreviewedTransactions(listOf(txn("", "A", -100)), acct).getOrThrow()
+
+        val summary = repo.importOfxFile(ofx(trn("", "-1.00", "A"), trn("", "-2.00", "B")), acct).getOrThrow()
+
+        assertEquals(1, summary.imported)
+        assertEquals(1, summary.duplicates)
+        assertEquals(listOf(-100L, -200L), stack.database.storedTransactions().map { it.amount })
+    }
+
+    @Test
+    fun `rows stored when quotes and accents were misread are still found as duplicates`() = runTest {
+        val acct = account()
+        val config = CsvImportConfig(dateColumn = 0, amountColumn = 1, descriptionColumn = 2)
+        // What older versions read: stray quotes dropped, and Windows-1252 accents as replacement marks.
+        repo.importCsvFile("h\n01/02/2024,-1.00,A 5 pipe 3 long\n01/02/2024,-2.00,CAF\uFFFD\n", acct, config).getOrThrow()
+
+        val summary = repo.importCsvFile("h\n01/02/2024,-1.00,A 5\" pipe 3\" long\n01/02/2024,-2.00,CAF\u00C9\n", acct, config).getOrThrow()
+
+        assertEquals(2, summary.duplicates)
+        assertEquals(0, summary.imported)
+    }
+
+    @Test
+    fun `brokerage rows stored with misread accents are still found as duplicates`() = runTest {
+        val acct = account("Brokerage")
+        fun file(name: String) = "!Type:Invst\nD01/05/2024\nNBuyX\nY$name\nQ1\nT150.00\n^\n"
+        repo.importQifFile(file("Soci\uFFFDt\uFFFD"), acct).getOrThrow()
+
+        val again = repo.importQifFile(file("Soci\u00E9t\u00E9"), acct).getOrThrow()
+
+        assertEquals(0, again.imported)
+        assertEquals(2, again.duplicates)
+    }
+
+    // --- QIF check numbers and cleared marks ---
+
+    @Test
+    fun `a QIF row with a code or a check number keeps its payee and category`() = runTest {
+        val acct = account()
+        val utilities = stack.categoryRepository.insertCategory(Category(name = "Utilities", type = CategoryType.EXPENSE))
+        repo.importQifFile(
+            "!Type:Bank\nD01/15/2024\nT-9.00\nNEFT\nPElectric Co\nLUtilities\n^\nD01/16/2024\nT-8.00\nN1001\nPLandlord\n^\n", acct
+        ).getOrThrow()
+
+        val rows = stack.database.storedTransactions()
+        assertEquals(listOf("Electric Co", "Landlord"), rows.map { it.payeeName })
+        assertEquals(utilities, rows.first().categoryId)
+        assertEquals("1001", rows.last().checkNumber)
+    }
+
+    @Test
+    fun `QIF cleared and reconciled marks are stored`() = runTest {
+        val acct = account()
+        val marks = listOf("", "C*\n", "Cc\n", "CX\n", "CR\n")
+        repo.importQifFile(marks.withIndex().joinToString("", "!Type:Bank\n") { (i, mark) ->
+            "D01/15/2024\nT-${i + 1}.00\n${mark}PShop\n^\n"
+        }, acct).getOrThrow()
+
+        assertEquals(-14_00L, stack.accountRepository.getClearedBalance(acct))
+        assertEquals(-9_00L, stack.accountRepository.getReconciledBalance(acct))
+    }
+
+    @Test
+    fun `a check number or SIC code too long for its column doesn't fail the import`() = runTest {
+        val acct = account()
+        val long = "9".repeat(60)
+
+        repo.importPreviewedTransactions(listOf(txn("F1", "Shop", -100).copy(checkNumber = long, sic = long)), acct).getOrThrow()
+
+        val row = stack.database.storedTransactions().single()
+        assertEquals(long.take(50), row.checkNumber)
+    }
 }

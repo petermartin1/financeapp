@@ -21,7 +21,7 @@ class OfxParserTest {
         val content = stmt(
             "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240105<TRNAMT>-10.00<FITID>A1<NAME>COFFEE</STMTTRN>",
             "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240106<TRNAMT>abc<FITID>A2<NAME>BAD AMOUNT</STMTTRN>",
-            "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240107<TRNAMT>-3.00<NAME>NO FITID</STMTTRN>"
+            "<STMTTRN><TRNTYPE>DEBIT<TRNAMT>-3.00<FITID>A3<NAME>NO DATE</STMTTRN>"
         )
 
         val result = parser.parse(content).getOrThrow()

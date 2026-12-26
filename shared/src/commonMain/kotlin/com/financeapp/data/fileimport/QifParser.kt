@@ -80,7 +80,7 @@ class QifParser {
      */
     fun parseSections(content: String): Result<List<AccountSection>> {
         return try {
-            val lines = content.lines()
+            val lines = content.removePrefix("\uFEFF").lines()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
 
@@ -157,7 +157,7 @@ class QifParser {
                     continue
                 }
                 when {
-                    line.startsWith("!Type:") -> {
+                    line.startsWith("!Type:", ignoreCase = true) -> {
                         // Section header: only some sections hold transactions.
                         if (inAccountHeader && headerAccountName != null) {
                             // An account header whose entry wasn't closed with ^ still names the account.
@@ -165,7 +165,7 @@ class QifParser {
                             headerAccountName = null
                         }
                         inAccountHeader = false
-                        val type = line.substringAfter("!Type:").trim().lowercase()
+                        val type = line.substringAfter(':').trim().lowercase()
                         inTransactionSection = type !in NON_TRANSACTION_TYPES
                         inInvestmentSection = type == "invst"
                         inSecuritySection = type == "security"
@@ -271,6 +271,8 @@ class QifParser {
         val rows = mutableListOf<ImportedInvestmentTransaction>()
         var unreadable = 0
         val occurrences = mutableMapOf<String, Int>()
+        // The same row's id as older versions misread it, when that differs.
+        val oldOccurrences = mutableMapOf<String, Int>()
         for (record in records) {
             val date = record.date
             val amount = record.amountU ?: record.amountT
@@ -285,7 +287,16 @@ class QifParser {
             val occurrence = occurrences.getOrElse(key) { 0 }
             occurrences[key] = occurrence + 1
             val fitId = ImportFitId.generate("QIFINV", date, keyAmount, keyName, record.memo, occurrence)
-            converted.forEachIndexed { i, row -> rows += row.copy(fitId = if (i == 0) fitId else fitId + TRANSFER_SUFFIX) }
+            val oldName = misreadAsUtf8(keyName)
+            val oldMemo = record.memo?.let(::misreadAsUtf8)
+            val oldKey = ImportFitId.contentKey(date, keyAmount, oldName, oldMemo)
+            val oldOccurrence = oldOccurrences.getOrElse(oldKey) { 0 }
+            oldOccurrences[oldKey] = oldOccurrence + 1
+            val oldId = if (oldKey == key) null else ImportFitId.generate("QIFINV", date, keyAmount, oldName, oldMemo, oldOccurrence)
+            converted.forEachIndexed { i, row ->
+                val suffix = if (i == 0) "" else TRANSFER_SUFFIX
+                rows += row.copy(fitId = fitId + suffix, legacyFitId = oldId?.plus(suffix))
+            }
         }
         return rows to unreadable
     }
@@ -334,8 +345,8 @@ class QifParser {
             val isTransfer = raw.endsWith("x") && raw !in setOf("xin", "xout")
             val base = if (isTransfer) raw.dropLast(1) else raw
             val amount = (amountU ?: amountT)?.let { kotlin.math.abs(it) }
-            val name = security
-            val symbol = name?.let { symbolsByName[it.lowercase()] ?: it }
+            val name = security?.take(MAX_SECURITY_NAME_LENGTH)
+            val symbol = security?.let { symbolFor(symbolsByName[it.lowercase()] ?: it) }
             val other = transferAccount ?: "another account"
 
             fun row(action: InvestmentAction, cents: Long, shares: Double = 0.0, incomeType: String? = null, text: String? = memo) =
@@ -433,7 +444,11 @@ class QifParser {
             val d = date ?: return null
             // Prefer U (higher precision) over T when both are present
             val a = amountU ?: amountT ?: return null
-            val name = payee ?: memo ?: "Unknown"
+            val payeeGiven = !payee.isNullOrBlank()
+            val name = payee?.ifBlank { null } ?: memo?.ifBlank { null } ?: "Unknown"
+            // Quicken marks a cleared row "*" or "c", and a reconciled one "X" or "R".
+            val mark = cleared?.lowercase()
+            val isReconciled = mark == "x" || mark == "r"
 
             val type = if (a >= 0) TransactionType.CREDIT else TransactionType.DEBIT
 
@@ -441,11 +456,17 @@ class QifParser {
                 date = d,
                 amount = a,
                 name = name,
-                memo = if (payee != null) memo else null,
+                memo = if (payeeGiven) memo else null,
                 checkNumber = checkNumber,
                 type = type,
                 splits = splits.toList(),
-                category = category?.ifEmpty { null }
+                category = category?.ifEmpty { null },
+                payeeGiven = payeeGiven,
+                isCleared = isReconciled || mark == "*" || mark == "c",
+                isReconciled = isReconciled,
+                // Blank lines used to count as text; the id is still derived from them.
+                idName = payee ?: memo ?: "Unknown",
+                idMemo = if (payee != null) memo else null
             )
         }
     }

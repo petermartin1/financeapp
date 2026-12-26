@@ -10,20 +10,37 @@ import kotlin.math.min
  */
 class PayeeMatcher {
 
+    private companion object {
+        const val MAX_ALIAS_LENGTH = 255
+    }
+
     /**
      * Normalize a payee name for comparison
      * - Convert to lowercase
      * - Trim whitespace
-     * - Remove special characters except spaces
+     * - Remove special characters except spaces, keeping the letters and digits of every script
      * - Collapse multiple spaces to single space
+     * - Cut to what an alias can hold (its column's size)
      */
-    fun normalize(name: String): String {
-        return name
-            .lowercase()
-            .trim()
-            .replace(Regex("[^a-z0-9 ]"), "")
-            .replace(Regex("\\s+"), " ")
+    fun normalize(name: String): String = normalizeDropping(name, notLetterOrDigit)
+
+    /**
+     * The form [normalize] gave before it kept accented letters ("café" as "caf"), which aliases
+     * saved then are stored under. Null when it is the same, or when the name isn't in Latin
+     * letters, since nothing that identifies it was left.
+     */
+    fun legacyNormalize(name: String): String? {
+        if (name.any { it.isLetter() && Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN }) return null
+        return normalizeDropping(name, notAscii).takeIf { it.isNotBlank() && it != normalize(name) }
     }
+
+    private fun normalizeDropping(name: String, dropped: Regex): String =
+        name.lowercase().trim().replace(dropped, "").replace(whitespace, " ").take(MAX_ALIAS_LENGTH)
+
+    // Marks (\p{M}) are part of the letters in scripts such as Hindi and Thai.
+    private val notLetterOrDigit = Regex("[^\\p{L}\\p{M}\\p{N} ]")
+    private val notAscii = Regex("[^a-z0-9 ]")
+    private val whitespace = Regex("\\s+")
 
     /**
      * Generic "Bank Action Prefix" tokens that banks prepend to ACH/EFT lines ahead of the real
@@ -76,10 +93,12 @@ class PayeeMatcher {
         threshold: Double = 0.75
     ): List<PayeeMatch> {
         val normalizedImported = comparableName(importedName)
+        if (normalizedImported.isBlank()) return emptyList() // nothing to compare
         val matches = mutableListOf<PayeeMatch>()
 
         for (payee in existingPayees) {
             val normalizedPayee = comparableName(payee.name)
+            if (normalizedPayee.isBlank()) continue
 
             // Check exact match
             if (normalizedImported == normalizedPayee) {
@@ -149,10 +168,12 @@ class PayeeMatcher {
         threshold: Double = 0.75
     ): List<String> {
         val normalizedTarget = comparableName(targetName)
+        if (normalizedTarget.isBlank()) return emptyList()
         val similarities = mutableListOf<Pair<String, Double>>()
 
         for (candidateName in candidateNames) {
             val normalizedCandidate = comparableName(candidateName)
+            if (normalizedCandidate.isBlank()) continue
 
             // Check exact match
             if (normalizedTarget == normalizedCandidate) {
