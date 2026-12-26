@@ -8,13 +8,15 @@ import com.financeapp.db.schema.TransactionTemplates
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeWithStats
+import com.financeapp.domain.model.SubscriptionStatus
 import com.financeapp.domain.repository.PayeeRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
@@ -25,10 +27,11 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 class PayeeRepositoryImpl(
     private val database: Database,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    // Called after writes that rewrite transaction rows (delete/merge), so transaction-derived
-    // views refresh instead of showing stale names/categories (M18). Wired to
-    // TransactionRepository.notifyTransactionsChanged in Koin.
-    private val onTransactionsChanged: () -> Unit = {}
+    // Called after a rename, delete or merge, so views that show or reference payees (the register,
+    // schedules, templates, subscriptions) refresh instead of going stale (M18). Wired in Koin.
+    private val onTransactionsChanged: () -> Unit = {},
+    // Transaction counts are derived from transactions, so they recompute when those change.
+    private val transactionChanges: Flow<Long> = flowOf(0L)
 ) : PayeeRepository {
 
     // Trigger for reactive payee updates
@@ -50,7 +53,7 @@ class PayeeRepositoryImpl(
         }
 
     override fun getPayeesWithStats(): Flow<List<PayeeWithStats>> =
-        payeeRefreshTrigger.map { _ ->
+        combine(payeeRefreshTrigger, transactionChanges) { _, _ -> }.map { _ ->
             withContext(ioDispatcher) {
                 transaction(database) {
                     val transactionCount = Transactions.id.count()
@@ -141,6 +144,7 @@ class PayeeRepositoryImpl(
             }
         }
         notifyPayeesChanged()
+        onTransactionsChanged()
     }
 
     override suspend fun deletePayee(id: Long): Unit = withContext(ioDispatcher) {
@@ -215,20 +219,37 @@ internal fun mergePayeeRows(sourceId: Int, targetId: Int) {
     PayeeAliases.update({ PayeeAliases.canonicalPayeeId eq sourceId }) {
         it[canonicalPayeeId] = targetId
     }
-    // Detected subscriptions FK-reference the payee and are keyed "payee:<id>". If the target
-    // already has one, it wins and the source's row is dropped; otherwise the source's row is
-    // re-keyed onto the target so the user's confirm/dismiss/bridge state survives the merge.
-    val targetHasSubscription = DetectedSubscriptions
-        .selectAll().where { DetectedSubscriptions.payeeId eq targetId }
-        .any()
-    if (targetHasSubscription) {
-        DetectedSubscriptions.deleteWhere { DetectedSubscriptions.payeeId eq sourceId }
-    } else {
-        DetectedSubscriptions.update({ DetectedSubscriptions.payeeId eq sourceId }) {
-            it[payeeId] = targetId
-            it[matchKey] = "payee:$targetId"
-        }
+    mergeSubscriptions(sourceId, targetId)
+    // The target keeps its own default category, or takes the source's if it has none.
+    Payees.selectAll().where { Payees.id eq sourceId }.singleOrNull()?.get(Payees.defaultCategoryId)?.let { category ->
+        Payees.update({ (Payees.id eq targetId) and Payees.defaultCategoryId.isNull() }) { it[defaultCategoryId] = category }
     }
     // Delete source payee
     Payees.deleteWhere { Payees.id eq sourceId }
+}
+
+/**
+ * Detected subscriptions FK-reference the payee and are keyed "payee:<id>", so one survives. The
+ * user's own choice wins (confirmed, then dismissed, then not reviewed), the target's on a tie, and
+ * a schedule made from the dropped one stays linked so it isn't created twice.
+ */
+private fun mergeSubscriptions(sourceId: Int, targetId: Int) {
+    val rows = DetectedSubscriptions.selectAll()
+        .where { DetectedSubscriptions.payeeId inList listOf(sourceId, targetId) }
+        .sortedByDescending { it[DetectedSubscriptions.payeeId]?.value == targetId }
+    val keep = rows.maxByOrNull {
+        when (it[DetectedSubscriptions.status]) {
+            SubscriptionStatus.CONFIRMED.name -> 2
+            SubscriptionStatus.DISMISSED.name -> 1
+            else -> 0
+        }
+    } ?: return
+    val dropped = rows.filter { it[DetectedSubscriptions.id] != keep[DetectedSubscriptions.id] }
+    dropped.forEach { row -> DetectedSubscriptions.deleteWhere { DetectedSubscriptions.id eq row[DetectedSubscriptions.id] } }
+    DetectedSubscriptions.update({ DetectedSubscriptions.id eq keep[DetectedSubscriptions.id] }) {
+        it[payeeId] = targetId
+        it[matchKey] = "payee:$targetId"
+        it[scheduledTransactionId] = keep[scheduledTransactionId]
+            ?: dropped.firstNotNullOfOrNull { row -> row[scheduledTransactionId] }
+    }
 }
