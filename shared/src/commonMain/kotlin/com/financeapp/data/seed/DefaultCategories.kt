@@ -258,7 +258,6 @@ object DefaultCategories {
             type = CategoryType.EXPENSE,
             icon = "credit_card",
             subcategories = listOf(
-                SubcategoryDef("Credit Card Payment"),
                 SubcategoryDef("Personal Loan"),
                 SubcategoryDef("Other Debt")
             )
@@ -290,6 +289,12 @@ object DefaultCategories {
             name = "Account Transfer",
             type = CategoryType.TRANSFER,
             icon = "sync_alt"
+        ),
+        // Paying a tracked card moves money; the purchases on the card are the spending.
+        CategoryDef(
+            name = "Credit Card Payment",
+            type = CategoryType.TRANSFER,
+            icon = "credit_card"
         )
     )
 

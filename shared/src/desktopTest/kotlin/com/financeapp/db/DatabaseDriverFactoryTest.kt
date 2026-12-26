@@ -20,10 +20,13 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteAll
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
@@ -413,5 +416,49 @@ class DatabaseDriverFactoryTest {
         assertEquals(2, ids.size)
         assertEquals(1, ids.count { it == "F1" })
         assertTrue(runCatching { reopened.addRow("F1") }.isFailure, "duplicate import id accepted after reopening")
+    }
+
+    @Test
+    fun `an older database's built-in Credit Card Payment becomes a transfer category, once`() {
+        val marker = "2026-12-credit-card-payment-transfer"
+        class Ids(val builtIn: Int, val child: Int, val debt: Int, val own: Int, val topLevel: Int)
+        val ids = transaction(open()) {
+            SchemaMigrations.deleteWhere { SchemaMigrations.name eq marker }
+            fun category(n: String, parent: Int? = null) = Categories.insert {
+                it[Categories.name] = n; it[Categories.type] = "EXPENSE"; it[Categories.parentId] = parent
+            }[Categories.id].value
+            val debt = category("Debt Payments")
+            val builtIn = category("Credit Card Payment", debt)
+            val child = category("Visa", builtIn)
+            val own = category("Credit Card Payment", category("Business"))
+            val topLevel = category("Credit Card Payment")
+            val account = Accounts.insert {
+                it[Accounts.name] = "Checking"; it[Accounts.type] = "CHECKING"; it[Accounts.createdAt] = 0L; it[Accounts.updatedAt] = 0L
+            }[Accounts.id].value
+            Transactions.insert {
+                it[Transactions.accountId] = account; it[Transactions.date] = 0L; it[Transactions.amount] = -50_000L
+                it[Transactions.categoryId] = builtIn; it[Transactions.createdAt] = 0L; it[Transactions.updatedAt] = 0L
+            }
+            Budgets.insert {
+                it[Budgets.categoryId] = builtIn; it[Budgets.amount] = 50_000L; it[Budgets.year] = 2026; it[Budgets.month] = 1
+            }
+            Ids(builtIn, child, debt, own, topLevel)
+        }
+
+        val migrated = open()
+        fun Database.category(id: Int) = transaction(this) {
+            Categories.selectAll().where { Categories.id eq id }.single().let { it[Categories.type] to it[Categories.parentId]?.value }
+        }
+        assertEquals("TRANSFER" to null, migrated.category(ids.builtIn))
+        assertEquals("EXPENSE" to ids.debt, migrated.category(ids.child), "its own subcategory stays under an expense category")
+        assertEquals("EXPENSE", migrated.category(ids.own).first)
+        assertEquals("EXPENSE" to null, migrated.category(ids.topLevel))
+        transaction(migrated) {
+            assertEquals(ids.builtIn, Transactions.selectAll().single()[Transactions.categoryId]?.value)
+            assertEquals(ids.builtIn, Budgets.selectAll().single()[Budgets.categoryId].value)
+            // Put it back by hand: a second launch must leave it alone.
+            Categories.update({ Categories.id eq ids.builtIn }) { it[Categories.type] = "EXPENSE"; it[Categories.parentId] = ids.debt }
+        }
+        assertEquals("EXPENSE" to ids.debt, open().category(ids.builtIn))
     }
 }

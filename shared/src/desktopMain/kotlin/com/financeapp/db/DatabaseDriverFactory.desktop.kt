@@ -233,6 +233,9 @@ actual class DatabaseDriverFactory(
         // unknown (TODO 0.44b).
         LotDateUnknownMigration.run(db)
 
+        // One-time: the built-in Credit Card Payment category becomes a transfer category.
+        CreditCardPaymentMigration.run(db)
+
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns
         // We only need to create indexes for non-FK columns that are frequently queried
