@@ -55,6 +55,8 @@ data class TransactionWithDetails(
     val runningBalance: Long? = null,
     /** True when the transaction is divided into split lines (its own categoryId is then not the whole story). */
     val isSplit: Boolean = false,
+    /** The categories of its split lines, for searching. */
+    val splitCategoryNames: List<String> = emptyList(),
     /** True when the transaction has at least one attached file (TODO 5.1); the register shows a paperclip. */
     val hasAttachments: Boolean = false
 )

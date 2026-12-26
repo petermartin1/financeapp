@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.domain.matching.matchesSearch
 import com.financeapp.domain.model.SplitItem
 import com.financeapp.ui.supervisedViewModelScope
 import com.financeapp.ui.launchReporting
@@ -185,17 +186,7 @@ class TransactionsViewModel(
         splitCategoryIds: Map<Long, Set<Long>> = emptyMap()
     ): List<TransactionWithDetails> {
         return transactions.filter { txn ->
-            // Search query - check payee, category, memo, amount
-            val matchesSearch = if (filter.searchQuery.isBlank()) {
-                true
-            } else {
-                val query = filter.searchQuery.lowercase()
-                val payeeMatch = txn.payeeName?.lowercase()?.contains(query) == true
-                val categoryMatch = txn.categoryName?.lowercase()?.contains(query) == true
-                val memoMatch = txn.transaction.memo?.lowercase()?.contains(query) == true
-                val amountMatch = formatAmount(txn.transaction.amount).contains(query)
-                payeeMatch || categoryMatch || memoMatch || amountMatch
-            }
+            val matchesSearch = filter.searchQuery.isBlank() || txn.matchesSearch(filter.searchQuery)
 
             // Category filter
             val matchesCategory = filter.categoryId == null ||
@@ -237,13 +228,6 @@ class TransactionsViewModel(
             filter.maxAmount != null ||
             filter.startDate != null ||
             filter.endDate != null
-    }
-
-    private fun formatAmount(cents: Long): String {
-        val absCents = kotlin.math.abs(cents)
-        val wholeDollars = absCents / 100
-        val centsPart = absCents % 100
-        return "$wholeDollars.${centsPart.toString().padStart(2, '0')}"
     }
 
     fun addTransaction(

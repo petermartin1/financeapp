@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.domain.model.SplitItem
 import kotlinx.datetime.LocalDate
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
@@ -483,5 +484,22 @@ class TransactionsViewModelTest {
 
         assertEquals(listOf(-200L, -100L), transactionRepository.getTransactionsByAccount(testAccountId).first().map { it.amount }.sorted())
         assertTrue(transactionRepository.getTransactionsByAccount(other).first().isEmpty())
+    }
+
+    @Test
+    fun `the register search finds split-line categories and amounts typed with commas`() = runTest(timeout = 5.seconds) {
+        val groceries = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Groceries"))
+        val split = transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1_234_56))
+        tagRepository.setSplitsForTransaction(split, listOf(
+            SplitItem(transactionId = split, categoryId = groceries, amount = -1_000_00),
+            SplitItem(transactionId = split, categoryId = null, amount = -234_56)
+        ))
+        transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -500))
+        viewModel.loadTransactions(testAccountId)
+        for (query in listOf("groceries", "1,234.56")) {
+            viewModel.updateSearchQuery(query)
+            val state = waitForState { it.filter.searchQuery == query }
+            assertEquals(listOf(split), state.filteredTransactions.map { it.transaction.id }, query)
+        }
     }
 }
