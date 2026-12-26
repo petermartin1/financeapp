@@ -195,7 +195,9 @@ class DashboardScreenUiTest {
         compose.onNodeWithText("Grocer").assertExists()
         compose.onNodeWithText("Uncategorized").assertExists()
         compose.onNodeWithText("Split").assertExists()
-        assertEquals(2, compose.onAllNodesWithText("Unknown").fetchSemanticsNodes().size)
+        // No payee: the memo stands in, as in the register.
+        assertEquals(2, compose.onAllNodesWithText("Test transaction").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Unknown").assertDoesNotExist()
     }
 
     @Test
@@ -336,5 +338,21 @@ class DashboardScreenUiTest {
         show()
         scrollTo("Spending This Month")
         compose.onNodeWithContentDescription("Rent share of spending").assertExists()
+    }
+
+    @Test
+    fun `budget widget warns when last month's overspend leaves less than nothing`() {
+        val checking = account("Checking")
+        val food = expense("Food")
+        val last = LocalDate(today.year, today.monthNumber, 1).minus(1, DateTimeUnit.MONTH)
+        runBlocking {
+            budgets.insertOrUpdateBudget(Budget(0, food, 300_00, last.year, last.monthNumber, rollover = true))
+            budgets.insertOrUpdateBudget(Budget(0, food, 300_00, today.year, today.monthNumber, rollover = true))
+        }
+        txn(checking, -700_00, categoryId = food, date = last)
+        show()
+        scrollTo("Monthly Budget")
+        compose.onNodeWithText("Overspent by $100.00").assertExists()
+        compose.onNodeWithText("No budget set").assertDoesNotExist()
     }
 }

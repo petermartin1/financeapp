@@ -8,6 +8,7 @@ import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.TransactionAttachments
+import com.financeapp.db.schema.Tags
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.AmountEditContext
@@ -74,7 +75,7 @@ class TransactionRepositoryImpl(
                     // Fetch lookup tables once
                     val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                     val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
-                    val splitIds = splitTransactionIds()
+                    val splits = splitCategoryNames()
                     val attachedIds = attachedTransactionIds()
                     val accountName = Accounts.selectAll().where { Accounts.id eq accountId.toInt() }
                         .singleOrNull()
@@ -87,7 +88,8 @@ class TransactionRepositoryImpl(
                             payeeName = txn.payeeId?.let { payees[it] },
                             categoryName = txn.categoryId?.let { categories[it] },
                             accountName = accountName,
-                            isSplit = txn.id in splitIds,
+                            isSplit = txn.id in splits,
+                            splitCategoryNames = splits[txn.id].orEmpty(),
                             hasAttachments = txn.id in attachedIds
                         )
                     }
@@ -108,7 +110,7 @@ class TransactionRepositoryImpl(
                     // Fetch lookup tables once
                     val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                     val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
-                    val splitIds = splitTransactionIds()
+                    val splits = splitCategoryNames()
                     val attachedIds = attachedTransactionIds()
                     val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
@@ -119,7 +121,8 @@ class TransactionRepositoryImpl(
                             payeeName = txn.payeeId?.let { payees[it] },
                             categoryName = txn.categoryId?.let { categories[it] },
                             accountName = accounts[txn.accountId] ?: "",
-                            isSplit = txn.id in splitIds,
+                            isSplit = txn.id in splits,
+                            splitCategoryNames = splits[txn.id].orEmpty(),
                             hasAttachments = txn.id in attachedIds
                         )
                     }
@@ -160,7 +163,7 @@ class TransactionRepositoryImpl(
 
                 val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
                 val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
-                val splitIds = splitTransactionIds()
+                val splits = splitCategoryNames()
                 val attachedIds = attachedTransactionIds()
                 val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
@@ -170,7 +173,8 @@ class TransactionRepositoryImpl(
                         payeeName = txn.payeeId?.let { payees[it] },
                         categoryName = txn.categoryId?.let { categories[it] },
                         accountName = accounts[txn.accountId] ?: "",
-                        isSplit = txn.id in splitIds,
+                        isSplit = txn.id in splits,
+                        splitCategoryNames = splits[txn.id].orEmpty(),
                         hasAttachments = txn.id in attachedIds
                     )
                 }
@@ -446,6 +450,62 @@ class TransactionRepositoryImpl(
     private fun accountName(accountId: Int): String? =
         Accounts.selectAll().where { Accounts.id eq accountId }.singleOrNull()?.get(Accounts.name)
 
+    override suspend fun getReconciledTransferSides(ids: List<Long>): Set<Long> = withContext(ioDispatcher) {
+        org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+            val otherSides = Transactions.select(Transactions.transferId)
+                .where { (Transactions.id inList ids.map { it.toInt() }) and Transactions.transferId.isNotNull() }
+                .mapNotNull { it[Transactions.transferId]?.value }
+            Transactions.select(Transactions.id)
+                .where { (Transactions.id inList otherSides) and (Transactions.isReconciled eq true) }
+                .map { it[Transactions.id].value.toLong() }
+                .toSet()
+        }
+    }
+
+    override suspend fun setCategory(ids: List<Long>, categoryId: Long?): Int {
+        val changed = withContext(ioDispatcher) {
+            org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+                require(categoryId == null || Categories.selectAll().where { Categories.id eq categoryId.toInt() }.any()) {
+                    "That category no longer exists"
+                }
+                val txnIds = ids.map { it.toInt() }
+                val splitIds = SplitItems.select(SplitItems.transactionId)
+                    .where { SplitItems.transactionId inList txnIds }
+                    .map { it[SplitItems.transactionId].value }
+                    .toSet()
+                val now = Clock.System.now().toEpochMilliseconds()
+                Transactions.update({ Transactions.id inList (txnIds - splitIds) }) {
+                    it[Transactions.categoryId] = categoryId?.toInt()
+                    it[updatedAt] = now
+                }
+            }
+        }
+        notifyTransactionsChanged()
+        return changed
+    }
+
+    override suspend fun addTags(ids: List<Long>, tagIds: List<Long>) {
+        withContext(ioDispatcher) {
+            org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+                // Rows and tags deleted meanwhile are skipped; the foreign keys would reject them.
+                val txnIds = Transactions.select(Transactions.id)
+                    .where { Transactions.id inList ids.map { it.toInt() } }.map { it[Transactions.id].value }
+                val liveTags = Tags.select(Tags.id).where { Tags.id inList tagIds.map { it.toInt() } }.map { it[Tags.id].value }
+                val existing = TransactionTags.selectAll()
+                    .where { TransactionTags.transactionId inList txnIds }
+                    .map { it[TransactionTags.transactionId].value to it[TransactionTags.tagId].value }
+                    .toSet()
+                for (txnId in txnIds) for (newTag in liveTags) {
+                    if (txnId to newTag !in existing) TransactionTags.insert {
+                        it[transactionId] = txnId
+                        it[tagId] = newTag
+                    }
+                }
+            }
+        }
+        notifyTransactionsChanged()
+    }
+
     override suspend fun deleteTransaction(id: Long): Unit = withContext(ioDispatcher) {
         org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
             val txn = Transactions.selectAll()
@@ -499,7 +559,7 @@ class TransactionRepositoryImpl(
             // Fetch lookup tables
             val payees = Payees.selectAll().associate { it[Payees.id].value.toLong() to it[Payees.name] }
             val categories = Categories.selectAll().associate { it[Categories.id].value.toLong() to it[Categories.name] }
-            val splitIds = splitTransactionIds()
+            val splits = splitCategoryNames()
             val attachedIds = attachedTransactionIds()
             val accounts = Accounts.selectAll().associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
 
@@ -513,7 +573,8 @@ class TransactionRepositoryImpl(
                     payeeName = payeeName,
                     categoryName = categoryName,
                     accountName = accountName,
-                    isSplit = txn.id in splitIds,
+                    isSplit = txn.id in splits,
+                    splitCategoryNames = splits[txn.id].orEmpty(),
                     hasAttachments = txn.id in attachedIds
                 )
             }
@@ -593,13 +654,15 @@ class TransactionRepositoryImpl(
 
             val splitsByTransactionId = splitsByTransactionIds(transactions.map { it.id })
 
-            // Keep only expense-category outflows (negative). Uncategorized and income/transfer-typed
+            // Expense-category lines only, refunds subtracted as in budgets and reports. A category
+            // refunded in full (or more) has no spending to show. Uncategorized and income/transfer-typed
             // lines are excluded here, matching the dashboard's long-standing behavior.
             expandSpendingLines(transactions, splitsByTransactionId)
-                .filter { it.amount < 0 && it.categoryId != null && expenseCategories.containsKey(it.categoryId) }
+                .filter { it.categoryId != null && expenseCategories.containsKey(it.categoryId) }
                 // Group by label and add, so even two identical labels never drop an amount.
                 .groupBy { expenseCategories.getValue(it.categoryId!!) }
-                .mapValues { (_, lines) -> kotlin.math.abs(lines.sumOf { it.amount }) }
+                .mapValues { (_, lines) -> -lines.sumOf { it.amount } }
+                .filterValues { it > 0 }
         }
     }
 
@@ -719,11 +782,11 @@ class TransactionRepositoryImpl(
             .map { it[TransactionAttachments.transactionId].value.toLong() }
             .toSet()
 
-    /** Ids of transactions that have split lines. Call inside a DB transaction. */
-    private fun splitTransactionIds(): Set<Long> =
-        SplitItems.select(SplitItems.transactionId).withDistinct()
-            .map { it[SplitItems.transactionId].value.toLong() }
-            .toSet()
+    /** The split lines' category names (possibly none), by transaction that has split lines. Call inside a DB transaction. */
+    private fun splitCategoryNames(): Map<Long, List<String>> =
+        (SplitItems leftJoin Categories).select(SplitItems.transactionId, Categories.name)
+            .groupBy({ it[SplitItems.transactionId].value.toLong() }, { it.getOrNull(Categories.name) })
+            .mapValues { (_, names) -> names.filterNotNull().distinct() }
 }
 
 /** Transaction types of the cash rows investment trades write; the trade owns their amounts (0.44c). */

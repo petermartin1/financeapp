@@ -6,6 +6,7 @@ import com.financeapp.ui.supervisedViewModelScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.financeapp.domain.matching.matchesSearch
 import com.financeapp.domain.model.TransactionWithDetails
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -77,26 +78,7 @@ class SearchViewModel(
             return transactions
         }
 
-        val lowerQuery = query.lowercase()
-        return transactions.filter { txn ->
-            // Search in payee name
-            txn.payeeName?.lowercase()?.contains(lowerQuery) == true ||
-            // Search in memo
-            txn.transaction.memo?.lowercase()?.contains(lowerQuery) == true ||
-            // Search in category
-            txn.categoryName?.lowercase()?.contains(lowerQuery) == true ||
-            // Search in account name
-            txn.accountName.lowercase().contains(lowerQuery) ||
-            // Search in amount (formatted as dollars)
-            formatAmount(txn.transaction.amount).contains(lowerQuery)
-        }
-    }
-
-    private fun formatAmount(amountCents: Long): String {
-        val absCents = kotlin.math.abs(amountCents)
-        val wholeDollars = absCents / 100
-        val centsPart = absCents % 100
-        return "$wholeDollars.${centsPart.toString().padStart(2, '0')}"
+        return transactions.filter { it.matchesSearch(query) || it.accountName.contains(query, ignoreCase = true) }
     }
 
     fun deleteTransaction(id: Long) {

@@ -84,7 +84,7 @@ fun categoryPathName(category: Category, byId: Map<Long, Category>, separator: S
 }
 
 /** Every calendar month from [first] to [last], inclusive. */
-private fun monthsBetween(first: YearMonth, last: YearMonth): List<YearMonth> {
+internal fun monthsBetween(first: YearMonth, last: YearMonth): List<YearMonth> {
     val months = mutableListOf<YearMonth>()
     var year = first.year
     var month = first.month.ordinal + 1

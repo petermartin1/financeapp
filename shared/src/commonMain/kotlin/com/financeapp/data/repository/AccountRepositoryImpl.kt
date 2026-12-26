@@ -22,6 +22,7 @@ import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.TransactionTemplates
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Account
+import com.financeapp.domain.model.AccountDeletionSummary
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
 import com.financeapp.domain.repository.AccountRepository
@@ -51,7 +52,10 @@ class AccountRepositoryImpl(
     // Called after writes that rewrite transaction rows (delete/merge), so transaction-derived
     // views refresh instead of showing stale names/categories (M18). Wired to
     // TransactionRepository.notifyTransactionsChanged in Koin.
-    private val onTransactionsChanged: () -> Unit = {}
+    private val onTransactionsChanged: () -> Unit = {},
+    // Called after an account is deleted along with (or unlinked from) its holdings, schedules,
+    // templates and goals, so those lists refresh too. Wired in Koin.
+    private val onAccountDeleted: () -> Unit = {}
 ) : AccountRepository {
     // On ioDispatcher like every other DB read here, so a test that injects a test dispatcher
     // controls the init refresh too instead of racing it on a real IO thread (TODO 0.69).
@@ -311,6 +315,26 @@ class AccountRepositoryImpl(
         refreshAccounts()
         notifyBalancesChanged()
         onTransactionsChanged()
+        onAccountDeleted()
+    }
+
+    override suspend fun getDeletionSummary(id: Long): AccountDeletionSummary = withContext(ioDispatcher) {
+        transaction(database) {
+            val account = id.toInt()
+            AccountDeletionSummary(
+                transactions = Transactions.selectAll().where { Transactions.accountId eq account }.count().toInt(),
+                holdings = Holdings.selectAll().where { Holdings.accountId eq account }.count().toInt(),
+                purchaseLots = (HoldingLots innerJoin Holdings).select(HoldingLots.id)
+                    .where { Holdings.accountId eq account }.count().toInt(),
+                // One sale is a row per lot it drew on, sharing a group id (none on old sales).
+                recordedSales = LotSales.select(LotSales.id, LotSales.saleGroupId).where { LotSales.accountId eq account }
+                    .map { it[LotSales.saleGroupId] ?: it[LotSales.id].value }.distinct().size,
+                scheduledTransactions = ScheduledTransactions.selectAll()
+                    .where { (ScheduledTransactions.accountId eq account) or (ScheduledTransactions.loanAccountId eq account) }
+                    .count().toInt(),
+                bankLinks = ConnectedAccounts.selectAll().where { ConnectedAccounts.localAccountId eq account }.count().toInt()
+            )
+        }
     }
 
     override suspend fun getAccountBalance(id: Long): Long = withContext(ioDispatcher) {
@@ -376,8 +400,21 @@ class AccountRepositoryImpl(
         // Mark the transactions reconciled (and cleared, per N8) AND record the session in one
         // transaction, so a failure can't leave a half-finished reconciliation (R24).
         val sessionId = transaction(database) {
-            if (transactionIds.isNotEmpty()) {
-                Transactions.update({ Transactions.id inList transactionIds.map { it.toInt() } }) {
+            // The rows may have changed since they were ticked: check them again as they are now.
+            val ids = transactionIds.map { it.toInt() }.distinct()
+            val open = Transactions.select(Transactions.amount).where {
+                (Transactions.id inList ids) and (Transactions.accountId eq accountId.toInt()) and (Transactions.isReconciled eq false)
+            }.map { it[Transactions.amount] }
+            val reconciled = Transactions.select(Transactions.amount.sum()).where {
+                (Transactions.accountId eq accountId.toInt()) and (Transactions.isReconciled eq true)
+            }.single()[Transactions.amount.sum()] ?: 0L
+            check(open.size == ids.size && reconciled + open.sum() == statementBalance) {
+                "The account changed since you ticked these transactions, so they no longer match the statement. " +
+                    "Check them and finish again."
+            }
+
+            if (ids.isNotEmpty()) {
+                Transactions.update({ Transactions.id inList ids }) {
                     it[Transactions.isReconciled] = true
                     it[Transactions.isCleared] = true
                     it[Transactions.updatedAt] = now

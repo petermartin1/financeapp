@@ -258,6 +258,9 @@ actual class DatabaseDriverFactory(
         // One-time: link the interest and escrow rows of earlier loan payments to their payment.
         LoanPaymentLinkMigration.run(db)
 
+        // One-time: the built-in Credit Card Payment category becomes a transfer category.
+        CreditCardPaymentMigration.run(db)
+
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns
         // We only need to create indexes for non-FK columns that are frequently queried

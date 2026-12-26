@@ -1,5 +1,7 @@
 package com.financeapp.data.repository
 
+import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import com.financeapp.test.*
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -850,5 +852,31 @@ class AccountRepositoryTest {
         repo.deleteAccount(id)
 
         assertEquals(1, notified)
+    }
+
+    @Test
+    fun `completeReconciliation refuses rows that no longer add up and changes nothing`() = runTest {
+        suspend fun account(name: String) = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = name))
+        val checking = account("Checking")
+        val savings = account("Savings")
+        suspend fun txn(accountId: Long, amount: Long, reconciled: Boolean = false) = transactionRepository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = accountId, amount = amount, isCleared = reconciled, isReconciled = reconciled)
+        )
+        val done = txn(checking, 10_000, reconciled = true)
+        val open = txn(checking, -2_500)
+        val elsewhere = txn(savings, -2_500)
+        suspend fun refused(balance: Long, vararg ids: Long) = assertFailsWith<IllegalStateException> {
+            accountRepository.completeReconciliation(checking, testDate(), balance, ids.toList())
+        }
+
+        refused(7_400, open)              // off by a dollar
+        refused(7_500, elsewhere)         // another account's row
+        refused(20_000, done)             // already reconciled: would be counted twice
+        refused(7_500, open, 9_999)       // a row deleted meanwhile
+        assertFalse(transactionRepository.getTransactionById(open)!!.isReconciled)
+        assertFalse(transactionRepository.getTransactionById(elsewhere)!!.isReconciled)
+
+        accountRepository.completeReconciliation(checking, testDate(), 7_500, listOf(open))
+        assertEquals(7_500, accountRepository.getReconciledBalance(checking))
     }
 }

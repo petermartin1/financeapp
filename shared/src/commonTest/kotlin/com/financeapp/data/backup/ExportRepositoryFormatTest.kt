@@ -474,4 +474,18 @@ class ExportRepositoryFormatTest {
         assertTrue(export.exportCategories().first.contains("\nAuto > Insurance,EXPENSE,"))
         assertTrue(export.exportBudgets().first.contains("\nAuto > Insurance,0.05,2026,1,Monthly"))
     }
+
+    @Test
+    fun `a row without a payee is named by the bank's text, else its memo`() {
+        val checking = account()
+        runBlocking {
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = checking, amount = -1, importedName = "CHECK 101", memo = "rent")
+            )
+        }
+        txn(checking, -2, memo = "to the plumber")
+        val content = ofx().first
+        assertTrue(content.contains("<NAME>CHECK 101</NAME>"), content)
+        assertTrue(content.contains("<NAME>to the plumber</NAME>"), content)
+    }
 }

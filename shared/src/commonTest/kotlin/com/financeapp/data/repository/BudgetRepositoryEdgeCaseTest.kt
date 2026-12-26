@@ -20,6 +20,7 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import com.financeapp.domain.model.Budget
 import com.financeapp.domain.model.BudgetWithSpending
+import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.SplitItem
 import kotlinx.datetime.LocalDate
 import kotlin.test.Ignore
@@ -161,5 +162,22 @@ class BudgetRepositoryEdgeCaseTest {
         spend(LocalDate(2025, 5, 9), 8_000)
 
         assertTrue(budgetFor(2025, 5).spent >= 0)
+    }
+
+    @Test
+    fun `a transfer subcategory doesn't count toward its expense parent's budgets`() = runBlocking<Unit> {
+        val categories = CategoryRepositoryImpl(database, dispatcher)
+        val debt = categories.insertCategory(TestDataFactory.createTestCategory(name = "Debt", type = CategoryType.EXPENSE))
+        val payment = categories.insertCategory(TestDataFactory.createTestCategory(name = "Card payment", type = CategoryType.TRANSFER, parentId = debt))
+        val account = AccountRepositoryImpl(database, dispatcher).insertAccount(TestDataFactory.createTestAccount())
+        val txns = TransactionRepositoryImpl(database, dispatcher)
+        listOf(debt to -1_000L, payment to -50_000L).forEach { (category, amount) ->
+            txns.insertTransaction(TestDataFactory.createTestTransaction(accountId = account, amount = amount, categoryId = category, date = LocalDate(2026, 3, 5)))
+        }
+        val repo = BudgetRepositoryImpl(database, dispatcher)
+        repo.insertOrUpdateBudget(com.financeapp.domain.model.Budget(0, debt, 10_000, 2026, 3))
+        repo.insertOrUpdateAnnualBudget(com.financeapp.domain.model.AnnualBudget(categoryId = debt, year = 2025, amount = 10_000))
+
+        assertEquals(1_000L, repo.getBudgetsWithSpendingByMonth(2026, 3).first().single().spent)
     }
 }

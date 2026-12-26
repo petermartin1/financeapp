@@ -38,6 +38,21 @@ interface TransactionRepository {
      */
     suspend fun getAmountEditContext(transactionId: Long): AmountEditContext
     suspend fun deleteTransaction(id: Long)
+
+    /**
+     * The other sides of the transfers in [ids] that are reconciled in their own account. Deleting a
+     * transfer deletes both sides, so the confirmation must warn about these too.
+     */
+    suspend fun getReconciledTransferSides(ids: List<Long>): Set<Long>
+
+    /**
+     * Sets the category (null = none) of all of [ids] in one DB transaction. Split transactions are
+     * skipped: their categories are on their lines. Returns how many rows changed.
+     */
+    suspend fun setCategory(ids: List<Long>, categoryId: Long?): Int
+
+    /** Adds [tagIds] to the tags of all of [ids] in one DB transaction, keeping the tags they have. */
+    suspend fun addTags(ids: List<Long>, tagIds: List<Long>)
     suspend fun getRecentTransactions(limit: Int): List<TransactionWithDetails>
     suspend fun getTransactionByImportId(importId: String): Transaction?
     suspend fun getExistingImportIds(accountId: Long, importIds: List<String>): Set<String>

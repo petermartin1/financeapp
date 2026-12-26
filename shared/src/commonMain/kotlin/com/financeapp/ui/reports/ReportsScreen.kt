@@ -44,6 +44,7 @@ fun ReportsScreen(
     onSaveFile: (content: String, filename: String) -> SaveOutcome = { _, _ -> SaveOutcome.CANCELLED }
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    LaunchedEffect(viewModel) { viewModel.refresh() }
     // CSV export of the report on screen (TODO 2.5); the tax summary and capital gains have their own buttons.
     val canExport = !uiState.isLoading && when (uiState.selectedType) {
         ReportType.SPENDING_BY_CATEGORY -> uiState.spendingReport.categorySpending.isNotEmpty()
@@ -181,6 +182,7 @@ fun ReportsScreen(
                         selectedIds = uiState.comparisonCategoryIds,
                         options = uiState.comparisonCategoryOptions,
                         monthNames = monthNames,
+                        currentMonth = viewModel.currentMonth,
                         onAdd = viewModel::addComparisonCategory,
                         onRemove = viewModel::removeComparisonCategory
                     )
@@ -200,13 +202,6 @@ private fun SpendingByCategoryReport(
         EmptyReportMessage("No spending data for this period")
         return
     }
-
-    val colors = listOf(
-        Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFFFFC107),
-        Color(0xFFFF5722), Color(0xFF9C27B0), Color(0xFF00BCD4),
-        Color(0xFFE91E63), Color(0xFF8BC34A), Color(0xFF3F51B5),
-        Color(0xFFFF9800)
-    )
 
     var showAllCategories by remember { mutableStateOf(false) }
     var transactionToEdit by remember { mutableStateOf<TransactionWithDetails?>(null) }
@@ -289,10 +284,9 @@ private fun SpendingByCategoryReport(
 
         // Category list
         items(spendingCategoryRows(report.categorySpending, showAllCategories, selectedCategoryKey)) { item ->
-            val colorIndex = report.categorySpending.indexOf(item) % colors.size
             CategorySpendingItem(
                 item = item,
-                color = colors[colorIndex],
+                color = spendingColor(report.categorySpending.indexOf(item)),
                 selected = item.categoryId == selectedCategoryKey,
                 onClick = { viewModel.selectSpendingCategory(item.categoryId) }
             )
@@ -337,6 +331,9 @@ private fun ReportTransactionEditDialog(
     )
 }
 
+/** The color of the [index]th largest category, in both the pie and the list under it. */
+private fun spendingColor(index: Int): Color = ChartColors.CategoryPalette[index % ChartColors.CategoryPalette.size]
+
 @Composable
 private fun CategorySpendingPieChart(
     categorySpending: List<CategorySpending>,
@@ -344,11 +341,12 @@ private fun CategorySpendingPieChart(
     onSliceClick: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val chartData = categorySpending.mapIndexed { index, item ->
+    // Largest first, so leaving out net refunds (which have no slice) keeps the indexes aligned with the list.
+    val chartData = categorySpending.takeWhile { it.amount > 0 }.mapIndexed { index, item ->
         PieChartData(
             label = item.categoryName,
             value = item.amount.toFloat() / 100f,
-            color = ChartColors.CategoryPalette[index % ChartColors.CategoryPalette.size]
+            color = spendingColor(index)
         )
     }
 
@@ -358,7 +356,7 @@ private fun CategorySpendingPieChart(
         showLegend = true,
         showLabels = false,
         onSliceClick = onSliceClick,
-        selectedIndex = selectedIndex
+        selectedIndex = selectedIndex?.takeIf { it < chartData.size }
     )
 }
 
@@ -395,8 +393,8 @@ private fun SpendingDetailRow(
     line: SpendingDetailLine,
     subcategoryName: String?,
     onClick: () -> Unit,
-    /** The amount shown; spending shows money out as positive. */
-    amountCents: Long = kotlin.math.abs(line.lineAmountCents)
+    /** The amount shown; spending shows money out as positive and a refund as negative. */
+    amountCents: Long = -line.lineAmountCents
 ) {
     val txn = line.source.transaction
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
@@ -1206,6 +1204,7 @@ private fun CategoryComparisonReportView(
     selectedIds: List<Long>,
     options: List<ComparisonCategoryOption>,
     monthNames: List<String>,
+    currentMonth: YearMonth,
     onAdd: (Long) -> Unit,
     onRemove: (Long) -> Unit
 ) {
@@ -1215,7 +1214,7 @@ private fun CategoryComparisonReportView(
             selectedIds.isEmpty() ->
                 EmptyReportMessage("Pick categories to compare their monthly totals side by side.")
             report.isEmpty -> EmptyReportMessage("No transactions for this period")
-            else -> CategoryComparisonContent(report, monthNames)
+            else -> CategoryComparisonContent(report, monthNames, currentMonth)
         }
     }
 }
@@ -1277,7 +1276,7 @@ private fun ComparisonCategoryPicker(
 private fun comparisonColor(index: Int): Color = ChartColors.DefaultPalette[index % ChartColors.DefaultPalette.size]
 
 @Composable
-private fun CategoryComparisonContent(report: CategoryComparisonReport, monthNames: List<String>) {
+private fun CategoryComparisonContent(report: CategoryComparisonReport, monthNames: List<String>, currentMonth: YearMonth) {
     val spansYears = report.months.first().year != report.months.last().year
     fun barLabel(month: YearMonth): String {
         val name = monthNames.getOrElse(month.month.ordinal) { "?" }
@@ -1312,7 +1311,7 @@ private fun CategoryComparisonContent(report: CategoryComparisonReport, monthNam
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(formatCurrency(series.totalCents), fontWeight = FontWeight.Bold)
                                 Text(
-                                    "avg ${formatCurrency(series.totalCents / report.months.size)}/mo",
+                                    "avg ${formatCurrency(report.monthlyAverageCents(series, currentMonth))}/mo",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

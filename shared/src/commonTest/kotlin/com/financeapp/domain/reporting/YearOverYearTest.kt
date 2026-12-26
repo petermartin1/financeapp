@@ -104,4 +104,14 @@ class YearOverYearTest {
             yearOverYearCsv(report)
         )
     }
+
+    @Test
+    fun `a period ending on the last day of February covers all of February a year earlier`() {
+        fun previousEnd(end: LocalDate) = previousYearRange(ReportDateRange(LocalDate(end.year, end.month, 1), end)).end
+        assertEquals(LocalDate(2028, 2, 29), previousEnd(LocalDate(2029, 2, 28)))
+        assertEquals(LocalDate(2027, 2, 28), previousEnd(LocalDate(2028, 2, 29)))
+        assertEquals(LocalDate(2027, 2, 28), previousEnd(LocalDate(2028, 2, 28)))
+        assertEquals(LocalDate(2028, 2, 27), previousEnd(LocalDate(2029, 2, 27)))
+        assertEquals(LocalDate(2028, 4, 30), previousEnd(LocalDate(2029, 4, 30)))
+    }
 }

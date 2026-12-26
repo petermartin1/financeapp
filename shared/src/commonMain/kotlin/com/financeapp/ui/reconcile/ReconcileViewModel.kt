@@ -3,10 +3,11 @@ package com.financeapp.ui.reconcile
 import com.financeapp.ui.supervisedViewModelScope
 import com.financeapp.ui.launchReporting
 
-import com.financeapp.domain.model.Transaction
+import com.financeapp.ui.transactions.transactionDisplayTitle
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.AccountRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,11 @@ class ReconcileViewModel(
     private val _uiState = MutableStateFlow(ReconcileUiState())
     val uiState: StateFlow<ReconcileUiState> = _uiState.asStateFlow()
 
+    private var lastSessionId = 0
+
+    // The open session's load; replaced or cancelled with it, so it can never fill another session.
+    private var loadJob: Job? = null
+
     fun startReconciliation(accountId: Long, statementDate: LocalDate, statementBalance: Long) {
         // Start from a fresh state: the view model outlives a session, so copying the previous
         // state would carry over isCompleted (closing the new session at once) and stale rows.
@@ -34,60 +40,62 @@ class ReconcileViewModel(
             accountId = accountId,
             statementDate = statementDate,
             statementBalance = statementBalance,
+            sessionId = ++lastSessionId,
             isActive = true
         )
         loadTransactions(accountId)
     }
 
-    private fun loadTransactions(accountId: Long) {
-        scope.launch {
+    /** Loads the account's open rows, ticking those in [selectedIds]. */
+    private fun loadTransactions(accountId: Long, selectedIds: Set<Long> = emptySet()) {
+        loadJob?.cancel()
+        _uiState.value = _uiState.value.copy(isLoading = true)
+        loadJob = scope.launchReporting(
+            "load the transactions to reconcile",
+            onError = { _uiState.value = _uiState.value.copy(isLoading = false) }
+        ) {
             // Get last reconciled balance (sum of reconciled transactions only)
             val reconciledBalance = accountRepository.getReconciledBalance(accountId)
 
             // Get unreconciled transactions
-            val allTransactions = transactionRepository.getTransactionsByAccount(accountId).first()
+            val allTransactions = transactionRepository.getTransactionsWithDetailsByAccount(accountId).first()
             val transactions = allTransactions
-                .filter { !it.isReconciled }
-                .map { txn ->
+                .filter { !it.transaction.isReconciled }
+                .map { details ->
+                    val txn = details.transaction
+                    val title = transactionDisplayTitle(details.payeeName, txn.importedName, txn.memo)
                     ReconcileTransaction(
                         id = txn.id,
                         date = txn.date,
                         amount = txn.amount,
                         payeeId = txn.payeeId,
-                        memo = txn.memo,
-                        isSelected = false
+                        title = title,
+                        memo = txn.memo?.takeIf { it.isNotBlank() && it != title },
+                        isSelected = txn.id in selectedIds
                     )
                 }
 
             _uiState.value = _uiState.value.copy(
                 reconciledBalance = reconciledBalance,
-                transactions = transactions
+                transactions = transactions,
+                isLoading = false
             )
             updateDifference()
         }
     }
 
-    fun toggleTransaction(transactionId: Long) {
-        val transactions = _uiState.value.transactions.map { txn ->
-            if (txn.id == transactionId) {
-                txn.copy(isSelected = !txn.isSelected)
-            } else {
-                txn
-            }
-        }
-        _uiState.value = _uiState.value.copy(transactions = transactions)
-        updateDifference()
-    }
+    fun toggleTransaction(transactionId: Long) =
+        select { if (it.id == transactionId) !it.isSelected else it.isSelected }
 
-    fun selectAll() {
-        val transactions = _uiState.value.transactions.map { it.copy(isSelected = true) }
-        _uiState.value = _uiState.value.copy(transactions = transactions)
-        updateDifference()
-    }
+    fun selectAll() = select { true }
 
-    fun selectNone() {
-        val transactions = _uiState.value.transactions.map { it.copy(isSelected = false) }
-        _uiState.value = _uiState.value.copy(transactions = transactions)
+    fun selectNone() = select { false }
+
+    /** Ticks each row for which [isSelected] says so. Ignored while the session is being saved. */
+    private fun select(isSelected: (ReconcileTransaction) -> Boolean) {
+        val state = _uiState.value
+        if (state.isSaving) return
+        _uiState.value = state.copy(transactions = state.transactions.map { it.copy(isSelected = isSelected(it)) })
         updateDifference()
     }
 
@@ -107,11 +115,21 @@ class ReconcileViewModel(
 
     fun completeReconciliation() {
         val state = _uiState.value
-        if (state.difference != 0L) return
+        if (!state.isActive || state.isLoading || state.isSaving || state.difference != 0L) return
+        val reconciledIds = state.transactions.filter { it.isSelected }.map { it.id }
+        fun stillOpen() = _uiState.value.sessionId == state.sessionId
 
-        scope.launchReporting("complete the reconciliation") {
-            val reconciledIds = state.transactions.filter { it.isSelected }.map { it.id }
-
+        _uiState.value = state.copy(isSaving = true)
+        scope.launchReporting(
+            "complete the reconciliation",
+            onError = {
+                // Something changed underneath: show the rows as they are now, keeping the ticks.
+                if (stillOpen()) {
+                    _uiState.value = _uiState.value.copy(isSaving = false)
+                    loadTransactions(state.accountId, selectedIds = reconciledIds.toSet())
+                }
+            }
+        ) {
             // Mark the selected transactions reconciled and record the session atomically (R24).
             accountRepository.completeReconciliation(
                 accountId = state.accountId,
@@ -121,11 +139,12 @@ class ReconcileViewModel(
             )
             transactionRepository.notifyTransactionsChanged()
 
-            _uiState.value = ReconcileUiState(isCompleted = true)
+            if (stillOpen()) _uiState.value = ReconcileUiState(isCompleted = true)
         }
     }
 
     fun cancelReconciliation() {
+        loadJob?.cancel()
         _uiState.value = ReconcileUiState()
     }
 
@@ -135,6 +154,8 @@ class ReconcileViewModel(
 }
 
 data class ReconcileUiState(
+    /** Tells one session from the next, even for the same account; 0 when there is none. */
+    val sessionId: Int = 0,
     val accountId: Long = 0,
     val statementDate: LocalDate = Clock.System.now()
         .toLocalDateTime(TimeZone.currentSystemDefault()).date,
@@ -143,6 +164,8 @@ data class ReconcileUiState(
     val clearedBalance: Long = 0,
     val difference: Long = 0,
     val transactions: List<ReconcileTransaction> = emptyList(),
+    val isLoading: Boolean = false,
+    val isSaving: Boolean = false,
     val isActive: Boolean = false,
     val isCompleted: Boolean = false
 )
@@ -152,6 +175,9 @@ data class ReconcileTransaction(
     val date: LocalDate,
     val amount: Long,
     val payeeId: Long?,
+    /** Payee, else the bank's text, else the memo, as in the register. */
+    val title: String,
+    /** Null when it is already the [title]. */
     val memo: String?,
     val isSelected: Boolean
 )

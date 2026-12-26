@@ -48,6 +48,8 @@ import com.financeapp.ui.settings.SettingsScreen
 import com.financeapp.ui.dashboard.DashboardScreen
 import com.financeapp.ui.dashboard.DashboardViewModel
 import com.financeapp.ui.dashboard.DashboardCustomizeDialog
+import com.financeapp.domain.model.TransactionTemplate
+import com.financeapp.ui.templates.TemplateAccountDialog
 import com.financeapp.ui.templates.TemplatesScreen
 import com.financeapp.ui.templates.TemplatesViewModel
 import com.financeapp.ui.accounts.AccountsViewModel
@@ -210,6 +212,8 @@ private fun MainContent(onRequestExit: () -> Unit) {
     var showReconcileDialog by remember { mutableStateOf(false) }
     // Set by "Use" on a template; the register opens Add Transaction pre-filled with it, then clears it.
     var pendingTemplatePrefill by remember { mutableStateOf<TransactionPrefill?>(null) }
+    // An any-account template being used with no register to go to: ask for the account.
+    var templateNeedingAccount by remember { mutableStateOf<TransactionTemplate?>(null) }
     var showDashboardCustomize by remember { mutableStateOf(false) }
     var showGlobalSearch by remember { mutableStateOf(false) }
 
@@ -261,6 +265,18 @@ private fun MainContent(onRequestExit: () -> Unit) {
             // Fallback: if stack is empty, go to default screen
             currentScreen = Screen.ACCOUNTS
         }
+    }
+
+    // Opens the account's register with Add Transaction pre-filled from the template.
+    val useTemplate = { template: TransactionTemplate, accountId: Long ->
+        selectedAccountId = accountId
+        pendingTemplatePrefill = TransactionPrefill(
+            amount = template.amount,
+            payeeId = template.payeeId,
+            categoryId = template.categoryId,
+            memo = template.memo
+        )
+        navigateTo(Screen.TRANSACTIONS)
     }
 
     // Central navigation handler for NavigationRail
@@ -469,17 +485,10 @@ private fun MainContent(onRequestExit: () -> Unit) {
                     viewModel = templatesViewModel,
                     onBack = navigateBack,
                     onUseTemplate = { template ->
-                        val accountId = template.accountId ?: selectedAccountId
-                        if (accountId != null) {
-                            selectedAccountId = accountId
-                            pendingTemplatePrefill = TransactionPrefill(
-                                amount = template.amount,
-                                payeeId = template.payeeId,
-                                categoryId = template.categoryId,
-                                memo = template.memo
-                            )
-                            navigateTo(Screen.TRANSACTIONS)
-                        }
+                        // An any-account template goes to the register opened last, if it still exists.
+                        val accountId = template.accountId
+                            ?: selectedAccountId?.takeIf { id -> accountsState.accounts.any { it.account.id == id } }
+                        if (accountId != null) useTemplate(template, accountId) else templateNeedingAccount = template
                     }
                 )
                 Screen.SETTINGS -> SettingsScreen(
@@ -520,6 +529,17 @@ private fun MainContent(onRequestExit: () -> Unit) {
                     reconcileViewModel.startReconciliation(accountId, date, balance)
                     navigateTo(Screen.RECONCILE)
                 }
+            }
+        )
+    }
+
+    templateNeedingAccount?.let { template ->
+        TemplateAccountDialog(
+            accounts = accountsState.accounts.map { it.account },
+            onDismiss = { templateNeedingAccount = null },
+            onPick = { account ->
+                templateNeedingAccount = null
+                useTemplate(template, account.id)
             }
         )
     }

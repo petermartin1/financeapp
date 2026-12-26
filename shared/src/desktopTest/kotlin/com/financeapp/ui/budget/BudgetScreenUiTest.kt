@@ -349,4 +349,45 @@ class BudgetScreenUiTest {
         assertTrue(dec!!.rollover)
         assertEquals(99_000, runBlocking { budgets.getBudgetForCategoryAndMonth(fuel, 2024, 12) }?.amount)
     }
+
+    @Test
+    fun `editing a budget's amount keeps its rollover`() {
+        budget(groceries, 50_000, month = 11, rollover = true)
+        budget(groceries, 50_000, rollover = true)
+        show()
+        compose.onNodeWithContentDescription("Edit Groceries budget").performClick()
+        compose.onNode(hasSetTextAction() and hasText("500.00")).performTextReplacement("550")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+
+        assertEquals(55_000L to true, savedBudget()!!.let { it.amount to it.rollover })
+        compose.onNodeWithText("Edit Budget").assertDoesNotExist()
+    }
+
+    @Test
+    fun `editing an annual budget changes its amount`() {
+        runBlocking { budgets.insertOrUpdateAnnualBudget(com.financeapp.domain.model.AnnualBudget(categoryId = groceries, year = 2024, amount = 120_000)) }
+        show()
+        compose.onNodeWithContentDescription("Edit Groceries annual budget").performClick()
+        compose.onNode(hasSetTextAction() and hasText("1200.00")).performTextReplacement("1300.50")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(130_050L), runBlocking { budgets.getAnnualBudgetsWithSpending(2024, 12).first() }.map { it.budget.amount })
+    }
+
+    @Test
+    fun `adding a budget a category already has starts from it, rollover included`() {
+        budget(groceries, 50_000, rollover = true)
+        show()
+        compose.onNodeWithContentDescription("Add Budget").performClick()
+        compose.onNodeWithText("Category").performClick()
+        compose.onAllNodesWithText("Groceries").onLast().performClick()
+        compose.onNodeWithText("Replaces this month's budget of $500.00.").assertExists()
+        compose.onNodeWithText("Monthly Budget").performTextInput("550")
+        compose.onNodeWithText("Add").performClick()
+        compose.waitForIdle()
+
+        assertEquals(55_000L to true, savedBudget()!!.let { it.amount to it.rollover })
+    }
 }

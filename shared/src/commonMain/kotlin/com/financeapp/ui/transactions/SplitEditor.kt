@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.CategoryType
 
 /**
  * Editable split lines (M20): each line has a category, an amount and an optional memo. Amounts
@@ -25,13 +26,16 @@ fun SplitEditor(
     onLinesChange: (List<SplitLineDraft>) -> Unit,
     categories: List<Category>,
     check: SplitDraftCheck,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The category type offered first in each line's menu. */
+    likelyType: CategoryType = CategoryType.EXPENSE
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         lines.forEachIndexed { index, line ->
             SplitLineRow(
                 line = line,
                 categories = categories,
+                likelyType = likelyType,
                 onChange = { updated -> onLinesChange(lines.toMutableList().also { it[index] = updated }) },
                 onRemove = { onLinesChange(lines.filterIndexed { i, _ -> i != index }) },
                 canRemove = lines.size > 2
@@ -59,6 +63,7 @@ fun SplitEditor(
 private fun SplitLineRow(
     line: SplitLineDraft,
     categories: List<Category>,
+    likelyType: CategoryType,
     onChange: (SplitLineDraft) -> Unit,
     onRemove: () -> Unit,
     canRemove: Boolean
@@ -85,11 +90,9 @@ private fun SplitLineRow(
                     text = { Text("Uncategorized") },
                     onClick = { onChange(line.copy(categoryId = null)); expanded = false }
                 )
-                categories.forEach { category ->
-                    DropdownMenuItem(
-                        text = { Text(category.name) },
-                        onClick = { onChange(line.copy(categoryId = category.id)); expanded = false }
-                    )
+                CategoryMenuItems(categories, likelyType) { category ->
+                    onChange(line.copy(categoryId = category.id))
+                    expanded = false
                 }
             }
         }
@@ -113,6 +116,26 @@ private fun SplitLineRow(
         )
         IconButton(onClick = onRemove, enabled = canRemove) {
             Icon(Icons.Default.Close, contentDescription = "Remove line")
+        }
+    }
+}
+
+/** Menu items for every category: those of [likelyType] first, then the other types under their names. */
+@Composable
+internal fun CategoryMenuItems(categories: List<Category>, likelyType: CategoryType, onPick: (Category) -> Unit) {
+    val byType = categories.groupBy { it.type }
+    (listOf(likelyType) + (CategoryType.entries - likelyType)).forEach { type ->
+        val ofType = byType[type].orEmpty()
+        if (type != likelyType && ofType.isNotEmpty()) {
+            Text(
+                "${type.name.lowercase().replaceFirstChar { it.uppercase() }} categories",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)
+            )
+        }
+        ofType.forEach { category ->
+            DropdownMenuItem(text = { Text(category.name) }, onClick = { onPick(category) })
         }
     }
 }

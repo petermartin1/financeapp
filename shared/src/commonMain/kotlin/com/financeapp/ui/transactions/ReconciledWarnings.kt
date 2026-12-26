@@ -4,16 +4,31 @@ import com.financeapp.domain.model.Transaction
 
 /**
  * Warning shown in delete confirmations when reconciled transactions are involved: deleting one
- * silently shifts the reconciled balance the next reconciliation starts from (M13). Null when
- * none of [transactions] is reconciled.
+ * silently shifts the reconciled balance the next reconciliation starts from (M13). Deleting a
+ * transfer deletes its other side too, so [reconciledOtherSides] of them being reconciled in their
+ * own account also warns. Null when nothing reconciled is deleted.
  */
-internal fun reconciledDeleteWarning(transactions: List<Transaction>): String? {
+internal fun reconciledDeleteWarning(transactions: List<Transaction>, reconciledOtherSides: Int = 0): String? {
     val reconciled = transactions.count { it.isReconciled }
-    return when {
-        reconciled == 0 -> null
-        transactions.size == 1 -> "This transaction is reconciled. Deleting it will change your reconciled balance."
+    if (transactions.size == 1) return when {
+        reconciled > 0 && reconciledOtherSides > 0 -> "This transaction and the other side of its transfer are reconciled. " +
+            "Deleting them will change both accounts' reconciled balances."
+        reconciled > 0 -> "This transaction is reconciled. Deleting it will change your reconciled balance."
+        reconciledOtherSides > 0 -> "The other side of this transfer is reconciled. Deleting it will change that account's reconciled balance."
+        else -> null
+    }
+    val own = when (reconciled) {
+        0 -> null
+        1 -> "1 of these transactions is reconciled. Deleting it will change your reconciled balance."
         else -> "$reconciled of these transactions are reconciled. Deleting them will change your reconciled balance."
     }
+    val others = when (reconciledOtherSides) {
+        0 -> null
+        1 -> "1 of these transactions is a transfer whose other side is reconciled. Deleting it will change the other account's reconciled balance."
+        else -> "$reconciledOtherSides of these transactions are transfers whose other side is reconciled. " +
+            "Deleting them will change the other accounts' reconciled balances."
+    }
+    return listOfNotNull(own, others).joinToString("\n\n").ifEmpty { null }
 }
 
 /**

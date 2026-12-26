@@ -1,5 +1,9 @@
 package com.financeapp.ui.transactions
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
 import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasSetTextAction
@@ -449,5 +453,72 @@ class TransactionsScreenUiTest {
         val other = env.db { env.transactions.getTransactionsWithDetailsByAccount(checking).first().first { it.transaction.memo == "Coffee" }.transaction.id }
         env.db { kotlinx.coroutines.runBlocking { env.attachments.addAttachment(other, "c.jpg", ByteArray(8) { 1 }) } }
         compose.waitUntil(UI_WAIT_MS) { clips() == 2 }
+    }
+
+    private fun reconciledTransferOut(): Long = env.db {
+        val savings = env.accounts.insertAccount(TestDataFactory.createTestAccount(name = "Savings"))
+        val (out, inn) = env.transactions.createTransfer(checking, savings, 5_000, testDate(2024, 3, 4), "to savings", "Checking", "Savings")
+        env.transactions.markTransactionReconciled(inn, true)
+        out
+    }
+
+    @Test
+    fun deletingATransferWarnsWhenItsOtherSideIsReconciled() {
+        reconciledTransferOut()
+        show()
+        waitForText("to savings", substring = true)
+        compose.onNodeWithText("to savings", substring = true).performMouseInput { rightClick() }
+        compose.onNodeWithText("Delete").performClick()
+        waitForText("The other side of this transfer is reconciled", substring = true)
+        compose.onNodeWithText("Cancel").performClick()
+
+        selectRow(0)
+        compose.onNodeWithText("Delete").performClick()
+        waitForText("The other side of this transfer is reconciled", substring = true)
+    }
+
+    @Test
+    fun bulkCategorizeLeavesSplitRowsAloneAndSaysSo() {
+        val (_, lunch, coffee) = seedThree()
+        val dining = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Dining")) }
+        env.db {
+            env.tags.setSplitsForTransaction(lunch, listOf(
+                SplitItem(transactionId = lunch, categoryId = null, amount = -2_000),
+                SplitItem(transactionId = lunch, categoryId = null, amount = -550)
+            ))
+        }
+        show()
+        waitForText("Lunch")
+        selectRow(0)
+        selectRow(1)
+        compose.onNodeWithText("Categorize").performClick()
+        compose.onNodeWithText("1 split transaction is left as it is", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Select category").performClick()
+        waitForText("Dining")
+        compose.onNodeWithText("Dining").performClick()
+        compose.onNodeWithText("Apply").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { row(coffee)!!.categoryId == dining }
+        compose.waitForIdle()
+        assertNull(row(lunch)!!.categoryId)
+    }
+
+    @Test
+    fun backspaceAsksToDeleteTheSelectedRowsButNotWhileTypingInTheSearch() {
+        seedThree()
+        show()
+        waitForText("Lunch")
+        compose.onNode(hasSetTextAction()).performTextInput("l")
+        waitForText("1 of 3 transactions")
+        selectRow(0)
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Backspace); pressKey(Key.Backspace); pressKey(Key.Delete) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Delete Transactions").assertDoesNotExist()
+
+        waitForText("Coffee machine")
+        compose.onNodeWithText("Categorize").requestFocus()
+        compose.onNodeWithText("Categorize").performKeyInput { pressKey(Key.Backspace) }
+        waitForText("Delete Transactions")
     }
 }

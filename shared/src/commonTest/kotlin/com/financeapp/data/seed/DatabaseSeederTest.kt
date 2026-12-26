@@ -86,4 +86,13 @@ class DatabaseSeederTest {
         seeder.seedIfEmpty()   // next launch
         assertTrue(all().isEmpty(), "the user's choice to have no categories must stick")
     }
+
+    @Test
+    fun `paying a credit card is a transfer, not spending`() = runTest(dispatcher) {
+        seeder.seedIfEmpty()
+
+        val payment = all().single { it.name == "Credit Card Payment" }
+        assertEquals(CategoryType.TRANSFER, payment.type)
+        assertEquals(null, payment.parentId)
+    }
 }

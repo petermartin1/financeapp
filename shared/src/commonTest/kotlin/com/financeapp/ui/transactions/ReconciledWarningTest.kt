@@ -79,4 +79,24 @@ class ReconciledWarningTest {
             reconciledAmountChangeWarning(thisReconciled = true, otherReconciled = true, otherAccountName = "Savings")
         )
     }
+
+    @Test
+    fun `a delete warns about reconciled other sides of transfers`() {
+        assertEquals(
+            "The other side of this transfer is reconciled. Deleting it will change that account's reconciled balance.",
+            reconciledDeleteWarning(listOf(txn(false)), reconciledOtherSides = 1)
+        )
+        assertEquals(
+            "This transaction and the other side of its transfer are reconciled. Deleting them will change both accounts' reconciled balances.",
+            reconciledDeleteWarning(listOf(txn(true)), reconciledOtherSides = 1)
+        )
+        assertEquals(
+            "1 of these transactions is reconciled. Deleting it will change your reconciled balance.",
+            reconciledDeleteWarning(listOf(txn(true), txn(false)))
+        )
+        assertEquals(
+            "2 of these transactions are transfers whose other side is reconciled. Deleting them will change the other accounts' reconciled balances.",
+            reconciledDeleteWarning(listOf(txn(false), txn(false)), reconciledOtherSides = 2)
+        )
+    }
 }

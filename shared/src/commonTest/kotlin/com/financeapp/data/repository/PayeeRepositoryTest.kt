@@ -1,5 +1,7 @@
 package com.financeapp.data.repository
 
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.update
 import com.financeapp.test.*
 import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -585,5 +587,84 @@ class PayeeRepositoryTest {
         repo.deletePayee(c)
 
         assertEquals(2, notified)
+    }
+
+    private fun setSubscriptionStatus(payeeId: Long, status: String) = transaction(database) {
+        DetectedSubscriptions.update({ DetectedSubscriptions.payeeId eq payeeId.toInt() }) { it[DetectedSubscriptions.status] = status }
+    }
+
+    /** Merges a payee whose subscription is [source] into one whose subscription is [target]; returns the surviving row. */
+    private suspend fun mergeSubscriptions(source: String, target: String): Pair<Long, org.jetbrains.exposed.v1.core.ResultRow> {
+        val sourceId = payeeRepository.insertPayee(Payee(name = "NETFLIX.COM"))
+        val targetId = payeeRepository.insertPayee(Payee(name = "Netflix"))
+        insertSubscription(sourceId, confidence = 40)
+        insertSubscription(targetId, confidence = 90)
+        setSubscriptionStatus(sourceId, source)
+        setSubscriptionStatus(targetId, target)
+
+        payeeRepository.mergePayees(sourceId, targetId)
+
+        return targetId to transaction(database) { DetectedSubscriptions.selectAll().toList() }.single()
+    }
+
+    @Test
+    fun `mergePayees keeps the source's confirmed subscription over a dismissed one`() = runTest {
+        val (targetId, row) = mergeSubscriptions(source = "CONFIRMED", target = "DISMISSED")
+
+        assertEquals("CONFIRMED", row[DetectedSubscriptions.status])
+        assertEquals(targetId, row[DetectedSubscriptions.payeeId]?.value?.toLong())
+        assertEquals("payee:$targetId", row[DetectedSubscriptions.matchKey])
+        assertEquals(40, row[DetectedSubscriptions.confidence])
+    }
+
+    @Test
+    fun `mergePayees keeps the user's dismissal over an unreviewed candidate`() = runTest {
+        val (_, row) = mergeSubscriptions(source = "DISMISSED", target = "CANDIDATE")
+        assertEquals("DISMISSED", row[DetectedSubscriptions.status])
+    }
+
+    @Test
+    fun `mergePayees keeps the target's confirmed subscription over a dismissed one`() = runTest {
+        val (_, row) = mergeSubscriptions(source = "DISMISSED", target = "CONFIRMED")
+        assertEquals("CONFIRMED", row[DetectedSubscriptions.status])
+        assertEquals(90, row[DetectedSubscriptions.confidence])
+    }
+
+    @Test
+    fun `mergePayees carries the schedule link of the dropped subscription over`() = runTest {
+        val sourceId = payeeRepository.insertPayee(Payee(name = "NETFLIX.COM"))
+        val targetId = payeeRepository.insertPayee(Payee(name = "Netflix"))
+        insertSubscription(sourceId)
+        insertSubscription(targetId)
+        setSubscriptionStatus(sourceId, "CONFIRMED")
+        setSubscriptionStatus(targetId, "CONFIRMED")
+        val scheduleId = ScheduledTransactionRepositoryImpl(database, testDispatcher).insertScheduledTransaction(
+            TestDataFactory.createTestScheduledTransaction(accountId = testAccountId, payeeId = sourceId, categoryId = null)
+        )
+        transaction(database) {
+            DetectedSubscriptions.update({ DetectedSubscriptions.payeeId eq sourceId.toInt() }) {
+                it[scheduledTransactionId] = scheduleId.toInt()
+            }
+        }
+
+        payeeRepository.mergePayees(sourceId, targetId)
+
+        val row = transaction(database) { DetectedSubscriptions.selectAll().toList() }.single()
+        assertEquals(scheduleId, row[DetectedSubscriptions.scheduledTransactionId]?.value?.toLong(), "else a second schedule could be created")
+    }
+
+    @Test
+    fun `mergePayees gives the target the source's default category only when it has none`() = runTest {
+        val categories = CategoryRepositoryImpl(database, testDispatcher)
+        val streaming = categories.insertCategory(TestDataFactory.createTestCategory(name = "Streaming"))
+        val fun_ = categories.insertCategory(TestDataFactory.createTestCategory(name = "Fun"))
+        val target = payeeRepository.insertPayee(Payee(name = "Netflix"))
+        val first = payeeRepository.insertPayee(Payee(name = "NETFLIX.COM", defaultCategoryId = streaming))
+        val second = payeeRepository.insertPayee(Payee(name = "NFLX", defaultCategoryId = fun_))
+
+        payeeRepository.mergePayees(first, target)
+        assertEquals(streaming, payeeRepository.getPayeeById(target)?.defaultCategoryId)
+        payeeRepository.mergePayees(second, target)
+        assertEquals(streaming, payeeRepository.getPayeeById(target)?.defaultCategoryId)
     }
 }

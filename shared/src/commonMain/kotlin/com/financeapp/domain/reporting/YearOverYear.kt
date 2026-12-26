@@ -8,11 +8,16 @@ import com.financeapp.domain.model.YearOverYearRow
 import com.financeapp.domain.model.percentChange
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlin.math.round
 
-/** The same dates one year earlier; Feb 29 becomes Feb 28. */
-fun previousYearRange(range: ReportDateRange): ReportDateRange =
-    ReportDateRange(range.start.minus(1, DateTimeUnit.YEAR), range.end.minus(1, DateTimeUnit.YEAR))
+/** The same dates one year earlier. A range ending on the last day of February still ends there (28th or 29th). */
+fun previousYearRange(range: ReportDateRange): ReportDateRange {
+    val dayAfter = range.end.plus(1, DateTimeUnit.DAY)
+    val end = if (dayAfter.day == 1) dayAfter.minus(1, DateTimeUnit.YEAR).minus(1, DateTimeUnit.DAY)
+        else range.end.minus(1, DateTimeUnit.YEAR)
+    return ReportDateRange(range.start.minus(1, DateTimeUnit.YEAR), end)
+}
 
 /**
  * Year-over-year comparison (TODO 2.6). Lines are classified like Income vs Expenses

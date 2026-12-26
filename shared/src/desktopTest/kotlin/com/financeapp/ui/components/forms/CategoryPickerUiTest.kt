@@ -136,4 +136,20 @@ class CategoryPickerUiTest {
 
         assertEquals(listOf<Category?>(gas, null), picks)
     }
+
+    @Test
+    fun clickingAnywhereOnTheFieldOpensTheDialog() {
+        show()
+        compose.onNodeWithText("None").performClick()
+
+        assertTrue(has("Select Category"))
+    }
+
+    @Test
+    fun clickingADisabledFieldDoesNothing() {
+        show(enabled = false)
+        compose.onNodeWithText("None").performClick()
+
+        assertTrue(!has("Select Category"))
+    }
 }

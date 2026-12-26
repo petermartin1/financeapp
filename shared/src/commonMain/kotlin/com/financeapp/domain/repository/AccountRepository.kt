@@ -1,6 +1,7 @@
 package com.financeapp.domain.repository
 
 import com.financeapp.domain.model.Account
+import com.financeapp.domain.model.AccountDeletionSummary
 import com.financeapp.domain.model.AccountWithBalance
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.LocalDate
@@ -18,6 +19,10 @@ interface AccountRepository {
     suspend fun insertAccountWithOpeningBalance(account: Account, openingBalanceCents: Long, openingDate: LocalDate?): Long
     suspend fun updateAccount(account: Account)
     suspend fun deleteAccount(id: Long)
+
+    /** Counts what [deleteAccount] would delete along with the account. */
+    suspend fun getDeletionSummary(id: Long): AccountDeletionSummary
+
     suspend fun getAccountBalance(id: Long): Long
     suspend fun getClearedBalance(id: Long): Long
     suspend fun getReconciledBalance(id: Long): Long

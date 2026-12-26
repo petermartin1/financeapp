@@ -87,6 +87,19 @@ class IncomeExpenseTest {
     fun `months are returned in chronological order`() {
         val txns = listOf(txn(-100, groceries, month = 5), txn(-200, groceries, month = 2))
 
-        assertEquals(listOf(2, 5), incomeExpenseByMonth(txns, emptyMap(), types).map { it.month })
+        assertEquals(listOf(2, 3, 4, 5), incomeExpenseByMonth(txns, emptyMap(), types).map { it.month })
+    }
+
+    @Test
+    fun `months with no transactions between others are shown as zero`() {
+        val txns = listOf(txn(-300, groceries, month = 3), txn(-100, groceries, month = 1))
+
+        val trends = incomeExpenseByMonth(txns, emptyMap(), types)
+
+        assertEquals(
+            listOf(MonthlyTrend(2026, 1, 0, 100, -100), MonthlyTrend(2026, 2, 0, 0, 0), MonthlyTrend(2026, 3, 0, 300, -300)),
+            trends
+        )
+        assertEquals(emptyList(), incomeExpenseByMonth(emptyList(), emptyMap(), types))
     }
 }

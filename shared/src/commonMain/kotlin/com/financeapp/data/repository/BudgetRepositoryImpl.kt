@@ -74,9 +74,7 @@ class BudgetRepositoryImpl(
                 val categoryNames = categoryRows.associate {
                     it[Categories.id].value.toLong() to it[Categories.name]
                 }
-                val parentOf = categoryRows.associate {
-                    it[Categories.id].value.toLong() to it[Categories.parentId]?.value?.toLong()
-                }
+                val parentOf = budgetParents(categoryRows)
 
                 // One read of every month the rollover chains reach back to, instead of one query
                 // per month: five years of rolling budgets made the Budget screen take ~1 s (TODO 7.1).
@@ -243,9 +241,7 @@ class BudgetRepositoryImpl(
                     if (budgets.isEmpty()) return@transaction emptyList()
                     val categoryRows = Categories.selectAll().toList()
                     val categoryNames = categoryRows.associate { it[Categories.id].value.toLong() to it[Categories.name] }
-                    val parentOf = categoryRows.associate {
-                        it[Categories.id].value.toLong() to it[Categories.parentId]?.value?.toLong()
-                    }
+                    val parentOf = budgetParents(categoryRows)
                     val start = LocalDate(year, 1, 1)
                     val end = nextMonth(year, throughMonth).let { (y, m) -> LocalDate(y, m, 1) }
                     val spent = netOutflowInSpan(start.toStoredMillis(), end.toStoredMillis(), parentOf)
@@ -436,6 +432,20 @@ class BudgetRepositoryImpl(
                 previousMonth(y, m).let { (py, pm) -> y = py; m = pm }
             }
             budget.categoryId to chain.asReversed()
+        }
+    }
+
+    /**
+     * Each category's parent for budgets, by id. A transfer category under a parent that isn't one
+     * has none: moving money is not spending, so it doesn't use up the parent's budget.
+     */
+    private fun budgetParents(categoryRows: List<ResultRow>): Map<Long, Long?> {
+        val transfer = CategoryType.TRANSFER.name
+        val typeOf = categoryRows.associate { it[Categories.id].value to it[Categories.type] }
+        return categoryRows.associate { row ->
+            val parent = row[Categories.parentId]?.value
+            row[Categories.id].value.toLong() to
+                parent?.takeUnless { row[Categories.type] == transfer && typeOf[it] != transfer }?.toLong()
         }
     }
 

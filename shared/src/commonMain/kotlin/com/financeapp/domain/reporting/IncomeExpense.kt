@@ -20,6 +20,10 @@ private fun incomeExpenseSide(categoryId: Long?, amount: Long, categoryTypes: Ma
         null -> if (amount >= 0) IncomeExpenseSide.INCOME else IncomeExpenseSide.EXPENSE
     }
 
+/** Whether a line counts as spending: an expense category's lines, refunds included, or an uncategorized outflow. */
+fun isExpenseLine(categoryId: Long?, amount: Long, categoryTypes: Map<Long, CategoryType>): Boolean =
+    incomeExpenseSide(categoryId, amount, categoryTypes) == IncomeExpenseSide.EXPENSE
+
 /**
  * Income vs expenses per calendar month, classifying each money movement by its category type
  * (splits expanded, linked transfers excluded — see [expandSpendingLines]):
@@ -29,8 +33,8 @@ private fun incomeExpenseSide(categoryId: Long?, amount: Long, categoryTypes: Ma
  *   never linked as a transfer),
  * - uncategorized lines are classified by sign.
  *
- * Note: the Spending-by-category report deliberately shows gross outflows per category; this report
- * nets refunds so that `net` is the true change in the user's money.
+ * The Spending-by-category report counts the same expense lines (see [isExpenseLine]), so its total
+ * equals the expenses here. Months between the first and last with no transactions are zero.
  */
 fun incomeExpenseByMonth(
     transactions: List<Transaction>,
@@ -58,6 +62,15 @@ fun incomeExpenseByMonth(
             )
         }
         .sortedWith(compareBy({ it.year }, { it.month }))
+        .withEmptyMonths()
+
+/** Adds a zero month for each calendar month missing between the first and last of this sorted list. */
+private fun List<MonthlyTrend>.withEmptyMonths(): List<MonthlyTrend> {
+    if (size < 2) return this
+    val byMonth = associateBy { YearMonth(it.year, it.month) }
+    return monthsBetween(byMonth.keys.first(), byMonth.keys.last())
+        .map { byMonth[it] ?: MonthlyTrend(year = it.year, month = it.month.ordinal + 1, income = 0, expenses = 0, net = 0) }
+}
 
 /**
  * The lines behind each month of [incomeExpenseByMonth] (TODO 2.7), classified the same way, so a

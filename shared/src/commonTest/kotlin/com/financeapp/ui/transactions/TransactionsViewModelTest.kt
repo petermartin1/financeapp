@@ -1,5 +1,7 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.domain.model.SplitItem
+import kotlinx.datetime.LocalDate
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
 import com.financeapp.test.*
@@ -454,5 +456,50 @@ class TransactionsViewModelTest {
         viewModel.updateSearchQuery("")
         val state = waitForState(timeout = 5.seconds) { !it.isFilterActive }
         assertEquals(1, state.filteredTransactions.size)
+    }
+
+    @Test
+    fun `a new transaction or transfer goes to the account it was entered in, not one opened right after`() = runTest(timeout = 5.seconds) {
+        val other = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Other"))
+        val savings = accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Savings"))
+        val date = LocalDate(2024, 1, 5)
+        // Slow lookups, so the other account is opened before the save gets to the account id.
+        val slowPayees = object : com.financeapp.domain.repository.PayeeRepository by payeeRepository {
+            override suspend fun getPayeeByName(name: String) = payeeRepository.getPayeeByName(name).also { kotlinx.coroutines.delay(100) }
+        }
+        val slowAccounts = object : com.financeapp.domain.repository.AccountRepository by accountRepository {
+            override suspend fun getAccountById(id: Long) = accountRepository.getAccountById(id).also { kotlinx.coroutines.delay(100) }
+        }
+        viewModel.cleanup()
+        viewModel = TransactionsViewModel(
+            transactionRepository, slowAccounts, categoryRepository, slowPayees, tagRepository,
+            com.financeapp.data.repository.SavedSearchRepositoryImpl(database, testDispatcher)
+        )
+        viewModel.loadTransactions(testAccountId)
+
+        viewModel.addTransaction(-100, "Shop", null, null, date, false)
+        viewModel.addTransfer(200, savings, null, date)
+        viewModel.loadTransactions(other)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(-200L, -100L), transactionRepository.getTransactionsByAccount(testAccountId).first().map { it.amount }.sorted())
+        assertTrue(transactionRepository.getTransactionsByAccount(other).first().isEmpty())
+    }
+
+    @Test
+    fun `the register search finds split-line categories and amounts typed with commas`() = runTest(timeout = 5.seconds) {
+        val groceries = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Groceries"))
+        val split = transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1_234_56))
+        tagRepository.setSplitsForTransaction(split, listOf(
+            SplitItem(transactionId = split, categoryId = groceries, amount = -1_000_00),
+            SplitItem(transactionId = split, categoryId = null, amount = -234_56)
+        ))
+        transactionRepository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -500))
+        viewModel.loadTransactions(testAccountId)
+        for (query in listOf("groceries", "1,234.56")) {
+            viewModel.updateSearchQuery(query)
+            val state = waitForState { it.filter.searchQuery == query }
+            assertEquals(listOf(split), state.filteredTransactions.map { it.transaction.id }, query)
+        }
     }
 }

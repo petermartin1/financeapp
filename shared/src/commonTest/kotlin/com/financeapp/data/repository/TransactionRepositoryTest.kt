@@ -1,5 +1,7 @@
 package com.financeapp.data.repository
 
+import kotlin.test.assertNull
+import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.flow.first
 
 import com.financeapp.test.*
@@ -931,5 +933,83 @@ class TransactionRepositoryTest {
         )
         repository.updateTransaction(repository.getTransactionById(id)!!.copy(memo = "edited"))
         assertEquals("edited", repository.getTransactionById(id)!!.memo)
+    }
+
+    @Test
+    fun `getSpendingByCategory subtracts refunds and leaves out categories with nothing spent`() = runTest {
+        val categoryRepository = CategoryRepositoryImpl(database, testDispatcher)
+        suspend fun category(name: String) =
+            categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = name, type = CategoryType.EXPENSE))
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        suspend fun add(amount: Long, categoryId: Long) = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, categoryId = categoryId, amount = amount, date = today)
+        )
+        val food = category("Food"); val clothing = category("Clothing"); val travel = category("Travel")
+        add(-10_000, food); add(2_500, food)
+        add(-20_000, clothing); add(20_000, clothing) // fully refunded
+        add(3_000, travel) // only a refund
+
+        assertEquals(mapOf("Food" to 7_500L), repository.getSpendingByCategory())
+    }
+
+    @Test
+    fun `setCategory changes every plain row at once and skips splits`() = runTest {
+        val categoryRepository = CategoryRepositoryImpl(database, testDispatcher)
+        val food = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Food"))
+        val tagRepository = TagRepositoryImpl(database, testDispatcher)
+        val ids = List(3) { repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, amount = -1_000, memo = "m$it")) }
+        val split = ids[2]
+        tagRepository.setSplitsForTransaction(split, listOf(
+            SplitItem(transactionId = split, categoryId = food, amount = -600), SplitItem(transactionId = split, categoryId = null, amount = -400)
+        ))
+        val before = repository.transactionChanges.first()
+
+        assertEquals(2, repository.setCategory(ids, food))
+
+        assertEquals(listOf(food, food, null), ids.map { repository.getTransactionById(it)!!.categoryId })
+        assertEquals("m0", repository.getTransactionById(ids[0])!!.memo)
+        assertTrue(repository.transactionChanges.first() != before, "open screens refresh")
+
+        assertEquals(2, repository.setCategory(ids, null))
+        assertNull(repository.getTransactionById(ids[0])!!.categoryId)
+    }
+
+    @Test
+    fun `setCategory with a deleted category changes nothing`() = runTest {
+        val categoryRepository = CategoryRepositoryImpl(database, testDispatcher)
+        val food = categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = "Food"))
+        val id = repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId, categoryId = food))
+
+        assertFailsWith<IllegalArgumentException> { repository.setCategory(listOf(id), 9_999L) }
+        assertEquals(food, repository.getTransactionById(id)!!.categoryId)
+    }
+
+    @Test
+    fun `addTags keeps existing tags and adds nothing twice`() = runTest {
+        val tagRepository = TagRepositoryImpl(database, testDispatcher)
+        val work = tagRepository.insertTag(TestDataFactory.createTestTag(name = "Work"))
+        val tax = tagRepository.insertTag(TestDataFactory.createTestTag(name = "Tax"))
+        val (a, b) = List(2) { repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId)) }
+        tagRepository.setTransactionTags(a, listOf(work))
+
+        repository.addTags(listOf(a, b), listOf(work, tax))
+
+        assertEquals(setOf(work, tax), tagRepository.getTagsForTransaction(a).map { it.id }.toSet())
+        assertEquals(2, tagRepository.getTagsForTransaction(a).size)
+        assertEquals(setOf(work, tax), tagRepository.getTagsForTransaction(b).map { it.id }.toSet())
+    }
+
+    @Test
+    fun `getReconciledTransferSides finds only reconciled other sides`() = runTest {
+        val savings = AccountRepositoryImpl(database, testDispatcher).insertAccount(TestDataFactory.createTestAccount(name = "Savings"))
+        val date = LocalDate(2026, 1, 5)
+        val (out, inn) = repository.createTransfer(testAccountId, savings, 100, date, null, "Checking", "Savings")
+        val (openOut, _) = repository.createTransfer(testAccountId, savings, 200, date, null, "Checking", "Savings")
+        repository.markTransactionReconciled(inn, true)
+        val plain = repository.insertTransaction(TestDataFactory.createTestTransaction(accountId = testAccountId))
+
+        assertEquals(setOf(inn), repository.getReconciledTransferSides(listOf(out, openOut, plain)))
+        assertEquals(emptySet(), repository.getReconciledTransferSides(listOf(inn)))
+        assertEquals(emptySet(), repository.getReconciledTransferSides(emptyList()))
     }
 }

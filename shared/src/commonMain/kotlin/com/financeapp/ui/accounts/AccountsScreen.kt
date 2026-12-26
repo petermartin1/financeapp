@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.financeapp.domain.model.AccountDeletionSummary
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
 import com.financeapp.ui.components.formatCurrency
@@ -108,11 +109,13 @@ fun AccountsScreen(
 
     // Delete confirmation dialog
     accountToDelete?.let { account ->
+        var summary by remember(account.account.id) { mutableStateOf<AccountDeletionSummary?>(null) }
+        LaunchedEffect(account.account.id) { summary = viewModel.getDeletionSummary(account.account.id) }
         AlertDialog(
             onDismissRequest = { accountToDelete = null },
             title = { Text("Delete Account") },
             text = {
-                Text("Are you sure you want to delete \"${account.account.name}\"? This will also delete all transactions in this account.")
+                Text(accountDeletionMessage(account.account.name, summary))
             },
             confirmButton = {
                 TextButton(
@@ -120,6 +123,7 @@ fun AccountsScreen(
                         viewModel.deleteAccount(account.account.id)
                         accountToDelete = null
                     },
+                    enabled = summary != null, // not before the user can see what goes with it
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
@@ -134,6 +138,27 @@ fun AccountsScreen(
             }
         )
     }
+}
+
+/** Asks before deleting an account, listing what goes with it; [summary] is null while it is being counted. */
+private fun accountDeletionMessage(name: String, summary: AccountDeletionSummary?): String {
+    val question = "Are you sure you want to delete \"$name\"?"
+    if (summary == null) return question
+    fun counted(count: Int, one: String, many: String = one + "s") = when (count) {
+        0 -> null
+        1 -> "1 $one"
+        else -> "$count $many"
+    }
+    val items = listOfNotNull(
+        counted(summary.transactions, "transaction"),
+        counted(summary.holdings, "holding"),
+        counted(summary.purchaseLots, "purchase lot"),
+        counted(summary.recordedSales, "recorded sale"),
+        counted(summary.scheduledTransactions, "scheduled transaction"),
+        counted(summary.bankLinks, "bank link")
+    )
+    if (items.isEmpty()) return "$question This cannot be undone."
+    return "$question This also deletes, and cannot be undone:\n\n" + items.joinToString("\n") { "• $it" }
 }
 
 @Composable

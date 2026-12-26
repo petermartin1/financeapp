@@ -553,4 +553,54 @@ class ReportsScreenUiTest {
         compose.onNodeWithText("$32.00").assertExists()
         compose.onAllNodesWithText("$5.00").assertCountEquals(0)
     }
+
+    @Test
+    fun `a category with more refunds than purchases is listed as a credit`() {
+        txn(-50_00, 1, category("Food"))
+        val travel = category("Travel")
+        txn(20_00, 2, travel, payee = "AIRLINE REFUND")
+        show()
+        waitForText("Total:", substring = true)
+        compose.onNodeWithText("Total: $30.00").assertExists()
+        scrollTo("Travel")
+        compose.onNodeWithText("-$20.00").assertExists()
+
+        clickableRow("Travel").performClick()
+        waitForText("-$20.00 · 1 transaction")
+        scrollTo("AIRLINE REFUND")
+        compose.onNode(hasText("AIRLINE REFUND") and hasText("-$20.00") and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun `only refunds in a period still shows the report`() {
+        txn(20_00, 2, category("Travel"))
+        show()
+        waitForText("Total: -$20.00")
+    }
+
+    @Test
+    fun `opening the screen again reloads the report`() {
+        txn(-12_34, 1, null)
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, today = { today }).also { viewModels += it }
+        vm.setReportType(com.financeapp.domain.model.ReportType.NET_WORTH)
+        // Closing an account isn't a transaction change, so nothing told the view model.
+        runBlocking { accounts.updateAccount(accounts.getAccountById(checking)!!.copy(isActive = false)) }
+
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+        waitForText("Current Net Worth")
+        compose.onNodeWithText("-$12.34").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the compare categories average leaves out the current, unfinished month`() {
+        val food = category("Food")
+        txn(-600_00, 15, food, month = 4)
+        txn(-600_00, 15, food, month = 5)
+        val vm = show()
+        vm.setPeriod(com.financeapp.domain.model.ReportPeriod.CUSTOM)
+        vm.setCustomRange(LocalDate(2026, 4, 1), today)
+        vm.setReportType(com.financeapp.domain.model.ReportType.CATEGORY_COMPARISON)
+        vm.addComparisonCategory(food)
+        waitForText("avg $600.00/mo")
+    }
 }

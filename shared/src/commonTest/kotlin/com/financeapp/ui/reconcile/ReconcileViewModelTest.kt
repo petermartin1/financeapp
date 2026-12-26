@@ -1,5 +1,6 @@
 package com.financeapp.ui.reconcile
 
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
 import com.financeapp.data.repository.AccountRepositoryImpl
@@ -162,5 +163,111 @@ class ReconcileViewModelTest {
         assertEquals(savings, loaded.accountId)
         assertEquals(listOf(7_000L), loaded.transactions.map { it.amount })
         assertEquals(7_000, loaded.difference)
+    }
+
+    /** A view model whose load of [slowAccount] takes a while. */
+    private fun slowViewModel(slowAccount: Long): ReconcileViewModel {
+        val slow = object : com.financeapp.domain.repository.AccountRepository by accounts {
+            override suspend fun getReconciledBalance(id: Long): Long {
+                if (id == slowAccount) kotlinx.coroutines.delay(1_000)
+                return accounts.getReconciledBalance(id)
+            }
+        }
+        return ReconcileViewModel(transactions, slow).also { viewModel = it }
+    }
+
+    @Test
+    fun `a slow load of a cancelled session can't fill the next one`() = runTest(dispatcher) {
+        val checking = account("Checking")
+        val savings = account("Savings")
+        txn(checking, 2_000)
+        txn(savings, 7_000)
+        val vm = slowViewModel(slowAccount = checking)
+
+        vm.startReconciliation(checking, statementDate, statementBalance = 2_000)
+        vm.cancelReconciliation()
+        vm.startReconciliation(savings, statementDate, statementBalance = 7_000)
+        advanceUntilIdle()
+
+        assertEquals(listOf(7_000L), vm.uiState.value.transactions.map { it.amount })
+
+        vm.startReconciliation(checking, statementDate, statementBalance = 2_000)
+        vm.cancelReconciliation()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.transactions.isEmpty(), "a cancelled session stays cancelled")
+    }
+
+    @Test
+    fun `the session can't be finished before its transactions are loaded`() = runTest(dispatcher) {
+        val checking = account("Checking")
+        val vm = slowViewModel(slowAccount = checking)
+        vm.startReconciliation(checking, statementDate, statementBalance = 0)
+        assertTrue(vm.uiState.value.isLoading)
+
+        vm.completeReconciliation()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isCompleted)
+    }
+
+    @Test
+    fun `finishing twice in a row records one session`() = runTest(dispatcher) {
+        val checking = account("Checking")
+        val item = txn(checking, 4_000)
+        viewModel.startReconciliation(checking, statementDate, statementBalance = 4_000)
+        advanceUntilIdle()
+        viewModel.toggleTransaction(item)
+
+        viewModel.completeReconciliation()
+        viewModel.completeReconciliation()
+        assertTrue(viewModel.uiState.value.isSaving)
+        viewModel.toggleTransaction(item) // ignored: the save is under way
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isCompleted)
+        val sessions = org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+            com.financeapp.db.schema.ReconciliationSessions.selectAll().count()
+        }
+        assertEquals(1, sessions)
+    }
+
+    @Test
+    fun `an amount edited during the session stops Finish, and the rows reload with their ticks`() = runTest(dispatcher) {
+        val checking = account("Checking")
+        val picked = txn(checking, 4_000)
+        val other = txn(checking, 1_000)
+        viewModel.startReconciliation(checking, statementDate, statementBalance = 4_000)
+        advanceUntilIdle()
+        viewModel.toggleTransaction(picked)
+        transactions.updateTransaction(transactions.getTransactionById(picked)!!.copy(amount = 4_500))
+
+        viewModel.completeReconciliation()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isCompleted)
+        assertFalse(state.isSaving)
+        assertFalse(transactions.getTransactionById(picked)!!.isReconciled)
+        assertEquals(mapOf(picked to true, other to false), state.transactions.associate { it.id to it.isSelected })
+        assertEquals(-500, state.difference)
+    }
+
+    @Test
+    fun `rows are titled by payee, bank text or memo`() = runTest(dispatcher) {
+        val checking = account("Checking")
+        val payee = com.financeapp.data.repository.PayeeRepositoryImpl(database, dispatcher)
+            .insertPayee(com.financeapp.domain.model.Payee(name = "Corner Cafe"))
+        suspend fun row(payeeId: Long?, importedName: String?, memo: String?) = transactions.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = checking, payeeId = payeeId, importedName = importedName, memo = memo)
+        )
+        row(payee, "SQ *CAFE", "latte")
+        row(null, "CHECK 101", null)
+        row(null, null, "cash")
+        viewModel.startReconciliation(checking, statementDate, statementBalance = 0)
+        advanceUntilIdle()
+
+        assertEquals(setOf("Corner Cafe" to "latte", "CHECK 101" to null, "cash" to null),
+            viewModel.uiState.value.transactions.map { it.title to it.memo }.toSet())
     }
 }

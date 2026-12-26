@@ -150,7 +150,13 @@ class ExportRepository(
 
                 val amount = tx[Transactions.amount]
                 dates += formatOfxDate(tx[Transactions.date])
-                val payeeName = escapeXml(tx[Transactions.payeeId]?.value?.toLong()?.let { payees[it] } ?: "Unknown")
+                // Payee, else the bank's text, else the memo, as the register titles it.
+                val payeeName = escapeXml(
+                    tx[Transactions.payeeId]?.value?.toLong()?.let { payees[it] }
+                        ?: tx[Transactions.importedName]?.takeIf { it.isNotBlank() }
+                        ?: tx[Transactions.memo]?.takeIf { it.isNotBlank() }
+                        ?: "Unknown"
+                )
                 // Keep the bank's own FITID for imported rows, so re-importing this export into the
                 // same account deduplicates against them; locally-entered rows get a local id.
                 val fitId = tx[Transactions.importId] ?: "LOCAL-${tx[Transactions.id].value}"

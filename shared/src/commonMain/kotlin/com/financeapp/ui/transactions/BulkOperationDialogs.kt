@@ -5,8 +5,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.financeapp.domain.model.Category
+import com.financeapp.domain.model.Transaction
 import com.financeapp.domain.repository.CategoryRepository
 import com.financeapp.domain.repository.TagRepository
+import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.ui.components.forms.CategoryPicker
 import org.koin.compose.koinInject
 
@@ -17,12 +20,16 @@ import org.koin.compose.koinInject
 fun BulkCategorizeDialog(
     selectedCount: Int,
     onDismiss: () -> Unit,
-    onConfirm: (Long?) -> Unit
+    onConfirm: (Long?) -> Unit,
+    /** How many of the selected rows are split; they are skipped, since their lines hold the categories. */
+    splitCount: Int = 0
 ) {
     val categoryRepository: CategoryRepository = koinInject()
     val categories by categoryRepository.getAllCategories().collectAsState(emptyList())
 
-    var selectedCategory by remember { mutableStateOf(categories.firstOrNull()) }
+    var selectedCategory by remember { mutableStateOf<Category?>(null) }
+    // Nothing is chosen at first, so Apply can't write a category (or "None") nobody picked.
+    var picked by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -40,15 +47,26 @@ fun BulkCategorizeDialog(
                 CategoryPicker(
                     selectedCategory = selectedCategory,
                     categories = categories,
-                    onCategorySelected = { selectedCategory = it },
+                    onCategorySelected = { selectedCategory = it; picked = true },
                     showNone = true,
+                    unchosenText = if (picked) null else "Choose a category",
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (splitCount > 0) {
+                    Text(
+                        text = if (splitCount == 1) "1 split transaction is left as it is. Open it to change its lines' categories."
+                        else "$splitCount split transactions are left as they are. Open one to change its lines' categories.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(selectedCategory?.id) }
+                onClick = { onConfirm(selectedCategory?.id) },
+                enabled = picked && splitCount < selectedCount
             ) {
                 Text("Apply")
             }
@@ -126,6 +144,51 @@ fun BulkTagDialog(
                 enabled = selectedTagIds.isNotEmpty()
             ) {
                 Text("Add Tags")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+/**
+ * Asks before deleting [transactions], one or many. Warns when reconciled ones are involved,
+ * including the other side of a transfer, which is deleted with it.
+ */
+@Composable
+internal fun DeleteTransactionsDialog(
+    transactions: List<Transaction>,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    bulk: Boolean = false
+) {
+    val transactionRepository: TransactionRepository = koinInject()
+    val ids = transactions.map { it.id }
+    var reconciledOtherSides by remember(ids) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(ids) {
+        // A transfer selected from both sides counts once, as a reconciled row.
+        reconciledOtherSides = (transactionRepository.getReconciledTransferSides(ids) - ids.toSet()).size
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (bulk) "Delete Transactions" else "Delete Transaction") },
+        text = {
+            Text(listOfNotNull(
+                "Are you sure you want to delete ${if (bulk) "${transactions.size} transaction(s)" else "this transaction"}? " +
+                    "This action cannot be undone.",
+                reconciledDeleteWarning(transactions, reconciledOtherSides ?: 0)
+            ).joinToString("\n\n"))
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = reconciledOtherSides != null, // not before the warning could be shown
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Delete")
             }
         },
         dismissButton = {

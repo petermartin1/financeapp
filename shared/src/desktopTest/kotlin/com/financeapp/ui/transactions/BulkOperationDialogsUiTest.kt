@@ -61,8 +61,10 @@ class BulkOperationDialogsUiTest {
     fun categorizeWithNoneChosenAppliesNoCategory() {
         env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Groceries")) }
         showCategorize(2)
+        compose.onNodeWithContentDescription("Select category").performClick()
+        waitForText("None")
 
-        compose.onNodeWithText("None").assertExists()
+        compose.onNodeWithText("None").performClick()
         compose.onNodeWithText("Apply").performClick()
 
         assertEquals(listOf<Long?>(null), categorized)
@@ -100,5 +102,14 @@ class BulkOperationDialogsUiTest {
         compose.onNodeWithText("Add Tags").assertIsEnabled().performClick()
 
         assertEquals(listOf(listOf(tax)), tagged)
+    }
+
+    @Test
+    fun categorizeStartsWithNothingChosenAndCannotBeApplied() {
+        env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Groceries")) }
+        showCategorize(2)
+
+        compose.onNodeWithText("Apply").assertIsNotEnabled()
+        compose.onNodeWithText("None").assertDoesNotExist()
     }
 }

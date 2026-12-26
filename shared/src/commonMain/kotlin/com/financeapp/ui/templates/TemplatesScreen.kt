@@ -436,3 +436,32 @@ private fun TemplateDialog(
         }
     )
 }
+
+/** Asks which account to use an any-account template in. */
+@Composable
+fun TemplateAccountDialog(accounts: List<Account>, onDismiss: () -> Unit, onPick: (Account) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Which account?") },
+        text = {
+            if (accounts.isEmpty()) {
+                Text("Add an account first, then use this template.")
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                    items(accounts) { account ->
+                        ListItem(
+                            headlineContent = { Text(account.name) },
+                            modifier = Modifier.clickable { onPick(account) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}

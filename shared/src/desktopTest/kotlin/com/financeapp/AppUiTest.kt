@@ -360,4 +360,36 @@ class AppUiTest {
         compose.onNode(hasClickAction() and (hasText("Customize") or hasContentDescription("Customize"))).performClick()
         compose.waitUntil(UI_WAIT_MS) { shown("Customize Dashboard") }
     }
+
+    private fun openAnyAccountTemplate() {
+        runBlocking { koin.get<TemplateRepository>().insertTemplate(TransactionTemplate(name = "Lunch", amount = -1_200)) }
+        compose.waitUntil(UI_WAIT_MS) { shown("Enter your master password") }
+        unlock()
+        railItem("Templates").performClick()
+        compose.waitUntil(UI_WAIT_MS) { shown("Lunch") }
+        compose.onAllNodes(hasClickAction() and hasText("Lunch"))[0].performClick()
+    }
+
+    @Test
+    fun `using an any-account template asks for the account when no register was opened`() {
+        existingVault()
+        startApp()
+        seedChecking()
+        openAnyAccountTemplate()
+        compose.waitUntil(UI_WAIT_MS) { shown("Which account?") }
+        button("Checking").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { shown("Add Transaction") }
+        compose.onNode(hasSetTextAction() and hasText("Amount") and hasText("12.00")).assertExists()
+    }
+
+    @Test
+    fun `using a template without any account says to add one`() {
+        existingVault()
+        startApp()
+        openAnyAccountTemplate()
+        compose.waitUntil(UI_WAIT_MS) { shown("Add an account first, then use this template.") }
+        button("Cancel").performClick()
+        compose.onNodeWithText("Which account?").assertDoesNotExist()
+    }
 }

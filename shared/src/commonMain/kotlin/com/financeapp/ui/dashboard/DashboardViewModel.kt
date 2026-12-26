@@ -58,6 +58,8 @@ data class DashboardUiState(
     val dashboardConfig: DashboardConfig = DashboardConfig(),
     val monthlyBudgetSpent: Long = 0,
     val monthlyBudgetTotal: Long = 0,
+    /** Whether this month has budgets at all; overspending carried over can make the total zero or less. */
+    val hasMonthlyBudgets: Boolean = false,
     /** This year's annual budgets (TODO 4.6): their total, spending year to date and an even pace's spending by today. */
     val annualBudgetTotal: Long = 0,
     val annualBudgetSpent: Long = 0,
@@ -196,6 +198,7 @@ class DashboardViewModel(
                         spendingByCategory = spending,
                         monthlyBudgetSpent = monthlyBudgetSpent,
                         monthlyBudgetTotal = monthlyBudgetTotal,
+                        hasMonthlyBudgets = budgetsWithSpending.isNotEmpty(),
                         netWorthHistory = netWorthHistory
                     )
                 }

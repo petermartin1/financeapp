@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import com.financeapp.domain.matching.matchesSearch
 import com.financeapp.domain.model.SplitItem
 import com.financeapp.ui.supervisedViewModelScope
 import com.financeapp.ui.launchReporting
@@ -185,17 +186,7 @@ class TransactionsViewModel(
         splitCategoryIds: Map<Long, Set<Long>> = emptyMap()
     ): List<TransactionWithDetails> {
         return transactions.filter { txn ->
-            // Search query - check payee, category, memo, amount
-            val matchesSearch = if (filter.searchQuery.isBlank()) {
-                true
-            } else {
-                val query = filter.searchQuery.lowercase()
-                val payeeMatch = txn.payeeName?.lowercase()?.contains(query) == true
-                val categoryMatch = txn.categoryName?.lowercase()?.contains(query) == true
-                val memoMatch = txn.transaction.memo?.lowercase()?.contains(query) == true
-                val amountMatch = formatAmount(txn.transaction.amount).contains(query)
-                payeeMatch || categoryMatch || memoMatch || amountMatch
-            }
+            val matchesSearch = filter.searchQuery.isBlank() || txn.matchesSearch(filter.searchQuery)
 
             // Category filter
             val matchesCategory = filter.categoryId == null ||
@@ -239,13 +230,6 @@ class TransactionsViewModel(
             filter.endDate != null
     }
 
-    private fun formatAmount(cents: Long): String {
-        val absCents = kotlin.math.abs(cents)
-        val wholeDollars = absCents / 100
-        val centsPart = absCents % 100
-        return "$wholeDollars.${centsPart.toString().padStart(2, '0')}"
-    }
-
     fun addTransaction(
         amount: Long,
         payeeName: String?,
@@ -256,6 +240,7 @@ class TransactionsViewModel(
         tagIds: List<Long> = emptyList(),
         splits: List<SplitItem> = emptyList()
     ) {
+        val accountId = currentAccountId // another account may be opened before the save runs
         scope.launchReporting("save the transaction") {
             // Get or create payee
             val payeeId = payeeName?.let { name ->
@@ -267,7 +252,7 @@ class TransactionsViewModel(
 
             val now = Clock.System.now()
             val transaction = Transaction(
-                accountId = currentAccountId,
+                accountId = accountId,
                 date = date,
                 amount = amount,
                 payeeId = payeeId,
@@ -294,6 +279,16 @@ class TransactionsViewModel(
             transactionRepository.notifyTransactionsChanged()
             accountRepository.notifyBalancesChanged()
         }
+    }
+
+    /** Sets the category of all of [ids] (null = none), all or nothing; split transactions keep their lines' categories. */
+    fun setCategory(ids: Collection<Long>, categoryId: Long?) {
+        scope.launchReporting("categorize the transactions") { transactionRepository.setCategory(ids.toList(), categoryId) }
+    }
+
+    /** Adds [tagIds] to all of [ids], all or nothing, keeping the tags they have. */
+    fun addTags(ids: Collection<Long>, tagIds: List<Long>) {
+        scope.launchReporting("tag the transactions") { transactionRepository.addTags(ids.toList(), tagIds) }
     }
 
     fun toggleCleared(transaction: Transaction) {
@@ -371,14 +366,15 @@ class TransactionsViewModel(
         memo: String?,
         date: LocalDate
     ) {
+        val fromAccountId = currentAccountId // another account may be opened before the save runs
         scope.launchReporting("create the transfer") {
             // Get account names for memo
-            val fromAccount = accountRepository.getAccountById(currentAccountId)
+            val fromAccount = accountRepository.getAccountById(fromAccountId)
             val toAccount = accountRepository.getAccountById(toAccountId)
 
             // Create transfer atomically in a single DB transaction
             transactionRepository.createTransfer(
-                fromAccountId = currentAccountId,
+                fromAccountId = fromAccountId,
                 toAccountId = toAccountId,
                 amount = amount,
                 date = date,

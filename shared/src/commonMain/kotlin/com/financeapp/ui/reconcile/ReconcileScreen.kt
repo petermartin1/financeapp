@@ -52,7 +52,8 @@ fun ReconcileScreen(
                 actions = {
                     TextButton(
                         onClick = { viewModel.completeReconciliation() },
-                        enabled = uiState.difference == 0L && uiState.transactions.any { it.isSelected }
+                        enabled = !uiState.isLoading && !uiState.isSaving &&
+                            uiState.difference == 0L && uiState.transactions.any { it.isSelected }
                     ) {
                         Text("Finish")
                     }
@@ -143,7 +144,11 @@ fun ReconcileScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Transaction list
-            if (uiState.transactions.isEmpty()) {
+            if (uiState.isLoading && uiState.transactions.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (uiState.transactions.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -201,10 +206,16 @@ private fun ReconcileTransactionItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    transaction.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1
+                )
                 transaction.memo?.let {
                     Text(
                         it,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }
