@@ -241,4 +241,88 @@ class CashFlowForecasterTest {
         assertEquals(-100, result.accounts.single().lowestBalance)
         assertEquals(today, result.accounts.single().lowestBalanceDate)
     }
+
+    @Test
+    fun `a bill paid a couple of days early is not counted again`() {
+        val result = forecast(
+            listOf(balance(account(1), 500_000)),
+            scheduled = listOf(schedule(1, 1, -200_000, LocalDate(2027, 1, 2), payeeId = 7)),
+            transactions = listOf(txn(1, LocalDate(2026, 12, 31), -200_000, payeeId = 7)),
+            horizonDays = 45
+        )
+        assertEquals(listOf(LocalDate(2027, 2, 2)), result.accounts.single().lines.map { it.event.date })
+    }
+
+    @Test
+    fun `one recorded charge covers only one of two equal schedules`() {
+        val result = forecast(
+            listOf(balance(account(1), 10_000)),
+            scheduled = listOf(
+                schedule(1, 1, -1_500, LocalDate(2026, 12, 30), payeeId = 7),
+                schedule(2, 1, -1_500, LocalDate(2026, 12, 30), payeeId = 7)
+            ),
+            transactions = listOf(txn(1, LocalDate(2026, 12, 30), -1_500, payeeId = 7)),
+            horizonDays = 20
+        )
+        assertEquals(1, result.accounts.single().lines.size)
+    }
+
+    @Test
+    fun `a subscription already scheduled by hand is not projected twice`() {
+        val result = forecast(
+            listOf(balance(account(1), 10_000)),
+            scheduled = listOf(schedule(50, 1, -1_549, LocalDate(2027, 1, 5), payeeId = 9)),
+            subscriptions = listOf(subscription(1, 9, 1_549, LocalDate(2027, 1, 5))),
+            transactions = listOf(txn(1, LocalDate(2026, 12, 5), -1_549, payeeId = 9))
+        )
+        assertEquals(listOf(ForecastSource.SCHEDULED), result.accounts.single().lines.map { it.event.source })
+    }
+
+    @Test
+    fun `a schedule in another account or of a very different amount doesn't stand for the subscription`() {
+        val result = forecast(
+            listOf(balance(account(1), 100_000), balance(account(2, "Joint"), 100_000)),
+            scheduled = listOf(
+                schedule(50, 2, -1_549, LocalDate(2027, 1, 5), payeeId = 9),
+                schedule(51, 1, -80_00, LocalDate(2027, 1, 6), payeeId = 9)
+            ),
+            subscriptions = listOf(subscription(1, 9, 1_549, LocalDate(2027, 1, 7))),
+            transactions = listOf(txn(1, LocalDate(2026, 12, 7), -1_549, payeeId = 9))
+        )
+        assertEquals(1, result.accounts.flatMap { it.lines }.count { it.event.source == ForecastSource.SUBSCRIPTION })
+    }
+
+    @Test
+    fun `a subscription whose linked schedule is paused is projected itself`() {
+        val result = forecast(
+            listOf(balance(account(1), 10_000)),
+            scheduled = listOf(schedule(50, 1, -500, LocalDate(2027, 1, 10), payeeId = 9, active = false)),
+            subscriptions = listOf(subscription(1, 9, 500, LocalDate(2027, 1, 10), scheduledTransactionId = 50)),
+            transactions = listOf(txn(1, LocalDate(2026, 12, 10), -500, payeeId = 9))
+        )
+        assertEquals(9_500, result.accounts.single().endingBalance)
+    }
+
+    @Test
+    fun `a refund or one-off purchase elsewhere doesn't move the subscription's account`() {
+        val result = forecast(
+            listOf(balance(account(1), 10_000), balance(account(2, "Card"), 10_000)),
+            subscriptions = listOf(subscription(1, 9, 500, LocalDate(2027, 1, 10))),
+            transactions = listOf(
+                txn(1, LocalDate(2026, 12, 10), -500, payeeId = 9),
+                txn(2, LocalDate(2026, 12, 12), 500, payeeId = 9),
+                txn(2, LocalDate(2026, 12, 14), -8_200, payeeId = 9)
+            )
+        )
+        assertEquals(listOf(1L), result.accounts.map { it.account.id })
+    }
+
+    @Test
+    fun `a loan's balance is not reported as going below zero`() {
+        val result = forecast(
+            listOf(balance(account(1, "Mortgage", AccountType.LOAN), -25_000_000)),
+            scheduled = listOf(schedule(1, 1, -500, LocalDate(2027, 1, 5)))
+        )
+        assertNull(result.accounts.single().firstNegativeDate)
+    }
 }

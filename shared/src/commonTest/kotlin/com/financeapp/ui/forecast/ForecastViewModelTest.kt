@@ -32,7 +32,7 @@ import kotlin.time.Duration.Companion.seconds
 @OptIn(ExperimentalCoroutinesApi::class)
 class ForecastViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
-    private val today = LocalDate(2027, 1, 1)
+    private var today = LocalDate(2027, 1, 1)
     private lateinit var database: Database
     private lateinit var accounts: AccountRepositoryImpl
     private lateinit var transactions: TransactionRepositoryImpl
@@ -101,5 +101,17 @@ class ForecastViewModelTest {
         val state = vm.uiState.await { it.horizonDays == 90 }
         assertEquals(LocalDate(2027, 4, 1), state.forecast!!.endDate)
         assertEquals(3, state.forecast!!.accounts.single().lines.size) // Jan 10, Feb 10, Mar 10
+    }
+
+    @Test
+    fun `an app left open overnight moves the forecast to the new day`() = runBlocking<Unit> {
+        schedule(-1_000, LocalDate(2027, 1, 10))
+        vm.uiState.await { it.forecast?.startDate == LocalDate(2027, 1, 1) }
+
+        today = LocalDate(2027, 1, 2)
+        dispatcher.scheduler.advanceTimeBy(61_000)
+        dispatcher.scheduler.runCurrent()
+
+        vm.uiState.await { it.forecast?.startDate == LocalDate(2027, 1, 2) }
     }
 }

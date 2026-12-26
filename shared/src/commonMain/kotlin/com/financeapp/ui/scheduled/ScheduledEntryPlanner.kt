@@ -149,6 +149,31 @@ internal fun matchRecordedOccurrences(
     return matches
 }
 
+/** This schedule's occurrence dates from its next date through [end], stopping at its own end date. */
+internal fun ScheduledTransaction.occurrencesThrough(end: LocalDate): List<LocalDate> {
+    val anchorDay = dayOfMonth ?: nextDate.dayOfMonth
+    val last = if (endDate != null && endDate < end) endDate else end
+    return generateSequence(nextDate) { nextScheduledDate(it, frequency, anchorDay) }.takeWhile { it <= last }.toList()
+}
+
+/**
+ * [occurrences] of each schedule that are still to come out of the account: not yet posted, and not
+ * recorded by a real transaction (see [matchRecordedOccurrences]). Used by the forecast and bill alerts.
+ */
+internal fun unsettledOccurrences(
+    occurrences: List<Pair<ScheduledTransaction, List<LocalDate>>>,
+    transactions: List<Transaction>
+): Map<Long, List<LocalDate>> {
+    val postedIds = transactions.mapNotNullTo(HashSet()) { t -> t.importId?.takeIf { it.startsWith(SCHEDULED_IMPORT_ID_PREFIX) } }
+    val due = occurrences.map { (scheduled, dates) ->
+        scheduled to dates
+            .map { DueOccurrence(it, scheduledOccurrenceImportId(scheduled.id, it.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())) }
+            .filter { it.importId !in postedIds }
+    }
+    val recorded = matchRecordedOccurrences(due, transactions)
+    return due.associate { (scheduled, open) -> scheduled.id to open.filter { it.importId !in recorded }.map { it.date } }
+}
+
 /** [occurrences] of one schedule that no transaction in [existing] records; see [matchRecordedOccurrences]. */
 internal fun occurrencesNotYetRecorded(
     scheduled: ScheduledTransaction,

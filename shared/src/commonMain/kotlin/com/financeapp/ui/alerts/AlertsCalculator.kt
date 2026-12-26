@@ -8,15 +8,10 @@ import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.ScheduledTransactionWithDetails
 import com.financeapp.domain.model.SubscriptionStatus
 import com.financeapp.domain.model.Transaction
-import com.financeapp.domain.recurrence.nextRecurrenceDate
-import com.financeapp.ui.scheduled.DueOccurrence
-import com.financeapp.ui.scheduled.SCHEDULED_IMPORT_ID_PREFIX
-import com.financeapp.ui.scheduled.occurrencesNotYetRecorded
-import com.financeapp.ui.scheduled.scheduledOccurrenceImportId
+import com.financeapp.ui.scheduled.occurrencesThrough
+import com.financeapp.ui.scheduled.unsettledOccurrences
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
@@ -69,9 +64,9 @@ internal val LOW_BALANCE_ACCOUNT_TYPES = setOf(AccountType.CHECKING, AccountType
  *
  * [budgets] should be the current month's and [annualBudgets] the current year's, counted through
  * the current month. An annual budget is overspent once spending this year passes the annual
- * amount; spending ahead of the even pace is shown on the Budget screen, not alerted. Overdue detection uses the same "already entered or
- * imported" matching as the Scheduled screen's "Enter due", so a bill the bank import already
- * recorded is not reported.
+ * amount; spending ahead of the even pace is shown on the Budget screen, not alerted. Bills use the
+ * same "already entered or imported" matching as the Scheduled screen's "Enter due", so a bill the
+ * bank import already recorded, even a few days early, is not reported.
  */
 fun computeAlerts(
     today: LocalDate,
@@ -126,35 +121,13 @@ private fun billAlerts(
     windowDays: Int
 ): List<Alert.BillDue> {
     val windowEnd = today.plus(windowDays, DateTimeUnit.DAY)
-    val byAccount = transactions.groupBy { it.accountId }
-    return scheduled.mapNotNull { item ->
+    val bills = scheduled.filter { it.scheduled.isActive && it.scheduled.amount < 0 }
+    val unsettled = unsettledOccurrences(bills.map { it.scheduled to it.scheduled.occurrencesThrough(windowEnd) }, transactions)
+    return bills.mapNotNull { item ->
         val s = item.scheduled
-        if (!s.isActive || s.amount >= 0) return@mapNotNull null
+        val date = unsettled[s.id]?.minOrNull() ?: return@mapNotNull null
         val description = item.payeeName ?: s.memo ?: "Scheduled transaction"
-        fun alert(date: LocalDate, overdue: Boolean) =
-            Alert.BillDue(s.id, description, item.accountName, s.amount, date, overdue)
-
-        val anchorDay = s.dayOfMonth ?: s.nextDate.dayOfMonth
-        val past = mutableListOf<DueOccurrence>()
-        var upcoming: LocalDate? = null
-        var date = s.nextDate
-        while (date <= windowEnd && (s.endDate == null || date <= s.endDate)) {
-            if (date < today) {
-                val millis = date.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
-                past += DueOccurrence(date, scheduledOccurrenceImportId(s.id, millis))
-            } else {
-                upcoming = date
-                break
-            }
-            date = nextRecurrenceDate(date, s.frequency, anchorDay)
-        }
-        if (past.isNotEmpty()) {
-            val existing = byAccount[s.accountId].orEmpty()
-            val postedIds = existing.mapNotNull { it.importId }.filter { it.startsWith(SCHEDULED_IMPORT_ID_PREFIX) }.toSet()
-            val unrecorded = occurrencesNotYetRecorded(s, past.filter { it.importId !in postedIds }, existing)
-            unrecorded.minOfOrNull { it.date }?.let { return@mapNotNull alert(it, overdue = true) }
-        }
-        upcoming?.let { alert(it, overdue = false) }
+        Alert.BillDue(s.id, description, item.accountName, s.amount, date, isOverdue = date < today)
     }
 }
 
