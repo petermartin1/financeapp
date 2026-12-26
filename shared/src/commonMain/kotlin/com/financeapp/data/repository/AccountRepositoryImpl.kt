@@ -376,8 +376,21 @@ class AccountRepositoryImpl(
         // Mark the transactions reconciled (and cleared, per N8) AND record the session in one
         // transaction, so a failure can't leave a half-finished reconciliation (R24).
         val sessionId = transaction(database) {
-            if (transactionIds.isNotEmpty()) {
-                Transactions.update({ Transactions.id inList transactionIds.map { it.toInt() } }) {
+            // The rows may have changed since they were ticked: check them again as they are now.
+            val ids = transactionIds.map { it.toInt() }.distinct()
+            val open = Transactions.select(Transactions.amount).where {
+                (Transactions.id inList ids) and (Transactions.accountId eq accountId.toInt()) and (Transactions.isReconciled eq false)
+            }.map { it[Transactions.amount] }
+            val reconciled = Transactions.select(Transactions.amount.sum()).where {
+                (Transactions.accountId eq accountId.toInt()) and (Transactions.isReconciled eq true)
+            }.single()[Transactions.amount.sum()] ?: 0L
+            check(open.size == ids.size && reconciled + open.sum() == statementBalance) {
+                "The account changed since you ticked these transactions, so they no longer match the statement. " +
+                    "Check them and finish again."
+            }
+
+            if (ids.isNotEmpty()) {
+                Transactions.update({ Transactions.id inList ids }) {
                     it[Transactions.isReconciled] = true
                     it[Transactions.isCleared] = true
                     it[Transactions.updatedAt] = now
