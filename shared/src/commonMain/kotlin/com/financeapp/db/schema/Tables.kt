@@ -67,6 +67,8 @@ object Transactions : IntIdTable("TransactionRecord") {
     val sic = varchar("sic", 50).nullable()
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
+    /** On a loan payment's interest and escrow rows: the payment's loan-side transfer leg. They are deleted with it. */
+    val loanPaymentId = reference("loan_payment_id", Transactions).nullable()
 
     init {
         // Backstop for import dedup (TODO 0.18): a bank row is stored at most once per account.

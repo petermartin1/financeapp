@@ -462,19 +462,29 @@ class TransactionRepositoryImpl(
                 Transactions.update({ Transactions.id eq counterpartId.toInt() }) {
                     it[Transactions.transferId] = null
                 }
-
-                TransactionTags.deleteWhere { TransactionTags.transactionId eq counterpartId.toInt() }
-                SplitItems.deleteWhere { SplitItems.transactionId eq counterpartId.toInt() }
-                deleteTransactionAttachments(counterpartId)
-                Transactions.deleteWhere { Transactions.id eq counterpartId.toInt() }
             }
 
-            TransactionTags.deleteWhere { TransactionTags.transactionId eq id.toInt() }
-            SplitItems.deleteWhere { SplitItems.transactionId eq id.toInt() }
-            deleteTransactionAttachments(id)
-            Transactions.deleteWhere { Transactions.id eq id.toInt() }
+            // A loan payment's interest and escrow rows go with it; left behind, they would add to
+            // what is owed. They reference its loan-side leg, so they are deleted first (FK on).
+            val legIds = listOfNotNull(id, counterpartId)
+            val chargeIds = Transactions.select(Transactions.id)
+                .where { (Transactions.loanPaymentId inList legIds.map { it.toInt() }) and Transactions.transferId.isNull() }
+                .map { it[Transactions.id].value.toLong() }
+            // One the user has since made a transfer of its own stays.
+            Transactions.update({ (Transactions.loanPaymentId inList legIds.map { it.toInt() }) and Transactions.transferId.isNotNull() }) {
+                it[loanPaymentId] = null
+            }
+            (chargeIds + legIds).forEach(::deleteTransactionRow)
         }
         notifyTransactionsChanged()
+    }
+
+    /** Deletes one row and its tags, splits and attachments (FK on). Call inside a DB transaction. */
+    private fun deleteTransactionRow(id: Long) {
+        TransactionTags.deleteWhere { TransactionTags.transactionId eq id.toInt() }
+        SplitItems.deleteWhere { SplitItems.transactionId eq id.toInt() }
+        deleteTransactionAttachments(id)
+        Transactions.deleteWhere { Transactions.id eq id.toInt() }
     }
 
     override suspend fun getRecentTransactions(limit: Int): List<TransactionWithDetails> = withContext(ioDispatcher) {

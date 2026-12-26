@@ -124,7 +124,7 @@ class LoanRepositoryImpl(
         val loanName = requireNotNull(names[loanAccountId]) { "Loan account $loanAccountId not found" }
         val fromName = requireNotNull(names[fromAccountId]) { "Account $fromAccountId not found" }
 
-        fun insertRow(accountId: Long, amount: Long, memo: String, categoryId: Int?, transferId: Int?, rowImportId: String? = null) =
+        fun insertRow(accountId: Long, amount: Long, memo: String, categoryId: Int?, transferId: Int?, rowImportId: String? = null, paymentId: Int? = null) =
             Transactions.insert {
                 it[Transactions.accountId] = accountId.toInt()
                 it[Transactions.date] = dateMillis
@@ -134,6 +134,7 @@ class LoanRepositoryImpl(
                 it[Transactions.transferId] = transferId
                 it[Transactions.isCleared] = false
                 it[Transactions.importId] = rowImportId
+                it[loanPaymentId] = paymentId
                 it[Transactions.createdAt] = now
                 it[Transactions.updatedAt] = now
             }[Transactions.id].value
@@ -146,10 +147,10 @@ class LoanRepositoryImpl(
         Transactions.update({ Transactions.id eq outId }) { it[transferId] = inId }
 
         if (interestCents > 0) {
-            insertRow(loanAccountId, -interestCents, "Interest", expenseCategoryId(LOAN_INTEREST_CATEGORY_NAME), null)
+            insertRow(loanAccountId, -interestCents, "Interest", expenseCategoryId(LOAN_INTEREST_CATEGORY_NAME), null, paymentId = inId)
         }
         if (escrowCents > 0) {
-            insertRow(loanAccountId, -escrowCents, "Escrow", expenseCategoryId(LOAN_ESCROW_CATEGORY_NAME), null)
+            insertRow(loanAccountId, -escrowCents, "Escrow", expenseCategoryId(LOAN_ESCROW_CATEGORY_NAME), null, paymentId = inId)
         }
     }
 
