@@ -557,9 +557,12 @@ private fun SaleLotOption(label: String, selected: Boolean, onSelect: () -> Unit
     }
 }
 
-/** Shares a sale on [date] can take: the chosen lot's, or every lot bought by then (FIFO). */
+/**
+ * Shares a sale on [date] can take: the chosen lot's, or every lot bought by then (FIFO). A lot whose
+ * purchase date is unknown counts on any date, as its stored date is only a placeholder.
+ */
 internal fun saleSharesAvailable(lots: List<HoldingLot>, date: LocalDate, lotId: Long?): Double =
-    lots.filter { (lotId == null || it.id == lotId) && it.acquiredDate.toLocalDate() <= date }.sumOf { it.shares }
+    lots.filter { (lotId == null || it.id == lotId) && (it.dateUnknown || it.acquiredDate.toLocalDate() <= date) }.sumOf { it.shares }
 
 /**
  * The rows of the sale [sale] belongs to (TODO 3.5): those sharing its group, or just [sale] for

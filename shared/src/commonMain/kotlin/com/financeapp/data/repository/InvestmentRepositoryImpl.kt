@@ -568,9 +568,7 @@ class InvestmentRepositoryImpl(
                     ?: return "$what: no $symbol is held in this account. Enter the purchase, then import again."
                 val hid = holding[Holdings.id].value
                 ensureLotsExist(hid)
-                val held = HoldingLots.selectAll()
-                    .where { (HoldingLots.holdingId eq hid) and (HoldingLots.acquiredDate lessEq date) }
-                    .sumOf { it[HoldingLots.shares] }
+                val held = lotsOn(hid, date, strictlyBefore = false).sumOf { it[HoldingLots.shares] }
                 if (row.shares > held + SHARE_EPSILON) {
                     return "$what: sells ${formatShares(row.shares)} shares but only ${formatShares(held)} were held. " +
                         "Enter the earlier purchases, then import again."
@@ -629,12 +627,16 @@ class InvestmentRepositoryImpl(
         return hid
     }
 
-    /** The holding's lots acquired by [date] (before it, if [strictlyBefore]), oldest first. */
+    /**
+     * The holding's lots acquired by [date] (before it, if [strictlyBefore]), oldest first. A lot whose
+     * purchase date is unknown counts as held on any date: its stored date is only a placeholder.
+     */
     private fun lotsOn(hid: Int, date: Long, strictlyBefore: Boolean): List<ResultRow> =
         HoldingLots.selectAll()
             .where {
                 (HoldingLots.holdingId eq hid) and
-                    (if (strictlyBefore) HoldingLots.acquiredDate less date else HoldingLots.acquiredDate lessEq date)
+                    ((HoldingLots.dateUnknown eq true) or
+                        (if (strictlyBefore) HoldingLots.acquiredDate less date else HoldingLots.acquiredDate lessEq date))
             }
             .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
             .toList()
@@ -916,6 +918,7 @@ class InvestmentRepositoryImpl(
     private fun Transaction.recordSale(
         hid: Int, accountId: Int, symbol: String, shares: Double, proceeds: Long, saleDate: Long, lotId: Long?
     ): List<LotSale> {
+        fun heldOnSaleDate(lot: ResultRow) = lot[HoldingLots.dateUnknown] || lot[HoldingLots.acquiredDate] <= saleDate
         val candidates = HoldingLots.selectAll()
             .where {
                 val ofHolding = HoldingLots.holdingId eq hid
@@ -925,9 +928,9 @@ class InvestmentRepositoryImpl(
             .toList()
         if (lotId != null) {
             val lot = candidates.singleOrNull() ?: throw IllegalArgumentException("That lot no longer exists.")
-            require(lot[HoldingLots.acquiredDate] <= saleDate) { "That lot was bought after the sale date." }
+            require(heldOnSaleDate(lot)) { "That lot was bought after the sale date." }
         }
-        val lots = candidates.filter { it[HoldingLots.acquiredDate] <= saleDate }
+        val lots = candidates.filter(::heldOnSaleDate)
         val available = lots.sumOf { it[HoldingLots.shares] }
         require(shares <= available + SHARE_EPSILON) {
             "Only ${formatShares(available)} shares " +
