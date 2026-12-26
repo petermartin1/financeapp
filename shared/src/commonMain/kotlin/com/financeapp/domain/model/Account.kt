@@ -37,3 +37,13 @@ data class AccountWithBalance(
     val balance: Long, // in cents
     val clearedBalance: Long // in cents
 )
+
+/** How many of each kind of record are deleted along with an account. */
+data class AccountDeletionSummary(
+    val transactions: Int = 0,
+    val holdings: Int = 0,
+    val purchaseLots: Int = 0,
+    val recordedSales: Int = 0,
+    val scheduledTransactions: Int = 0,
+    val bankLinks: Int = 0
+)

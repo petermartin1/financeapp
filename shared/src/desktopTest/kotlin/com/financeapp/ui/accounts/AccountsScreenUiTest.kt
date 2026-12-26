@@ -1,5 +1,6 @@
 package com.financeapp.ui.accounts
 
+import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.ui.UI_WAIT_MS
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
@@ -318,5 +319,34 @@ class AccountsScreenUiTest {
         compose.onNodeWithText("Save").performClick()
 
         compose.waitUntil(UI_WAIT_MS) { savedAccounts().single().name == "Main checking" }
+    }
+
+    @Test
+    fun `deleting an account lists everything that goes with it`() {
+        val brokerage = account("Brokerage", AccountType.INVESTMENT)
+        txn(brokerage, 1_000)
+        runBlocking {
+            val investments = com.financeapp.data.repository.InvestmentRepositoryImpl(database, dispatcher)
+            val holding = investments.addHoldingPurchase(
+                brokerage, "VTI", null, 10.0, 100_000, com.financeapp.test.testDate(2023, 1, 5).toStoredMillis(), null, null, paidFromCash = false
+            )
+            investments.sellShares(holding, 4.0, 50_000, com.financeapp.test.testDate(2024, 3, 1).toStoredMillis(), depositToCash = true)
+        }
+        val expected = runBlocking { accounts.getDeletionSummary(brokerage) }
+        assertEquals(1, expected.holdings)
+        assertEquals(1, expected.recordedSales)
+        assertEquals(2, expected.transactions) // the one above and the sale's cash
+        show()
+        waitForText("Brokerage")
+        compose.onNodeWithContentDescription("Delete account").performClick()
+
+        waitForText("2 transactions", substring = true)
+        compose.onNodeWithText("1 holding", substring = true).assertExists()
+        compose.onNodeWithText("1 purchase lot", substring = true).assertExists()
+        compose.onNodeWithText("1 recorded sale", substring = true).assertExists()
+        compose.onNodeWithText("scheduled", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitForIdle()
+        assertTrue(savedAccounts().isEmpty())
     }
 }

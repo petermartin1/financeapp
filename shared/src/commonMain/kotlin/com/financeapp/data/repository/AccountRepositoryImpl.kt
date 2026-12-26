@@ -22,6 +22,7 @@ import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.TransactionTemplates
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.Account
+import com.financeapp.domain.model.AccountDeletionSummary
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
 import com.financeapp.domain.repository.AccountRepository
@@ -311,6 +312,25 @@ class AccountRepositoryImpl(
         notifyBalancesChanged()
         onTransactionsChanged()
         onAccountDeleted()
+    }
+
+    override suspend fun getDeletionSummary(id: Long): AccountDeletionSummary = withContext(ioDispatcher) {
+        transaction(database) {
+            val account = id.toInt()
+            AccountDeletionSummary(
+                transactions = Transactions.selectAll().where { Transactions.accountId eq account }.count().toInt(),
+                holdings = Holdings.selectAll().where { Holdings.accountId eq account }.count().toInt(),
+                purchaseLots = (HoldingLots innerJoin Holdings).select(HoldingLots.id)
+                    .where { Holdings.accountId eq account }.count().toInt(),
+                // One sale is a row per lot it drew on, sharing a group id (none on old sales).
+                recordedSales = LotSales.select(LotSales.id, LotSales.saleGroupId).where { LotSales.accountId eq account }
+                    .map { it[LotSales.saleGroupId] ?: it[LotSales.id].value }.distinct().size,
+                scheduledTransactions = ScheduledTransactions.selectAll()
+                    .where { (ScheduledTransactions.accountId eq account) or (ScheduledTransactions.loanAccountId eq account) }
+                    .count().toInt(),
+                bankLinks = ConnectedAccounts.selectAll().where { ConnectedAccounts.localAccountId eq account }.count().toInt()
+            )
+        }
     }
 
     override suspend fun getAccountBalance(id: Long): Long = withContext(ioDispatcher) {

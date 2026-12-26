@@ -3,6 +3,7 @@ package com.financeapp.ui.accounts
 import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.Account
+import com.financeapp.domain.model.AccountDeletionSummary
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
 import com.financeapp.domain.repository.AccountRepository
@@ -80,6 +81,9 @@ class AccountsViewModel(
             )
         }
     }
+
+    /** What deleting the account would delete with it, for the confirmation. */
+    suspend fun getDeletionSummary(id: Long): AccountDeletionSummary = accountRepository.getDeletionSummary(id)
 
     fun deleteAccount(id: Long) {
         scope.launch {
