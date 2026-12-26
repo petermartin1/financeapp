@@ -26,6 +26,10 @@ class SnapshotScheduler(
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
     private val now: () -> kotlin.time.Instant = { Clock.System.now() }
 ) {
+    private companion object {
+        const val CLOCK_CHECK_MS = 60_000L
+    }
+
     /**
      * Takes a snapshot now if none exists for today yet. The 4 PM job only fires while the app is
      * open, so without this a desktop app used in the mornings would never accumulate history (M19).
@@ -62,12 +66,26 @@ class SnapshotScheduler(
             ensureTodaySnapshot()
             while (isActive) {
                 val delayUntilNextSnapshot = calculateDelayUntilTime(hourOfDay)
-                delay(delayUntilNextSnapshot)
+                waitFor(delayUntilNextSnapshot)
 
                 if (isActive) {
                     createSnapshot(SnapshotType.DAILY)
                 }
             }
+        }
+    }
+
+    /**
+     * Waits [millis], checking the clock every [CLOCK_CHECK_MS]: a timer pauses while the computer
+     * sleeps, so one long delay would run hours late.
+     */
+    private suspend fun waitFor(millis: Long) {
+        val target = now().toEpochMilliseconds() + millis
+        var left = millis
+        while (left > 0) {
+            val step = minOf(left, CLOCK_CHECK_MS)
+            delay(step)
+            left = minOf(left - step, target - now().toEpochMilliseconds())
         }
     }
 
@@ -90,7 +108,7 @@ class SnapshotScheduler(
         weeklySnapshotJob = scope.launch {
             while (isActive) {
                 val delayUntilNextSnapshot = calculateDelayUntilWeeklyTime(dayOfWeek, hourOfDay)
-                delay(delayUntilNextSnapshot)
+                waitFor(delayUntilNextSnapshot)
 
                 if (isActive) {
                     createSnapshot(SnapshotType.WEEKLY)
@@ -118,7 +136,7 @@ class SnapshotScheduler(
         monthlySnapshotJob = scope.launch {
             while (isActive) {
                 val delayUntilNextSnapshot = calculateDelayUntilMonthlyTime(dayOfMonth, hourOfDay)
-                delay(delayUntilNextSnapshot)
+                waitFor(delayUntilNextSnapshot)
 
                 if (isActive) {
                     createSnapshot(SnapshotType.MONTHLY)
@@ -150,6 +168,8 @@ class SnapshotScheduler(
             _lastSnapshotTime.value = now().toEpochMilliseconds()
 
             Result.success(snapshotId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -167,6 +187,8 @@ class SnapshotScheduler(
             val cutoffDate = now().toEpochMilliseconds() - (daysToKeep * 24 * 60 * 60 * 1000L)
             performanceRepository.deleteSnapshotsBefore(cutoffDate)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -8,6 +8,7 @@ import com.financeapp.domain.service.PriceRefreshService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.*
@@ -47,6 +48,8 @@ class PerformanceTabViewModel(
     val lastRefreshTime: StateFlow<Long?> = priceRefreshService.lastRefreshTime
     val lastError: StateFlow<String?> = priceRefreshService.lastError
 
+    private var timeRangeJob: Job? = null
+
     init {
         // The VM is a Koin single that outlives the tab, so follow holdings/lot/price changes
         // rather than loading once (TODO 0.37). The first emission is the initial load.
@@ -72,7 +75,7 @@ class PerformanceTabViewModel(
             _allHoldingPerformance.value = performanceRepository.getAllHoldingPerformance().first()
 
             // Load performance metrics and chart data sequentially
-            loadTimeRangeData()
+            startTimeRangeLoad().join()
         } catch (e: CancellationException) {
             throw e // superseded by a newer change; not an error
         } catch (e: Exception) {
@@ -85,10 +88,14 @@ class PerformanceTabViewModel(
     fun selectTimeRange(timeRange: TimeRange) {
         if (_selectedTimeRange.value != timeRange) {
             _selectedTimeRange.value = timeRange
-            viewModelScope.launch {
-                loadTimeRangeData()
-            }
+            startTimeRangeLoad()
         }
+    }
+
+    /** Replaces any range load still running, so a slow earlier range can't overwrite the latest. */
+    private fun startTimeRangeLoad(): Job {
+        timeRangeJob?.cancel()
+        return viewModelScope.launch { loadTimeRangeData() }.also { timeRangeJob = it }
     }
 
     /**
@@ -121,6 +128,8 @@ class PerformanceTabViewModel(
             try {
                 performanceRepository.createPortfolioSnapshot(SnapshotType.DAILY)
                 loadPerformanceData()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _error.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't save the snapshot. Try again in a moment.")
             }

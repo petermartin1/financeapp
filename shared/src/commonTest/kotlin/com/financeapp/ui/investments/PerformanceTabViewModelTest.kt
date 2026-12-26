@@ -201,4 +201,38 @@ class PerformanceTabViewModelTest {
 
         assertEquals(20_00L, awaitValue(vm.performanceSummary, timeoutMs = 2_000) { it?.totalValue == 20_00L }!!.totalValue)
     }
+
+    @Test
+    fun `a slow earlier range never overwrites the one chosen last`() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slowStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slowFinished = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slowAll = object : PerformanceRepository by performance {
+            override suspend fun calculatePerformanceMetrics(timeRange: TimeRange) =
+                performance.calculatePerformanceMetrics(timeRange).also {
+                    if (timeRange == TimeRange.ALL_TIME) try {
+                        slowStarted.complete(Unit)
+                        gate.await()
+                    } finally {
+                        slowFinished.complete(Unit)
+                    }
+                }
+        }
+        snapshotDaysAgo(100, 500_00L, 500_00L)
+        snapshotDaysAgo(2, 600_00L, 500_00L)
+        val vm = viewModel(slowAll)
+        awaitValue(vm.isLoading) { !it }
+
+        vm.selectTimeRange(TimeRange.ALL_TIME)
+        slowStarted.await()
+        vm.selectTimeRange(TimeRange.ONE_WEEK)
+        awaitValue(vm.chartData) { it?.timeRange == TimeRange.ONE_WEEK }
+        gate.complete(Unit)
+        slowFinished.await()
+        kotlinx.coroutines.withContext(Dispatchers.Default) { kotlinx.coroutines.delay(200) }
+
+        assertEquals(TimeRange.ONE_WEEK, vm.performanceMetrics.value?.timeRange)
+        assertEquals(TimeRange.ONE_WEEK, vm.chartData.value?.timeRange)
+        assertNull(vm.error.value)
+    }
 }

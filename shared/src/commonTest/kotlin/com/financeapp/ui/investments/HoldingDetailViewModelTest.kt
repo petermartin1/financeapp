@@ -209,4 +209,26 @@ class HoldingDetailViewModelTest {
         override suspend fun getLastRefreshTime(): Long? = null
         override suspend fun setLastRefreshTime(timestamp: Long) {}
     }
+
+    @Test
+    fun `a slow earlier range never overwrites the one chosen last`() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slowAll = object : PerformanceRepository by performanceRepository {
+            override suspend fun getHoldingChartData(holdingId: Long, timeRange: TimeRange): PerformanceChartData {
+                if (timeRange == TimeRange.ALL_TIME) gate.await()
+                return PerformanceChartData(timeRange, emptyList())
+            }
+        }
+        val viewModel = HoldingDetailViewModel(1L, investmentRepository, slowAll, priceRefreshService)
+        advanceUntilIdle()
+
+        viewModel.selectTimeRange(TimeRange.ALL_TIME)
+        viewModel.selectTimeRange(TimeRange.ONE_WEEK)
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(TimeRange.ONE_WEEK, viewModel.chartData.value?.timeRange)
+        assertEquals(null, viewModel.error.value)
+    }
 }

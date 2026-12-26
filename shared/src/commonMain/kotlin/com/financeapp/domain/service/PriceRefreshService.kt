@@ -89,6 +89,8 @@ class PriceRefreshService(
             }
 
             RefreshResult.Success(successCount, failureCount)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _lastError.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't refresh prices. Check your internet connection and try again.")
             RefreshResult.Failure(e)
@@ -105,6 +107,8 @@ class PriceRefreshService(
         return try {
             val result = quoteRepository.refreshPrice(symbol)
             result.map { }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

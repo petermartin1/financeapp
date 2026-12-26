@@ -68,6 +68,8 @@ class BackupViewModel(
                         message = "Export failed: the file could not be saved"
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 BackupResult(success = false, message = "Export failed. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check that the destination is writable and try again.")}")
             }
