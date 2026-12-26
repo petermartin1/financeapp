@@ -67,6 +67,8 @@ object Transactions : IntIdTable("TransactionRecord") {
     val sic = varchar("sic", 50).nullable()
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
+    /** On a loan payment's interest and escrow rows: the payment's loan-side transfer leg. They are deleted with it. */
+    val loanPaymentId = reference("loan_payment_id", Transactions).nullable()
 
     init {
         // Backstop for import dedup (TODO 0.18): a bank row is stored at most once per account.
@@ -439,8 +441,8 @@ object AlertOptions : org.jetbrains.exposed.v1.core.Table("AlertOption") {
     override val primaryKey = PrimaryKey(id)
 }
 
-// Dashboard alerts the user dismissed or snoozed (TODO 4.7), keyed by alertKey(), which embeds
-// payee, subscription and category names, so it lives here and not in the preferences file.
+// Dashboard alerts the user dismissed or snoozed (TODO 4.7), keyed by alertKey(). Keys from
+// earlier versions embed subscription and category names, so it lives here and not in the preferences file.
 // hidden_until is the epoch day the alert comes back on; Long.MAX_VALUE means never.
 object HiddenAlerts : org.jetbrains.exposed.v1.core.Table("HiddenAlert") {
     val alertKey = varchar("alert_key", 1024)

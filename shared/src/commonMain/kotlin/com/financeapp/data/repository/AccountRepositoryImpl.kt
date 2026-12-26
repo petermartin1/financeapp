@@ -225,6 +225,10 @@ class AccountRepositoryImpl(
                 }) {
                     it[transferId] = null
                 }
+                // Interest and escrow rows reference their loan payment, even from another account.
+                Transactions.update({ Transactions.loanPaymentId inList transactionIds }) {
+                    it[loanPaymentId] = null
+                }
             }
 
             // Delete transaction tags and split items for transactions in this account

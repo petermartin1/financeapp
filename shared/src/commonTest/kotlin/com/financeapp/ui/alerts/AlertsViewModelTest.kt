@@ -125,7 +125,7 @@ class AlertsViewModelTest {
 
         val alerts = vm.uiState.await { it.alerts.size == 2 }.alerts
         assertEquals(
-            listOf(Alert.LowBalance(checkingId, "Checking", 50_00), Alert.BudgetOverspent("Dining", 1_950_00, 100_00)),
+            listOf(Alert.LowBalance(checkingId, "Checking", 50_00), Alert.BudgetOverspent(dining, "Dining", 1_950_00, 100_00)),
             alerts
         )
     }

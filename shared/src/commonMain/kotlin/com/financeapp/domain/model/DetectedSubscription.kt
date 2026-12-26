@@ -33,6 +33,15 @@ data class DetectedSubscription(
 val DetectedSubscription.isUnconfirmedPossible: Boolean
     get() = isPossible && status == SubscriptionStatus.CANDIDATE
 
+/**
+ * True when a charge of [amountCents] (positive) could be this subscription's: between half and twice
+ * its usual amount. Tells it apart from other purchases at the same store, while allowing price changes.
+ */
+fun DetectedSubscription.isNearUsualAmount(amountCents: Long): Boolean = isNearUsualAmount(amountCents, medianAmountCents)
+
+internal fun isNearUsualAmount(amountCents: Long, usualCents: Long): Boolean =
+    amountCents > 0 && amountCents * 2 >= usualCents && amountCents <= usualCents * 2
+
 /** This subscription's typical charge expressed per month (yearly / 12, weekly * 52 / 12, ...). */
 fun DetectedSubscription.monthlyEquivalentCents(): Long = when (cadence) {
     TransactionFrequency.DAILY -> medianAmountCents * 30

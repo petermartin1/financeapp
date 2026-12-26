@@ -423,4 +423,35 @@ class DatabaseDriverFactoryTest {
         assertTrue(error.message!!.contains("finance.config is missing"), error.message)
         assertFalse(File(dir, "finance.config").exists())
     }
+
+    @Test
+    fun `an older database links earlier loan payments to their interest and escrow, once`() = kotlinx.coroutines.runBlocking {
+        val db = open()
+        val accounts = com.financeapp.data.repository.AccountRepositoryImpl(db)
+        val loans = com.financeapp.data.repository.LoanRepositoryImpl(db)
+        val day = LocalDate(2026, 1, 1)
+        suspend fun account(name: String, type: com.financeapp.domain.model.AccountType, cents: Long) =
+            accounts.insertAccountWithOpeningBalance(com.financeapp.test.TestDataFactory.createTestAccount(name = name, type = type), cents, day)
+        val loan = account("Mortgage", com.financeapp.domain.model.AccountType.LOAN, -20_000_000L)
+        val checking = account("Checking", com.financeapp.domain.model.AccountType.CHECKING, 500_000L)
+        loans.recordPayment(loan, checking, day, paymentCents = 150_000L, interestCents = 90_000L, escrowCents = 45_000L)
+        // A row the user typed in, which only looks like part of a payment.
+        com.financeapp.data.repository.TransactionRepositoryImpl(db).insertTransaction(
+            com.financeapp.test.TestDataFactory.createTestTransaction(accountId = loan, amount = -7_00, date = day, memo = "Interest",
+                createdAt = kotlin.time.Instant.fromEpochMilliseconds(1))
+        )
+        transaction(db) {
+            exec("ALTER TABLE ${Transactions.tableName} DROP COLUMN IF EXISTS loan_payment_id")
+            exec("DELETE FROM ${SchemaMigrations.tableName} WHERE \"name\" = '2026-12-loan-payment-links'")
+        }
+        accounts.cleanup()
+
+        val reopened = open()
+        assertTrue("loan_payment_id" in reopened.columnNames(Transactions.tableName))
+        val transactions = com.financeapp.data.repository.TransactionRepositoryImpl(reopened)
+        val leg = transaction(reopened) { Transactions.selectAll().single { it[Transactions.amount] == -195_000L }[Transactions.id].value }
+        transactions.deleteTransaction(leg.toLong())
+        val left = transaction(reopened) { Transactions.selectAll().map { it[Transactions.amount] }.sorted() }
+        assertEquals(listOf(-20_000_000L, -7_00L, 500_000L), left)
+    }
 }

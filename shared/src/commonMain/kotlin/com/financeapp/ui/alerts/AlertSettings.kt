@@ -51,9 +51,9 @@ data class AlertSettings(
 }
 
 /**
- * Persists [AlertSettings] in the encrypted database ([AlertThresholds], [HiddenAlerts]). Alert keys
- * embed payee, subscription and category names and thresholds are per-account balances, so none
- * of it may go to the plaintext preferences file.
+ * Persists [AlertSettings] in the encrypted database ([AlertThresholds], [HiddenAlerts]). Thresholds
+ * are per-account balances and older alert keys embed subscription and category names, so none of it
+ * may go to the plaintext preferences file.
  *
  * [legacyStore] is read only to move settings an earlier version kept in the preferences file
  * into the database, after which they are removed from it. Without a [database] the settings

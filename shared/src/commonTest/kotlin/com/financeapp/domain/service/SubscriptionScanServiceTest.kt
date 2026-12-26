@@ -15,6 +15,7 @@ class SubscriptionScanServiceTest {
         override suspend fun rescan() { rescans++ }
         override suspend fun confirm(id: Long) {}
         override suspend fun dismiss(id: Long) {}
+        override suspend fun restore(id: Long) {}
         override suspend fun markPayeeAsSubscription(payeeId: Long) {}
         override suspend fun createScheduledFromSubscription(id: Long) {}
         override fun notifySubscriptionsChanged() {}

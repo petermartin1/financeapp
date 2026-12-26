@@ -221,4 +221,22 @@ class LoanDetailsUiTest {
         compose.onNodeWithText("Close").performClick()
         compose.waitUntil(UI_WAIT_MS) { busy == listOf(true, false) }
     }
+
+    @Test
+    fun `typing the months left while editing clears the old payment and recalculates it`() {
+        val (loan, _) = loanAndChecking()
+        runBlocking { loans.saveTerms(com.financeapp.domain.model.LoanTerms(loan, 6_000, 119_910L, 1)) }
+        show()
+        waitForText("Mortgage")
+        compose.onNodeWithContentDescription("Loan details").performClick()
+        waitForText("Edit terms")
+        compose.onNodeWithText("Edit terms").performClick()
+
+        field("Or months left (calculates the payment)").performTextInput("120")
+        compose.onNodeWithText("1199.10").assertDoesNotExist()
+        compose.onNodeWithText("Save terms").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { runBlocking { loans.getTerms(loan) }?.monthlyPaymentCents != 119_910L }
+        waitForText("(120 payments)", substring = true)
+    }
 }

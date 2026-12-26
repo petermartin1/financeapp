@@ -1,21 +1,17 @@
 package com.financeapp.ui.forecast
 
 import com.financeapp.domain.model.Account
-import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
 import com.financeapp.domain.model.DetectedSubscription
 import com.financeapp.domain.model.ScheduledTransactionWithDetails
 import com.financeapp.domain.model.SubscriptionStatus
 import com.financeapp.domain.model.Transaction
+import com.financeapp.domain.model.isNearUsualAmount
 import com.financeapp.domain.recurrence.nextRecurrenceDate
-import com.financeapp.ui.scheduled.DueOccurrence
-import com.financeapp.ui.scheduled.SCHEDULED_IMPORT_ID_PREFIX
-import com.financeapp.ui.scheduled.occurrencesNotYetRecorded
-import com.financeapp.ui.scheduled.scheduledOccurrenceImportId
+import com.financeapp.ui.scheduled.occurrencesThrough
+import com.financeapp.ui.scheduled.unsettledOccurrences
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.plus
 
 enum class ForecastSource { SCHEDULED, SUBSCRIPTION }
@@ -38,7 +34,7 @@ data class AccountForecast(
     val endingBalance: Long,
     val lowestBalance: Long,
     val lowestBalanceDate: LocalDate,
-    /** First day the balance is below zero (today when it already is); always null for credit cards, whose balances are normally negative. */
+    /** First day the balance is below zero (today when it already is); always null for credit cards and loans, whose balances are normally negative. */
     val firstNegativeDate: LocalDate?,
     val lines: List<ForecastLine>
 )
@@ -52,11 +48,12 @@ data class CashFlowForecast(
 /**
  * Projects each account's balance forward from [today] through [horizonDays] days, starting from
  * its current ledger balance and applying:
- * - every occurrence of each active scheduled transaction up to its end date. Occurrences that were
- *   due before today and haven't been entered (or already recorded by an import, same matching as
- *   "Enter due") are counted today and flagged overdue;
- * - each active, confirmed subscription that isn't already covered by a schedule, as an outflow of
- *   its median amount on the account its payee was most recently charged to. A stale expected date
+ * - every occurrence of each active scheduled transaction up to its end date, except those already
+ *   entered or recorded by an import (same matching as "Enter due"), even a few days early.
+ *   Remaining ones due before today are counted today and flagged overdue;
+ * - each active, confirmed subscription that isn't already covered by an active schedule (its linked
+ *   one, or one for the same payee, account and similar amount), as an outflow of its median amount
+ *   on the account its last charge of about that amount came from. A stale expected date
  *   rolls forward to today or later. Subscriptions with no payee or no charge history are skipped,
  *   since there's no account to put them on.
  *
@@ -73,43 +70,30 @@ fun forecastCashFlow(
 ): CashFlowForecast {
     val endDate = today.plus(horizonDays, DateTimeUnit.DAY)
     val events = mutableListOf<ForecastEvent>()
-    val byAccount = transactions.groupBy { it.accountId }
+    val active = scheduled.filter { it.scheduled.isActive }
+    val unsettled = unsettledOccurrences(active.map { it.scheduled to it.scheduled.occurrencesThrough(endDate) }, transactions)
 
-    for (item in scheduled) {
+    for (item in active) {
         val s = item.scheduled
-        if (!s.isActive) continue
-        val anchorDay = s.dayOfMonth ?: s.nextDate.dayOfMonth
         val description = item.payeeName ?: s.memo ?: "Scheduled transaction"
-        val overdue = mutableListOf<DueOccurrence>()
-        var date = s.nextDate
-        while (date <= endDate && (s.endDate == null || date <= s.endDate)) {
-            if (date < today) {
-                val millis = date.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
-                overdue += DueOccurrence(date, scheduledOccurrenceImportId(s.id, millis))
-            } else {
-                events += ForecastEvent(date, s.accountId, s.amount, description, ForecastSource.SCHEDULED)
-            }
-            date = nextRecurrenceDate(date, s.frequency, anchorDay)
-        }
-        if (overdue.isNotEmpty()) {
-            val existing = byAccount[s.accountId].orEmpty()
-            val postedIds = existing.mapNotNull { it.importId }
-                .filter { it.startsWith(SCHEDULED_IMPORT_ID_PREFIX) }.toSet()
-            occurrencesNotYetRecorded(s, overdue.filter { it.importId !in postedIds }, existing).forEach {
-                events += ForecastEvent(today, s.accountId, s.amount, description, ForecastSource.SCHEDULED, isOverdue = true)
-            }
+        for (date in unsettled[s.id].orEmpty()) {
+            events += ForecastEvent(maxOf(date, today), s.accountId, s.amount, description, ForecastSource.SCHEDULED, isOverdue = date < today)
         }
     }
 
-    val scheduleIds = scheduled.map { it.scheduled.id }.toSet()
-    val lastChargeAccount = transactions
-        .filter { it.payeeId != null && it.transferId == null }
+    val chargesByPayee = transactions
+        .filter { it.payeeId != null && it.amount < 0 && it.transferId == null }
         .groupBy { it.payeeId!! }
-        .mapValues { (_, txns) -> txns.maxWith(compareBy<Transaction>({ it.date }, { it.id })).accountId }
     for (sub in subscriptions) {
         if (sub.status != SubscriptionStatus.CONFIRMED || !sub.isActive) continue
-        if (sub.scheduledTransactionId != null && sub.scheduledTransactionId in scheduleIds) continue
-        val accountId = sub.payeeId?.let { lastChargeAccount[it] } ?: continue
+        val charges = chargesByPayee[sub.payeeId ?: continue].orEmpty()
+        val accountId = charges.filter { sub.isNearUsualAmount(-it.amount) }.ifEmpty { charges }
+            .maxWithOrNull(compareBy<Transaction>({ it.date }, { it.id }))?.accountId ?: continue
+        val isScheduled = active.any { (s) ->
+            s.id == sub.scheduledTransactionId ||
+                (s.payeeId == sub.payeeId && s.accountId == accountId && sub.isNearUsualAmount(-s.amount))
+        }
+        if (isScheduled) continue
         val anchorDay = sub.nextExpectedDate.dayOfMonth
         var date = sub.nextExpectedDate
         while (date < today) date = nextRecurrenceDate(date, sub.cadence, anchorDay)
@@ -129,7 +113,7 @@ fun forecastCashFlow(
 
 private fun projectAccount(awb: AccountWithBalance, today: LocalDate, events: List<ForecastEvent>): AccountForecast {
     val ordered = events.sortedWith(compareBy<ForecastEvent>({ it.date }, { if (it.amount >= 0) 0 else 1 }))
-    val tracksNegative = awb.account.type != AccountType.CREDIT_CARD
+    val tracksNegative = !awb.account.type.isLiability
     var balance = awb.balance
     var lowest = balance
     var lowestDate = today

@@ -5,17 +5,15 @@ import com.financeapp.domain.repository.BudgetRepository
 import com.financeapp.domain.repository.ScheduledTransactionRepository
 import com.financeapp.domain.repository.SubscriptionRepository
 import com.financeapp.domain.repository.TransactionRepository
+import com.financeapp.ui.currentDayFlow
 import com.financeapp.ui.supervisedViewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.financeapp.domain.model.AccountWithBalance
@@ -66,15 +64,8 @@ class AlertsViewModel(
     init {
         scope.launch {
             settingsRepository.load()
-            // Re-check the date periodically so an app left open overnight moves bills into (or out
-            // of) the due window and switches budgets to the new month.
-            val currentDay = flow {
-                while (true) {
-                    emit(today())
-                    delay(DAY_CHECK_INTERVAL_MS)
-                }
-            }.distinctUntilChanged()
-            currentDay.flatMapLatest { day ->
+            // A new day moves bills into (or out of) the due window and may switch budgets to a new month.
+            currentDayFlow(today).flatMapLatest { day ->
                 combine(
                     accountRepository.getAccountsWithBalances(),
                     scheduledTransactionRepository.getAllScheduledTransactions(),
@@ -133,7 +124,6 @@ class AlertsViewModel(
     }
 
     private companion object {
-        const val DAY_CHECK_INTERVAL_MS = 60_000L
         const val DEFAULT_SNOOZE_DAYS = 7
     }
 }

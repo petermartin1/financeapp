@@ -145,16 +145,19 @@ class ScheduledViewModel(
                 .toSet()
 
             // Real (e.g. bank-imported) transactions per account, so an occurrence the import already
-            // recorded isn't posted a second time (H12).
-            val existingByAccount = dueTransactions.map { it.accountId }.distinct()
-                .associateWith { transactionRepository.getTransactionsByAccount(it).first() }
+            // recorded isn't posted a second time (H12). All schedules are matched together, so two
+            // similar bills can't both claim one charge. A loan's own rows tell its transfers apart.
+            val existing = dueTransactions.flatMap { listOfNotNull(it.accountId, it.loanAccountId) }.distinct()
+                .flatMap { transactionRepository.getTransactionsByAccount(it).first() }
+            val recorded = matchRecordedOccurrences(
+                dueTransactions.map { s -> s to plans.getValue(s).occurrences.filter { it.importId !in existingImportIds } },
+                existing
+            )
 
             var entered = 0
             for (scheduled in dueTransactions) {
                 val plan = plans.getValue(scheduled)
-                val toPost = occurrencesNotYetRecorded(
-                    scheduled, plan.occurrences, existingByAccount[scheduled.accountId].orEmpty()
-                )
+                val toPost = plan.occurrences.filter { it.importId !in existingImportIds }
 
                 val loanAccountId = scheduled.loanAccountId
                 if (loanAccountId != null) {
@@ -163,12 +166,15 @@ class ScheduledViewModel(
                     // paying line carries the occurrence's import id, so a re-run never pays twice.
                     var paidOff = false
                     for (occurrence in toPost) {
-                        if (occurrence.importId in existingImportIds) continue
-                        val recorded = loans.recordScheduledPayment(
-                            loanAccountId, scheduled.accountId, occurrence.date, occurrence.importId
-                        )
-                        if (recorded == null) { paidOff = true; break }
-                        entered++
+                        val bankRow = recorded[occurrence.importId]
+                        val payment = if (bankRow != null) {
+                            loans.recordImportedPayment(loanAccountId, bankRow.id) ?: continue
+                        } else {
+                            loans.recordScheduledPayment(loanAccountId, scheduled.accountId, occurrence.date, occurrence.importId)
+                        }
+                        if (payment != null) entered++
+                        // Nothing owed on that date: paid off, or (before the loan started) not owed yet.
+                        else if (loans.isPaidOff(loanAccountId)) { paidOff = true; break }
                     }
                     if (paidOff || plan.deactivate) {
                         scheduledTransactionRepository.updateScheduledTransactionActive(scheduled.id, false)
@@ -178,7 +184,7 @@ class ScheduledViewModel(
                     continue
                 }
                 for (occurrence in toPost) {
-                    if (occurrence.importId in existingImportIds) continue // already posted
+                    if (occurrence.importId in recorded) continue // the bank import brought it in
 
                     val now = Clock.System.now()
                     transactionRepository.insertTransaction(

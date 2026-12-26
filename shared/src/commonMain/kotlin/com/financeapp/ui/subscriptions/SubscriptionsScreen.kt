@@ -70,7 +70,8 @@ fun SubscriptionsScreen(
                         SubscriptionRow(
                             sub = sub,
                             onConfirm = { viewModel.confirm(sub.id) },
-                            onDismiss = { viewModel.dismiss(sub.id) }
+                            onDismiss = { viewModel.dismiss(sub.id) },
+                            onRestore = { viewModel.restore(sub.id) }
                         )
                         HorizontalDivider()
                     }
@@ -80,7 +81,8 @@ fun SubscriptionsScreen(
                             SubscriptionRow(
                                 sub = sub,
                                 onConfirm = { viewModel.confirm(sub.id) },
-                                onDismiss = { viewModel.dismiss(sub.id) }
+                                onDismiss = { viewModel.dismiss(sub.id) },
+                                onRestore = { viewModel.restore(sub.id) }
                             )
                             HorizontalDivider()
                         }
@@ -156,7 +158,8 @@ private fun PossibleHeader() {
 private fun SubscriptionRow(
     sub: DetectedSubscription,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRestore: () -> Unit
 ) {
     ListItem(
         headlineContent = { Text(sub.displayName + if (!sub.isActive) " (looks cancelled)" else "") },
@@ -182,6 +185,10 @@ private fun SubscriptionRow(
                 }
                 if (sub.status == SubscriptionStatus.CANDIDATE) {
                     TextButton(onClick = onConfirm) { Text("Confirm") }
+                }
+                if (sub.status == SubscriptionStatus.DISMISSED) {
+                    TextButton(onClick = onRestore) { Text("Restore") }
+                } else {
                     TextButton(onClick = onDismiss) { Text("Dismiss") }
                 }
             }

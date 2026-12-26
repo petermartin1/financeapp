@@ -218,6 +218,16 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: link a loan payment's interest and escrow rows to it, so they are deleted
+                // together. LoanPaymentLinkMigration below links the payments already recorded.
+                exec("ALTER TABLE ${Transactions.tableName} ADD COLUMN IF NOT EXISTS loan_payment_id INT REFERENCES ${Transactions.tableName}(id)")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 
@@ -232,6 +242,9 @@ actual class DatabaseDriverFactory(
         // One-time: flag lots made from legacy holdings (and their sales) as purchase date
         // unknown (TODO 0.44b).
         LotDateUnknownMigration.run(db)
+
+        // One-time: link the interest and escrow rows of earlier loan payments to their payment.
+        LoanPaymentLinkMigration.run(db)
 
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns

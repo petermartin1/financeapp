@@ -4,6 +4,7 @@ import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.ScheduledTransactionRepository
 import com.financeapp.domain.repository.SubscriptionRepository
 import com.financeapp.domain.repository.TransactionRepository
+import com.financeapp.ui.currentDayFlow
 import com.financeapp.ui.supervisedViewModelScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +30,7 @@ data class ForecastUiState(
 /**
  * Cash-flow forecast (TODO 2.2): projects account balances forward from scheduled transactions and
  * confirmed subscriptions, recomputing whenever balances, schedules, subscriptions, transactions or
- * the chosen horizon change. See [forecastCashFlow] for the projection rules.
+ * the chosen horizon change, and when the day does. See [forecastCashFlow] for the projection rules.
  */
 class ForecastViewModel(
     accountRepository: AccountRepository,
@@ -52,11 +53,11 @@ class ForecastViewModel(
                 scheduledTransactionRepository.getAllScheduledTransactions(),
                 subscriptionRepository.getSubscriptions(),
                 transactionRepository.getAllTransactionsWithDetails().map { list -> list.map { it.transaction } },
-                horizon
-            ) { accounts, scheduled, subscriptions, transactions, days ->
+                combine(horizon, currentDayFlow(today)) { days, day -> days to day }
+            ) { accounts, scheduled, subscriptions, transactions, (days, day) ->
                 ForecastUiState(
                     horizonDays = days,
-                    forecast = forecastCashFlow(today(), days, accounts, scheduled, subscriptions, transactions),
+                    forecast = forecastCashFlow(day, days, accounts, scheduled, subscriptions, transactions),
                     isLoading = false
                 )
             }.collect { _uiState.value = it }

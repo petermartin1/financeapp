@@ -11,8 +11,9 @@ interface LoanRepository {
     suspend fun getTerms(accountId: Long): LoanTerms?
 
     /**
-     * Creates or replaces the loan account's terms. A schedule paying this loan has its amount
-     * updated to the new total payment (principal + interest + escrow).
+     * Creates or replaces the loan account's terms. A schedule paying this loan follows them: its
+     * amount is the total payment (principal + interest + escrow) in effect on its next date, and a
+     * new payment day moves that date within its month. Rate changes update it the same way.
      */
     suspend fun saveTerms(terms: LoanTerms)
 
@@ -57,7 +58,7 @@ interface LoanRepository {
      * Enters one occurrence of a scheduled loan payment dated [date], split by the amortization:
      * interest on what is owed as of [date] at the rate in effect then, the rest of the payment in
      * effect then to principal (never more than is owed), plus the escrow. Returns null and records
-     * nothing when the loan has no terms or nothing is owed.
+     * nothing when the loan has no terms or nothing is owed as of [date] (see [isPaidOff]).
      */
     suspend fun recordScheduledPayment(
         loanAccountId: Long,
@@ -65,4 +66,15 @@ interface LoanRepository {
         date: LocalDate,
         importId: String
     ): RecordedLoanPayment?
+
+    /**
+     * Makes [transactionId], a payment the bank import already brought into the paying account, the
+     * paying side of a loan payment, split as in [recordScheduledPayment]. It keeps its date, amount,
+     * payee and memo; like every transfer it has no category. Returns null and changes nothing when
+     * the user already made it a transfer or split it, or nothing is owed.
+     */
+    suspend fun recordImportedPayment(loanAccountId: Long, transactionId: Long): RecordedLoanPayment?
+
+    /** True once the loan has entries and nothing is owed; false for one that hasn't started. */
+    suspend fun isPaidOff(loanAccountId: Long): Boolean
 }

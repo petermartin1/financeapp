@@ -48,15 +48,15 @@ class AnnualBudgetAlertsTest {
             annual("Travel", 3_000_00, 3_000_00), // exactly on budget: fine
             annual("Car", 1_200_00, 900_00)        // well ahead of the even pace (300.00 by March 10) but under: no alert
         )
-        assertEquals(listOf(Alert.BudgetOverspent("Gifts", spent = 1_200_01, available = 1_200_00, annualYear = 2027)), alerts)
+        assertEquals(listOf(Alert.BudgetOverspent(1, "Gifts", spent = 1_200_01, available = 1_200_00, annualYear = 2027)), alerts)
     }
 
     @Test
     fun `an annual overspend is keyed by year, so dismissing it lasts until next year`() {
         val alert = compute(annual("Gifts", 100_00, 200_00)).single()
-        assertEquals("annual-budget:Gifts:2027", alertKey(alert, today))
+        assertEquals("annual-budget:1:2027", alertKey(alert, today))
         assertEquals(alertKey(alert, LocalDate(2027, 11, 30)), alertKey(alert, today))
-        val monthly = Alert.BudgetOverspent("Gifts", 200_00, 100_00)
+        val monthly = Alert.BudgetOverspent(1, "Gifts", 200_00, 100_00)
         assertNotEquals(alertKey(monthly, today), alertKey(alert, today))
     }
 
@@ -74,7 +74,7 @@ class AnnualBudgetAlertsTest {
     fun `the alert says it is the annual budget`() {
         assertEquals(
             "Gifts is over its 2027 annual budget: \$1,200.01 spent of \$1,200.00",
-            alertText(Alert.BudgetOverspent("Gifts", 1_200_01, 1_200_00, annualYear = 2027))
+            alertText(Alert.BudgetOverspent(1, "Gifts", 1_200_01, 1_200_00, annualYear = 2027))
         )
     }
 
@@ -100,7 +100,7 @@ class AnnualBudgetAlertsTest {
             accounts.notifyBalancesChanged()
 
             val alerts = vm.uiState.await { st -> st.alerts.any { it is Alert.BudgetOverspent } }.alerts
-            assertEquals(listOf(Alert.BudgetOverspent("Gifts", 550_00, 500_00, annualYear = 2027)), alerts)
+            assertEquals(listOf(Alert.BudgetOverspent(gifts, "Gifts", 550_00, 500_00, annualYear = 2027)), alerts)
         } finally {
             vm.cleanup()
             accounts.cleanup()

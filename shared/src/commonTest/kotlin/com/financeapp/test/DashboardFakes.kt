@@ -30,6 +30,7 @@ class FakeSubscriptionRepository : SubscriptionRepository {
     override suspend fun rescan() = Unit
     override suspend fun confirm(id: Long) = Unit
     override suspend fun dismiss(id: Long) = Unit
+    override suspend fun restore(id: Long) = Unit
     override suspend fun markPayeeAsSubscription(payeeId: Long) = Unit
     override suspend fun createScheduledFromSubscription(id: Long) = Unit
     override fun notifySubscriptionsChanged() = Unit

@@ -1,5 +1,10 @@
 package com.financeapp.ui.accounts
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CompletableDeferred
+import com.financeapp.domain.repository.LoanRepository
+import com.financeapp.domain.loans.Amortization
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.LoanRepositoryImpl
 import com.financeapp.data.repository.TransactionRepositoryImpl
@@ -254,5 +259,78 @@ class LoanViewModelTest {
         vm.cancelScheduledPayments()
         assertNull(vm.uiState.value.scheduledPayment)
         assertNull(runBlocking { loans.getScheduledPayment(loan) })
+    }
+
+    @Test
+    fun `a second click while a payment is being recorded is ignored`() {
+        val loan = loanAccount()
+        val chk = checking()
+        runBlocking { loans.saveTerms(LoanTerms(loan, 6_000, 119_910L, 1)) }
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : LoanRepository by loans {
+            override suspend fun recordPayment(
+                loanAccountId: Long, fromAccountId: Long, date: LocalDate, paymentCents: Long, interestCents: Long,
+                escrowCents: Long, importId: String?
+            ) {
+                gate.await()
+                loans.recordPayment(loanAccountId, fromAccountId, date, paymentCents, interestCents, escrowCents, importId)
+            }
+        }
+        val slowVm = LoanViewModel(slow, accounts, today = { today })
+        slowVm.load(loan)
+
+        slowVm.recordNextPayment(chk)
+        slowVm.recordNextPayment(chk)
+        gate.complete(Unit)
+
+        assertEquals(500_000L - 119_910L, runBlocking { accounts.getAccountBalance(chk) })
+        slowVm.cleanup()
+    }
+
+    @Test
+    fun `the second half of a double-click is ignored even when the first payment is already saved`() {
+        val loan = loanAccount()
+        val chk = checking()
+        runBlocking { loans.saveTerms(LoanTerms(loan, 6_000, 119_910L, 1)) }
+        vm.load(loan)
+        vm.recordNextPayment(chk)
+        vm.recordNextPayment(chk)
+        assertEquals(500_000L - 119_910L, runBlocking { accounts.getAccountBalance(chk) })
+    }
+
+    @Test
+    fun `months left replace the payment already on file`() {
+        val loan = loanAccount()
+        vm.load(loan)
+        assertTrue(vm.saveTerms("6", "1,199.10", "", "1"))
+        assertTrue(vm.saveTerms("6", "1,199.10", "120", "1"))
+        assertEquals(Amortization.paymentFor(20_000_000L, 6_000, 120), vm.uiState.value.terms?.monthlyPaymentCents)
+        assertEquals(120, vm.uiState.value.projection?.paymentCount)
+    }
+
+    @Test
+    fun `projected dates return to the payment day after a short month`() {
+        val loan = loanAccount()
+        runBlocking { loans.saveTerms(LoanTerms(loan, 6_000, 119_910L, 31)) }
+        val february = LoanViewModel(loans, accounts, today = { LocalDate(2027, 2, 10) })
+        february.load(loan)
+        assertEquals(
+            listOf(LocalDate(2027, 2, 28), LocalDate(2027, 3, 31), LocalDate(2027, 4, 30)),
+            february.uiState.value.projection!!.rows.take(3).map { it.date }
+        )
+        february.cleanup()
+    }
+
+    @Test
+    fun `another payment can be recorded once the double-click moment has passed`() {
+        val loan = loanAccount()
+        val chk = checking()
+        runBlocking { loans.saveTerms(LoanTerms(loan, 6_000, 119_910L, 1)) }
+        vm.load(loan)
+        vm.recordNextPayment(chk)
+        assertTrue(vm.uiState.value.isRecordingPayment)
+        runBlocking { withTimeout(5_000) { vm.uiState.first { !it.isRecordingPayment } } }
+        vm.recordNextPayment(chk)
+        assertEquals(500_000L - 2 * 119_910L, runBlocking { accounts.getAccountBalance(chk) })
     }
 }
