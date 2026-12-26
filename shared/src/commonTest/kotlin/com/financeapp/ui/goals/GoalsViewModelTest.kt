@@ -91,8 +91,12 @@ class GoalsViewModelTest {
             transactions.insertTransaction(
                 TestDataFactory.createTestTransaction(accountId = savingsId, date = kotlinx.datetime.LocalDate(2026, 6, 1), amount = 30_000)
             )
+            // An older deposit, so the pace is over the whole window.
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = savingsId, date = kotlinx.datetime.LocalDate(2026, 1, 1), amount = 10_000)
+            )
             accounts.notifyBalancesChanged()
-            projecting.createGoal("Trip", 60_000, savingsId, null)
+            projecting.createGoal("Trip", 70_000, savingsId, null)
         }
 
         val vm = GoalsViewModel(projecting, accounts)

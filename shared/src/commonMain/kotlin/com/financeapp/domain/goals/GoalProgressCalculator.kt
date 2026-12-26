@@ -37,6 +37,9 @@ object GoalProgressCalculator {
      * @param trailingNetCents net money added to the linked account in the contribution window
      *   ([contributionWindowStart], today] — null when not measured (no account). Drives the
      *   projected completion date: the remainder at the same daily pace (TODO 4.3).
+     * @param firstContribution the day money was first added to the account. When that is inside the
+     *   window, the pace is measured from then, but over at least a month so that one new deposit
+     *   isn't taken for a daily habit.
      */
     fun calculate(
         targetCents: Long,
@@ -45,20 +48,38 @@ object GoalProgressCalculator {
         deadlineMs: Long?,
         nowMs: Long,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
-        trailingNetCents: Long? = null
+        trailingNetCents: Long? = null,
+        firstContribution: LocalDate? = null
     ): GoalProgress {
         val progress = pace(targetCents, balanceCents, createdAtMs, deadlineMs, nowMs, timeZone)
         if (balanceCents == null || trailingNetCents == null) return progress
         val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
+        val windowStart = contributionWindowStart(today)
+        val paceStart = firstContribution?.takeIf { it > windowStart }
+            ?.let { minOf(it, today.minus(1, DateTimeUnit.MONTH)) } ?: windowStart
         return progress.copy(
-            monthlyContributionCents = trailingNetCents / CONTRIBUTION_WINDOW_MONTHS,
-            projectedCompletionDate = projectCompletion(progress, trailingNetCents, today)
+            monthlyContributionCents = perMonth(trailingNetCents, paceStart, today),
+            projectedCompletionDate = projectCompletion(progress, trailingNetCents, paceStart, today)
         )
     }
 
-    private fun projectCompletion(progress: GoalProgress, trailingNetCents: Long, today: LocalDate): LocalDate? {
+    /** [netCents] added from [start] to [today] as a monthly rate, a part month counting by its days. */
+    private fun perMonth(netCents: Long, start: LocalDate, today: LocalDate): Long {
+        val months = start.monthsUntil(today).coerceAtLeast(1)
+        if (start >= today.minus(months, DateTimeUnit.MONTH)) return netCents / months
+        val monthStart = start.plus(months, DateTimeUnit.MONTH)
+        val extraDays = monthStart.daysUntil(today)
+        val monthDays = monthStart.daysUntil(start.plus(months + 1, DateTimeUnit.MONTH))
+        val spanDays = months.toLong() * monthDays + extraDays
+        // Whole and remainder apart, so a huge amount can't overflow.
+        return netCents / spanDays * monthDays + netCents % spanDays * monthDays / spanDays
+    }
+
+    private fun projectCompletion(
+        progress: GoalProgress, trailingNetCents: Long, paceStart: LocalDate, today: LocalDate
+    ): LocalDate? {
         if (progress.isComplete || progress.remainingCents <= 0 || trailingNetCents <= 0) return null
-        val windowDays = contributionWindowStart(today).daysUntil(today)
+        val windowDays = paceStart.daysUntil(today)
         // Double is fine here: this is a day count for a projected date, not stored money.
         val days = kotlin.math.ceil(progress.remainingCents.toDouble() * windowDays / trailingNetCents)
         if (days > MAX_PROJECTION_DAYS) return null
