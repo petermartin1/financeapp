@@ -22,6 +22,7 @@ import com.financeapp.ui.animations.StaggeredListItem
 import com.financeapp.ui.animations.pressAnimation
 import com.financeapp.ui.alerts.AlertsPanel
 import com.financeapp.ui.alerts.AlertsViewModel
+import com.financeapp.ui.transactions.transactionDisplayTitle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.financeapp.domain.model.DetectedSubscription
@@ -106,6 +107,7 @@ fun DashboardScreen(
                         BudgetProgressWidget(
                             spent = uiState.monthlyBudgetSpent,
                             total = uiState.monthlyBudgetTotal,
+                            hasMonthly = uiState.hasMonthlyBudgets,
                             annualSpent = uiState.annualBudgetSpent,
                             annualTotal = uiState.annualBudgetTotal,
                             annualPaceToDate = uiState.annualBudgetPaceToDate
@@ -267,7 +269,9 @@ private fun RecentTransactionsWidget(transactions: List<TransactionWithDetails>)
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = txn.payeeName ?: "Unknown",
+                                    text = transactionDisplayTitle(
+                                        txn.payeeName, txn.transaction.importedName, txn.transaction.memo
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
@@ -298,6 +302,7 @@ private fun RecentTransactionsWidget(transactions: List<TransactionWithDetails>)
 private fun BudgetProgressWidget(
     spent: Long,
     total: Long,
+    hasMonthly: Boolean,
     annualSpent: Long = 0,
     annualTotal: Long = 0,
     annualPaceToDate: Long = 0
@@ -324,10 +329,25 @@ private fun BudgetProgressWidget(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            } else if (hasMonthly) {
+                // Overspending carried over from last month can leave nothing, or less, for this one.
+                val over = spent > total
+                LinearProgressIndicator(
+                    progress = { if (over) 1f else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (over) "Overspent by ${formatCurrency(spent - total)}"
+                    else "${formatCurrency(spent)} of ${formatCurrency(total)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             // This year's annual budgets, spent so far against an even pace (TODO 4.6).
             if (annualTotal > 0) {
-                if (total > 0) Spacer(modifier = Modifier.height(12.dp))
+                if (hasMonthly) Spacer(modifier = Modifier.height(12.dp))
                 val annualProgress = (annualSpent.toFloat() / annualTotal).coerceIn(0f, 1f)
                 LinearProgressIndicator(
                     progress = { annualProgress },
@@ -348,7 +368,7 @@ private fun BudgetProgressWidget(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (total <= 0 && annualTotal <= 0) {
+            if (!hasMonthly && annualTotal <= 0) {
                 Text(
                     text = "No budget set",
                     style = MaterialTheme.typography.bodyMedium,
