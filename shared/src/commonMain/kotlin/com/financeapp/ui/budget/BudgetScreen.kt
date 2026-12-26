@@ -1,5 +1,6 @@
 package com.financeapp.ui.budget
 
+import com.financeapp.ui.components.formatCentsToDecimal
 import com.financeapp.ui.components.formatCurrency
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.financeapp.domain.model.AnnualBudgetProgress
+import com.financeapp.domain.model.Budget
 import com.financeapp.domain.model.BudgetWithSpending
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -34,6 +36,8 @@ fun BudgetScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var budgetToEdit by remember { mutableStateOf<BudgetWithSpending?>(null) }
+    var annualToEdit by remember { mutableStateOf<AnnualBudgetProgress?>(null) }
     var availableCategories by remember { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
 
     LaunchedEffect(showAddDialog) {
@@ -207,6 +211,7 @@ fun BudgetScreen(
                         BudgetCard(
                             item = budgetItem,
                             monthElapsedPercent = uiState.monthElapsedPercent,
+                            onEdit = { budgetToEdit = budgetItem },
                             onDelete = { viewModel.deleteBudget(budgetItem.budget.id) },
                             onRolloverChange = { viewModel.setRollover(budgetItem.budget.id, it) }
                         )
@@ -225,6 +230,7 @@ fun BudgetScreen(
                         items(uiState.annualBudgets) { progress ->
                             AnnualBudgetCard(
                                 progress = progress,
+                                onEdit = { annualToEdit = progress },
                                 onDelete = { viewModel.deleteAnnualBudget(progress.item.budget.id) }
                             )
                         }
@@ -237,11 +243,38 @@ fun BudgetScreen(
     if (showAddDialog) {
         AddBudgetDialog(
             categories = availableCategories,
+            existing = uiState.summary.budgets.associate { it.budget.categoryId to it.budget },
             onDismiss = { showAddDialog = false },
             onConfirm = { categoryId, amount, rollover, annual ->
                 if (annual) viewModel.addAnnualBudget(categoryId, amount)
                 else viewModel.addBudget(categoryId, amount, rollover)
                 showAddDialog = false
+            }
+        )
+    }
+
+    budgetToEdit?.let { item ->
+        EditBudgetDialog(
+            categoryName = item.categoryName,
+            label = "Monthly Budget",
+            currentAmount = item.budget.amount,
+            onDismiss = { budgetToEdit = null },
+            onConfirm = { amount ->
+                viewModel.updateBudget(item.budget.id, amount)
+                budgetToEdit = null
+            }
+        )
+    }
+
+    annualToEdit?.let { progress ->
+        EditBudgetDialog(
+            categoryName = progress.item.categoryName,
+            label = "Annual Budget",
+            currentAmount = progress.item.budget.amount,
+            onDismiss = { annualToEdit = null },
+            onConfirm = { amount ->
+                viewModel.addAnnualBudget(progress.item.budget.categoryId, amount)
+                annualToEdit = null
             }
         )
     }
@@ -251,6 +284,7 @@ fun BudgetScreen(
 private fun BudgetCard(
     item: BudgetWithSpending,
     monthElapsedPercent: Int?,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onRolloverChange: (Boolean) -> Unit
 ) {
@@ -269,8 +303,10 @@ private fun BudgetCard(
             ) {
                 Text(
                     item.categoryName,
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
                 )
+                EditBudgetButton("Edit ${item.categoryName} budget", onEdit)
                 IconButton(
                     onClick = onDelete,
                     modifier = Modifier.size(24.dp)
@@ -333,18 +369,71 @@ private fun BudgetCard(
     }
 }
 
+@Composable
+private fun EditBudgetButton(description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(24.dp)) {
+        Icon(Icons.Default.Edit, description, modifier = Modifier.size(18.dp))
+    }
+    Spacer(modifier = Modifier.width(8.dp))
+}
+
+/** Changes a budget's amount only; its rollover stays as it is. */
+@Composable
+private fun EditBudgetDialog(
+    categoryName: String,
+    label: String,
+    currentAmount: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (amount: Long) -> Unit
+) {
+    var amountText by remember { mutableStateOf(formatCentsToDecimal(currentAmount)) }
+    val amount = parsePositiveCents(amountText)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Budget") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(categoryName)
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text(label) },
+                    prefix = { Text("$") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { amount?.let(onConfirm) }, enabled = amount != null) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddBudgetDialog(
     categories: List<Pair<Long, String>>,
+    /** The viewed month's budgets by category; adding one of these again replaces it. */
+    existing: Map<Long, Budget>,
     onDismiss: () -> Unit,
     onConfirm: (categoryId: Long, amount: Long, rollover: Boolean, annual: Boolean) -> Unit
 ) {
-    var rollover by remember { mutableStateOf(false) }
+    var chosenRollover by remember { mutableStateOf<Boolean?>(null) }
     var annual by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.first ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var categoryExpanded by remember { mutableStateOf(false) }
+    // Replacing a budget keeps its rollover unless the user changes it.
+    val replaced = existing[selectedCategoryId]
+    val rollover = chosenRollover ?: replaced?.rollover ?: false
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -404,7 +493,13 @@ private fun AddBudgetDialog(
                 )
 
                 if (!annual) {
-                    RolloverToggle(checked = rollover, onCheckedChange = { rollover = it })
+                    if (replaced != null) {
+                        Text(
+                            "Replaces this month's budget of ${formatCurrency(replaced.amount)}.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    RolloverToggle(checked = rollover, onCheckedChange = { chosenRollover = it })
                 }
             }
         },
@@ -538,7 +633,7 @@ private fun AnnualBudgetsHeader(
  * even pace through the year would be, the monthly pace (a twelfth) and how far ahead of pace it is.
  */
 @Composable
-private fun AnnualBudgetCard(progress: AnnualBudgetProgress, onDelete: () -> Unit) {
+private fun AnnualBudgetCard(progress: AnnualBudgetProgress, onEdit: () -> Unit, onDelete: () -> Unit) {
     val item = progress.item
     val amount = item.budget.amount
     val pacePercent = if (amount > 0) (progress.paceToDate * 100 / amount).toInt() else null
@@ -549,7 +644,8 @@ private fun AnnualBudgetCard(progress: AnnualBudgetProgress, onDelete: () -> Uni
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(item.categoryName, style = MaterialTheme.typography.titleMedium)
+                Text(item.categoryName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                EditBudgetButton("Edit ${item.categoryName} annual budget", onEdit)
                 IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
                     Icon(
                         Icons.Default.Delete,
