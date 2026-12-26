@@ -384,6 +384,12 @@ class TransactionRepositoryImpl(
                 it[date] = dateMillis
                 it[updatedAt] = now
             }
+            // A loan payment's interest and escrow rows were charged with it, so they move too.
+            val legs = listOf(transaction.id.toInt(), counterpartId.toInt())
+            Transactions.update({ (Transactions.loanPaymentId inList legs) and (Transactions.date neq dateMillis) }) {
+                it[date] = dateMillis
+                it[updatedAt] = now
+            }
         }
     }
 

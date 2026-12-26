@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 5.8 link bank connections to accounts, or remove Connections
+1. 5.8 remove Connections (recommended; decision needed)
 2. 5.7 check the category guesses against real data
 3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
 4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
@@ -40,8 +40,7 @@ included) is fixed; what it left open is in 1.11, 5.8 and 5.9.
 
 ## 1. Bugs and small fixes
 
-- [ ] **1.11 Low — Loan payment follow-ups (2026-12-26 review).** Changing a loan payment's date in the
-      register doesn't move its interest and escrow rows. The forecast uses one amount per loan
+- [ ] **1.11 Low — Loan forecast follow-up (2026-12-26 review).** The forecast uses one amount per loan
       schedule, so a rate change inside the forecast window shows only once the schedule reaches it.
 
 ## 2. Reports and planning
@@ -97,9 +96,11 @@ Nothing open.
 - [ ] **5.8 High — Bank connections can't be linked to accounts.** Nothing in the app calls
       `OfxRepository.linkAccount`, so every sync ends with "No accounts linked to this connection". It
       needs a screen that lists the bank's accounts and picks the matching one here (or drop Connections).
+      Checked 2026-12-26: neither supported bank can work. ofx.fidelity.com no longer exists, and
+      Alliant's OFX address answers a standard anonymous request with an HTTP 403 web page. Removing
+      Connections is recommended; waiting for Peter's decision.
 - [ ] **5.9 Low — Import follow-ups (2026-12-26 review).** OFX and brokerage rows always import as
       uncleared. A bank sync reports brokerage rows found next to bank rows but doesn't import them.
-      OFX export doesn't shorten names over 32 characters, which strict readers may expect.
 - [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new
       payees (precision 1.00 without an MCC, 0.97 with one, on 94 sample merchants). Left: a few MCCs
       are too generic for the bundled table (6300 is only "Insurance", so GEICO isn't Auto Insurance;

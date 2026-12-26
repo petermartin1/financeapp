@@ -488,4 +488,19 @@ class ExportRepositoryFormatTest {
         assertTrue(content.contains("<NAME>CHECK 101</NAME>"), content)
         assertTrue(content.contains("<NAME>to the plumber</NAME>"), content)
     }
+
+    @Test
+    fun `an OFX name is cut to the 32 characters the format allows, keeping the full name in an empty memo`() {
+        val long = "R&D Consulting Partners of Greater Springfield"
+        val checking = account()
+        runBlocking {
+            for ((amount, memo) in listOf(-1L to null, -2L to "invoice 7")) transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = checking, amount = amount, importedName = long, memo = memo)
+            )
+        }
+        val content = ofx().first
+        assertEquals(2, Regex("<NAME>R&amp;D Consulting Partners of Great</NAME>").findAll(content).count(), content)
+        assertTrue(content.contains("<MEMO>R&amp;D Consulting Partners of Greater Springfield</MEMO>"), content)
+        assertTrue(content.contains("<MEMO>invoice 7</MEMO>"), content)
+    }
 }

@@ -135,4 +135,21 @@ class LoanPaymentDeleteTest {
         assertNull(accounts.getAccountById(loan))
         assertNotNull(transactions.getTransactionById(interest.id))
     }
+
+    @Test
+    fun `moving a payment to another date from either side moves its interest and escrow too`() = runTest {
+        val loan = loan()
+        val chk = checking()
+        pay(loan, chk, month = 1)
+        pay(loan, chk, month = 3)
+
+        for ((account, day) in listOf(chk to LocalDate(2027, 1, 9), loan to LocalDate(2027, 1, 20))) {
+            val leg = rows(account).single { it.transferId != null && it.date.monthNumber == 1 }
+            transactions.updateTransaction(leg.copy(date = day))
+            val january = rows(loan).filter { it.date.year == 2027 && it.date.monthNumber == 1 }
+            assertEquals(3, january.size)
+            assertEquals(setOf(day), january.map { it.date }.toSet())
+            assertEquals(3, rows(loan).count { it.date == LocalDate(2027, 3, 1) }, "the other payment stays put")
+        }
+    }
 }

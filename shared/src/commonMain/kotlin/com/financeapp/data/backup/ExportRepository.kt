@@ -151,12 +151,13 @@ class ExportRepository(
                 val amount = tx[Transactions.amount]
                 dates += formatOfxDate(tx[Transactions.date])
                 // Payee, else the bank's text, else the memo, as the register titles it.
-                val payeeName = escapeXml(
-                    tx[Transactions.payeeId]?.value?.toLong()?.let { payees[it] }
-                        ?: tx[Transactions.importedName]?.takeIf { it.isNotBlank() }
-                        ?: tx[Transactions.memo]?.takeIf { it.isNotBlank() }
-                        ?: "Unknown"
-                )
+                val payeeName = tx[Transactions.payeeId]?.value?.toLong()?.let { payees[it] }
+                    ?: tx[Transactions.importedName]?.takeIf { it.isNotBlank() }
+                    ?: tx[Transactions.memo]?.takeIf { it.isNotBlank() }
+                    ?: "Unknown"
+                // The format allows 32 characters; a longer name is kept whole in the memo when that is free.
+                val name = payeeName.take(MAX_OFX_NAME_LENGTH).trim()
+                val memo = tx[Transactions.memo]?.takeIf { it.isNotBlank() } ?: payeeName.takeIf { it.length > MAX_OFX_NAME_LENGTH }
                 // Keep the bank's own FITID for imported rows, so re-importing this export into the
                 // same account deduplicates against them; locally-entered rows get a local id.
                 val fitId = tx[Transactions.importId] ?: "LOCAL-${tx[Transactions.id].value}"
@@ -171,8 +172,8 @@ class ExportRepository(
                 stmt.appendLine("<DTPOSTED>${formatOfxDate(tx[Transactions.date])}</DTPOSTED>")
                 stmt.appendLine("<TRNAMT>${formatAmountFromCents(amount)}</TRNAMT>")
                 stmt.appendLine("<FITID>${escapeXml(fitId)}</FITID>")
-                stmt.appendLine("<NAME>$payeeName</NAME>")
-                tx[Transactions.memo]?.let { stmt.appendLine("<MEMO>${escapeXml(it)}</MEMO>") }
+                stmt.appendLine("<NAME>${escapeXml(name)}</NAME>")
+                memo?.let { stmt.appendLine("<MEMO>${escapeXml(it)}</MEMO>") }
                 stmt.appendLine("</STMTTRN>")
                 totalCount++
             }
@@ -362,3 +363,6 @@ class ExportRepository(
 }
 
 private const val OFX_STATUS_OK = "<STATUS><CODE>0</CODE><SEVERITY>INFO</SEVERITY></STATUS>"
+
+/** The longest NAME an OFX transaction may have. */
+private const val MAX_OFX_NAME_LENGTH = 32
