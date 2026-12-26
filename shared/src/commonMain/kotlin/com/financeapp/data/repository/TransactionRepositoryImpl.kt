@@ -8,6 +8,7 @@ import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.TransactionAttachments
+import com.financeapp.db.schema.Tags
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.model.AmountEditContext
@@ -445,6 +446,62 @@ class TransactionRepositoryImpl(
 
     private fun accountName(accountId: Int): String? =
         Accounts.selectAll().where { Accounts.id eq accountId }.singleOrNull()?.get(Accounts.name)
+
+    override suspend fun getReconciledTransferSides(ids: List<Long>): Set<Long> = withContext(ioDispatcher) {
+        org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+            val otherSides = Transactions.select(Transactions.transferId)
+                .where { (Transactions.id inList ids.map { it.toInt() }) and Transactions.transferId.isNotNull() }
+                .mapNotNull { it[Transactions.transferId]?.value }
+            Transactions.select(Transactions.id)
+                .where { (Transactions.id inList otherSides) and (Transactions.isReconciled eq true) }
+                .map { it[Transactions.id].value.toLong() }
+                .toSet()
+        }
+    }
+
+    override suspend fun setCategory(ids: List<Long>, categoryId: Long?): Int {
+        val changed = withContext(ioDispatcher) {
+            org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+                require(categoryId == null || Categories.selectAll().where { Categories.id eq categoryId.toInt() }.any()) {
+                    "That category no longer exists"
+                }
+                val txnIds = ids.map { it.toInt() }
+                val splitIds = SplitItems.select(SplitItems.transactionId)
+                    .where { SplitItems.transactionId inList txnIds }
+                    .map { it[SplitItems.transactionId].value }
+                    .toSet()
+                val now = Clock.System.now().toEpochMilliseconds()
+                Transactions.update({ Transactions.id inList (txnIds - splitIds) }) {
+                    it[Transactions.categoryId] = categoryId?.toInt()
+                    it[updatedAt] = now
+                }
+            }
+        }
+        notifyTransactionsChanged()
+        return changed
+    }
+
+    override suspend fun addTags(ids: List<Long>, tagIds: List<Long>) {
+        withContext(ioDispatcher) {
+            org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {
+                // Rows and tags deleted meanwhile are skipped; the foreign keys would reject them.
+                val txnIds = Transactions.select(Transactions.id)
+                    .where { Transactions.id inList ids.map { it.toInt() } }.map { it[Transactions.id].value }
+                val liveTags = Tags.select(Tags.id).where { Tags.id inList tagIds.map { it.toInt() } }.map { it[Tags.id].value }
+                val existing = TransactionTags.selectAll()
+                    .where { TransactionTags.transactionId inList txnIds }
+                    .map { it[TransactionTags.transactionId].value to it[TransactionTags.tagId].value }
+                    .toSet()
+                for (txnId in txnIds) for (newTag in liveTags) {
+                    if (txnId to newTag !in existing) TransactionTags.insert {
+                        it[transactionId] = txnId
+                        it[tagId] = newTag
+                    }
+                }
+            }
+        }
+        notifyTransactionsChanged()
+    }
 
     override suspend fun deleteTransaction(id: Long): Unit = withContext(ioDispatcher) {
         org.jetbrains.exposed.v1.jdbc.transactions.transaction(database) {

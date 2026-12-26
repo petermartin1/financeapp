@@ -256,6 +256,7 @@ class TransactionsViewModel(
         tagIds: List<Long> = emptyList(),
         splits: List<SplitItem> = emptyList()
     ) {
+        val accountId = currentAccountId // another account may be opened before the save runs
         scope.launchReporting("save the transaction") {
             // Get or create payee
             val payeeId = payeeName?.let { name ->
@@ -267,7 +268,7 @@ class TransactionsViewModel(
 
             val now = Clock.System.now()
             val transaction = Transaction(
-                accountId = currentAccountId,
+                accountId = accountId,
                 date = date,
                 amount = amount,
                 payeeId = payeeId,
@@ -294,6 +295,16 @@ class TransactionsViewModel(
             transactionRepository.notifyTransactionsChanged()
             accountRepository.notifyBalancesChanged()
         }
+    }
+
+    /** Sets the category of all of [ids] (null = none), all or nothing; split transactions keep their lines' categories. */
+    fun setCategory(ids: Collection<Long>, categoryId: Long?) {
+        scope.launchReporting("categorize the transactions") { transactionRepository.setCategory(ids.toList(), categoryId) }
+    }
+
+    /** Adds [tagIds] to all of [ids], all or nothing, keeping the tags they have. */
+    fun addTags(ids: Collection<Long>, tagIds: List<Long>) {
+        scope.launchReporting("tag the transactions") { transactionRepository.addTags(ids.toList(), tagIds) }
     }
 
     fun toggleCleared(transaction: Transaction) {
@@ -371,14 +382,15 @@ class TransactionsViewModel(
         memo: String?,
         date: LocalDate
     ) {
+        val fromAccountId = currentAccountId // another account may be opened before the save runs
         scope.launchReporting("create the transfer") {
             // Get account names for memo
-            val fromAccount = accountRepository.getAccountById(currentAccountId)
+            val fromAccount = accountRepository.getAccountById(fromAccountId)
             val toAccount = accountRepository.getAccountById(toAccountId)
 
             // Create transfer atomically in a single DB transaction
             transactionRepository.createTransfer(
-                fromAccountId = currentAccountId,
+                fromAccountId = fromAccountId,
                 toAccountId = toAccountId,
                 amount = amount,
                 date = date,

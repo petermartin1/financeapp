@@ -98,8 +98,8 @@ fun TransactionsScreen(
                     selectedTransactionIds = uiState.filteredTransactions.map { it.transaction.id }.toSet()
                     true
                 }
-                // Delete: Delete selected or show confirmation
-                event.key == Key.Delete && selectedTransactionIds.isNotEmpty() -> {
+                // Delete (or Backspace, the key labelled "delete" on a Mac): ask to delete the selected rows
+                (event.key == Key.Delete || event.key == Key.Backspace) && selectedTransactionIds.isNotEmpty() -> {
                     showBulkDeleteConfirm = true
                     true
                 }
@@ -393,22 +393,9 @@ fun TransactionsScreen(
         BulkCategorizeDialog(
             selectedCount = selectedTransactionIds.size,
             onDismiss = { showBulkCategorize = false },
+            splitCount = uiState.filteredTransactions.count { it.isSplit && it.transaction.id in selectedTransactionIds },
             onConfirm = { categoryId ->
-                selectedTransactionIds.forEach { id ->
-                    uiState.filteredTransactions.find { it.transaction.id == id }?.let { txn ->
-                        coroutineScope.launch {
-                            val existingTags = viewModel.getTagsForTransaction(txn.transaction.id)
-                            viewModel.editTransaction(
-                                txn.transaction,
-                                categoryId,
-                                txn.transaction.memo,
-                                txn.transaction.date,
-                                txn.transaction.isCleared,
-                                existingTags // Keep existing tags
-                            )
-                        }
-                    }
-                }
+                viewModel.setCategory(selectedTransactionIds, categoryId)
                 selectedTransactionIds = emptySet()
                 showBulkCategorize = false
             }
@@ -421,22 +408,7 @@ fun TransactionsScreen(
             selectedCount = selectedTransactionIds.size,
             onDismiss = { showBulkTag = false },
             onConfirm = { tagIds ->
-                selectedTransactionIds.forEach { id ->
-                    uiState.filteredTransactions.find { it.transaction.id == id }?.let { txn ->
-                        coroutineScope.launch {
-                            val existingTags = viewModel.getTagsForTransaction(txn.transaction.id)
-                            val combinedTags = (existingTags + tagIds).distinct()
-                            viewModel.editTransaction(
-                                txn.transaction,
-                                txn.transaction.categoryId,
-                                txn.transaction.memo,
-                                txn.transaction.date,
-                                txn.transaction.isCleared,
-                                combinedTags
-                            )
-                        }
-                    }
-                }
+                viewModel.addTags(selectedTransactionIds, tagIds)
                 selectedTransactionIds = emptySet()
                 showBulkTag = false
             }
@@ -466,37 +438,17 @@ fun TransactionsScreen(
     }
 
     if (showBulkDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showBulkDeleteConfirm = false },
-            title = { Text("Delete Transactions") },
-            text = {
-                val selected = uiState.transactions.map { it.transaction }.filter { it.id in selectedTransactionIds }
-                Text(listOfNotNull(
-                    "Are you sure you want to delete ${selectedTransactionIds.size} transaction(s)? This action cannot be undone.",
-                    reconciledDeleteWarning(selected)
-                ).joinToString("\n\n"))
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        selectedTransactionIds.forEach { id ->
-                            viewModel.deleteTransaction(id)
-                        }
-                        selectedTransactionIds = emptySet()
-                        showBulkDeleteConfirm = false
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text("Delete")
+        DeleteTransactionsDialog(
+            transactions = uiState.transactions.map { it.transaction }.filter { it.id in selectedTransactionIds },
+            onDismiss = { showBulkDeleteConfirm = false },
+            onConfirm = {
+                selectedTransactionIds.forEach { id ->
+                    viewModel.deleteTransaction(id)
                 }
+                selectedTransactionIds = emptySet()
+                showBulkDeleteConfirm = false
             },
-            dismissButton = {
-                TextButton(onClick = { showBulkDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
+            bulk = true
         )
     }
 }
@@ -909,32 +861,12 @@ private fun TransactionCard(
 
         // Delete Confirmation Dialog
         if (showDeleteConfirm) {
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirm = false },
-                title = { Text("Delete Transaction") },
-                text = {
-                    Text(listOfNotNull(
-                        "Are you sure you want to delete this transaction? This action cannot be undone.",
-                        reconciledDeleteWarning(listOf(transaction.transaction))
-                    ).joinToString("\n\n"))
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showDeleteConfirm = false
-                            onDelete()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Text("Delete")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConfirm = false }) {
-                        Text("Cancel")
-                    }
+            DeleteTransactionsDialog(
+                transactions = listOf(transaction.transaction),
+                onDismiss = { showDeleteConfirm = false },
+                onConfirm = {
+                    showDeleteConfirm = false
+                    onDelete()
                 }
             )
         }

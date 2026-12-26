@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import androidx.compose.ui.test.performScrollTo
 import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assert
@@ -95,6 +96,7 @@ class EditTransactionDialogUiTest {
     private fun memoField() = compose.onAllNodes(hasSetTextAction() and hasText("Memo")).let {
         it[it.fetchSemanticsNodes().size - 1]
     }
+    private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
     private fun save() = compose.onNodeWithText("Save")
     // The transaction's own amount field comes first; split lines have their own "Amount" fields below it.
     private fun amountField() = compose.onAllNodes(hasSetTextAction() and hasText("Amount"))[0]
@@ -152,12 +154,13 @@ class EditTransactionDialogUiTest {
     }
 
     @Test
-    fun anExpenseOffersOnlyExpenseCategoriesAndSavesTheNewChoice() {
+    fun anExpenseOffersExpenseCategoriesFirstAndSavesTheNewChoice() {
         val dining = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Dining")) }
         show(insert())
         waitForText("Groceries")
         compose.onNodeWithText("Groceries").performClick()
-        assertTrue(compose.onAllNodesWithText("Salary").fetchSemanticsNodes().isEmpty())
+        assertTrue(top("Dining") < top("Income categories"))
+        assertTrue(top("Income categories") < top("Salary"))
         compose.onNodeWithText("Dining").performClick()
         save().performClick()
 
@@ -165,12 +168,12 @@ class EditTransactionDialogUiTest {
     }
 
     @Test
-    fun aDepositOffersIncomeCategories() {
+    fun aDepositOffersIncomeCategoriesFirst() {
         show(insert(amount = 500_000, categoryId = null))
         compose.onNodeWithText("Category").performClick()
 
-        compose.onNodeWithText("Salary").assertExists()
-        assertTrue(compose.onAllNodesWithText("Groceries").fetchSemanticsNodes().isEmpty())
+        assertTrue(top("Salary") < top("Expense categories"))
+        assertTrue(top("Expense categories") < top("Groceries"))
     }
 
     @Test
@@ -516,5 +519,26 @@ class EditTransactionDialogUiTest {
         assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Amount")).fetchSemanticsNodes().isEmpty())
         save().performClick()
         assertEquals(-2_000L, saved.single().amount)
+    }
+
+    @Test
+    fun aRefundCanBeMovedToAnExpenseCategory() {
+        show(insert(amount = 1_234, categoryId = null))
+        compose.onNodeWithText("Category").performClick()
+        waitForText("Groceries")
+        compose.onNodeWithText("Groceries").performClick()
+        save().performClick()
+
+        assertEquals(groceries, saved.single().categoryId)
+    }
+
+    @Test
+    fun deletingATransferWhoseOtherSideIsReconciledWarnsAboutIt() {
+        show(transferFromChecking(savingsReconciled = true))
+        compose.onNodeWithText("Delete Transaction").performScrollTo().performClick()
+
+        waitForText("The other side of this transfer is reconciled", substring = true)
+        compose.onNodeWithText("Delete").performClick()
+        assertEquals(1, deleted)
     }
 }

@@ -1,6 +1,8 @@
 package com.financeapp.ui.components.forms
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +28,7 @@ import com.financeapp.ui.components.CategoryIcons
  * @param enabled Whether picker is enabled
  * @param showNone Whether to show "None" option
  * @param filterType Optional filter to show only specific category types
+ * @param unchosenText Shown while the user hasn't chosen anything yet, so no option looks chosen
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,9 +40,9 @@ fun CategoryPicker(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     showNone: Boolean = true,
-    filterType: CategoryType? = null
+    filterType: CategoryType? = null,
+    unchosenText: String? = null
 ) {
-    var expanded by remember { mutableStateOf(false) }
     var showDialog by remember { mutableStateOf(false) }
 
     val filteredCategories = remember(categories, filterType) {
@@ -50,8 +53,14 @@ fun CategoryPicker(
         }
     }
 
+    // A text field takes the click itself, even a read-only one, so open on its press.
+    val interactions = remember { MutableInteractionSource() }
+    LaunchedEffect(interactions, enabled) {
+        interactions.interactions.collect { if (enabled && it is PressInteraction.Release) showDialog = true }
+    }
+
     OutlinedTextField(
-        value = selectedCategory?.name ?: if (showNone) "None" else "",
+        value = unchosenText ?: selectedCategory?.name ?: if (showNone) "None" else "",
         onValueChange = {},
         label = { Text(label) },
         readOnly = true,
@@ -73,9 +82,8 @@ fun CategoryPicker(
                 Icon(Icons.Default.ArrowDropDown, contentDescription = "Select category")
             }
         },
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled) { showDialog = true }
+        interactionSource = interactions,
+        modifier = modifier.fillMaxWidth()
     )
 
     if (showDialog) {
@@ -87,7 +95,8 @@ fun CategoryPicker(
                 showDialog = false
             },
             onDismiss = { showDialog = false },
-            showNone = showNone
+            showNone = showNone,
+            noneSelected = selectedCategory == null && unchosenText == null
         )
     }
 }
@@ -101,7 +110,8 @@ private fun CategoryPickerDialog(
     selectedCategory: Category?,
     onCategorySelected: (Category?) -> Unit,
     onDismiss: () -> Unit,
-    showNone: Boolean
+    showNone: Boolean,
+    noneSelected: Boolean
 ) {
     var searchQuery by remember { mutableStateOf("") }
 
@@ -149,7 +159,7 @@ private fun CategoryPickerDialog(
                         item {
                             CategoryPickerItem(
                                 category = null,
-                                isSelected = selectedCategory == null,
+                                isSelected = noneSelected,
                                 onClick = { onCategorySelected(null) }
                             )
                         }

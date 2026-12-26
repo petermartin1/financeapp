@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import androidx.compose.ui.test.performTextReplacement
 import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsEnabled
@@ -165,7 +166,7 @@ class AddTransactionDialogUiTest {
     }
 
     @Test
-    fun switchingToIncomeDropsAnExpenseCategoryAndOffersOnlyIncomeCategories() {
+    fun switchingToIncomeDropsTheExpenseCategoryAndOffersIncomeCategoriesFirst() {
         env.db {
             env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Groceries"))
             env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Salary", type = CategoryType.INCOME))
@@ -177,8 +178,9 @@ class AddTransactionDialogUiTest {
 
         compose.onNodeWithText("Income").performClick()
         compose.onNodeWithText("Category").performClick()
-        compose.onNodeWithText("Salary").assertExists()
-        assertTrue(compose.onAllNodesWithText("Groceries").fetchSemanticsNodes().isEmpty())
+        fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top("Salary") < top("Expense categories"))
+        assertTrue(top("Expense categories") < top("Groceries"))
         compose.onNodeWithText("Income").performClick() // close menu by re-selecting chip area
         field("Amount").performTextInput("1")
         add().performClick()
@@ -307,5 +309,60 @@ class AddTransactionDialogUiTest {
         show()
         val t = today()
         compose.onNodeWithText("${t.month.ordinal + 1}/${t.day}/${t.year}").assertExists()
+    }
+
+    @Test
+    fun aRefundCanBePutInItsExpenseCategory() {
+        val groceries = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Groceries")) }
+        show()
+        waitForText("Category")
+        compose.onNodeWithText("Income").performClick()
+        compose.onNodeWithText("Category").performClick()
+        compose.onNodeWithText("Groceries").performClick()
+        field("Amount").performTextInput("5")
+        add().performClick()
+
+        assertEquals(500L to groceries, confirmed.single().let { it.amount to it.categoryId })
+    }
+
+    @Test
+    fun aPaymentAndItsSplitLinesCanUseATransferCategory() {
+        val payment = env.db {
+            env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Card Payment", type = CategoryType.TRANSFER))
+        }
+        show()
+        waitForText("Category")
+        compose.onNodeWithText("Category").performClick()
+        compose.onNodeWithText("Card Payment").performClick()
+        field("Amount").performTextInput("5")
+        compose.onNodeWithText("Split across categories").performClick()
+        val amounts = compose.onAllNodesWithText("Amount")
+        amounts[1].performTextInput("2")
+        amounts[2].performTextInput("3")
+        compose.onNodeWithText("Card Payment").assertExists() // the first line starts from the chosen category
+        add().performClick()
+
+        assertEquals(listOf(payment, null), confirmed.single().splits.map { it.categoryId })
+    }
+
+    @Test
+    fun aTemplatesCategoryIsKeptWhateverItsType() {
+        val groceries = env.db { env.categories.insertCategory(TestDataFactory.createTestCategory(name = "Groceries")) }
+        show(prefill = TransactionPrefill(amount = 2_500, categoryId = groceries))
+        waitForText("Groceries")
+        add().performClick()
+
+        assertEquals(2_500L to groceries, confirmed.single().let { it.amount to it.categoryId })
+    }
+
+    @Test
+    fun payeeSuggestionsComeBackAfterAMistypedLetter() {
+        env.db { env.payees.insertPayee(TestDataFactory.createTestPayee(name = "Costco Wholesale")) }
+        show()
+        field("Payee").performTextInput("cox")
+        compose.waitForIdle()
+        field("Payee").performTextReplacement("cos")
+
+        waitForText("Costco Wholesale")
     }
 }

@@ -98,28 +98,19 @@ fun AddTransactionDialog(
         if (!prefillCategoryApplied) {
             categoriesState.categories.firstOrNull { it.id == prefill?.categoryId }?.let { category ->
                 prefillCategoryApplied = true
-                val type = when (category.type) {
-                    CategoryType.EXPENSE -> 0
-                    CategoryType.INCOME -> 1
-                    else -> null
+                // Without an amount, the category's type says whether this is money in or out.
+                if (prefill?.amount == null || prefill.amount == 0L) {
+                    if (category.type == CategoryType.EXPENSE) transactionType = 0
+                    if (category.type == CategoryType.INCOME) transactionType = 1
                 }
-                // Only when the template's amount sign doesn't contradict the category's type.
-                if (type != null && (prefill?.amount == null || prefill.amount == 0L || type == transactionType)) {
-                    transactionType = type
-                    if (selectedCategory == null) selectedCategory = category
-                }
+                if (selectedCategory == null) selectedCategory = category
             }
         }
     }
 
-    // Filter categories based on expense/income
-    val availableCategories = categoriesState.categories.filter {
-        when (transactionType) {
-            0 -> it.type == CategoryType.EXPENSE
-            1 -> it.type == CategoryType.INCOME
-            else -> false
-        }
-    }
+    // Every category is offered, the likely type first: a refund belongs in its expense category.
+    val categories = categoriesState.categories
+    val likelyType = if (transactionType == 1) CategoryType.INCOME else CategoryType.EXPENSE
 
     val signedAmount = parsePositiveCents(amountText)?.let { if (transactionType == 0) -it else it }
     val splitCheck = checkSplitDraft(signedAmount ?: 0L, splitLines)
@@ -235,7 +226,7 @@ fun AddTransactionDialog(
                             value = payee,
                             onValueChange = {
                                 payee = it
-                                payeeExpanded = it.isNotEmpty() && filteredPayees.isNotEmpty()
+                                payeeExpanded = it.isNotEmpty()
                             },
                             label = { Text("Payee") },
                             placeholder = { Text("Type payee name") },
@@ -284,10 +275,11 @@ fun AddTransactionDialog(
                         SplitEditor(
                             lines = splitLines,
                             onLinesChange = { splitLines = it },
-                            categories = availableCategories,
+                            categories = categories,
+                        likelyType = likelyType,
                             check = splitCheck
                         )
-                    } else if (availableCategories.isNotEmpty()) {
+                    } else if (categories.isNotEmpty()) {
                         // Category dropdown
                         ExposedDropdownMenuBox(
                             expanded = categoryExpanded,
@@ -309,14 +301,9 @@ fun AddTransactionDialog(
                                 expanded = categoryExpanded,
                                 onDismissRequest = { categoryExpanded = false }
                             ) {
-                                availableCategories.forEach { category ->
-                                    DropdownMenuItem(
-                                        text = { Text(category.name) },
-                                        onClick = {
-                                            selectedCategory = category
-                                            categoryExpanded = false
-                                        }
-                                    )
+                                CategoryMenuItems(categories, likelyType) { category ->
+                                    selectedCategory = category
+                                    categoryExpanded = false
                                 }
                             }
                         }
@@ -544,10 +531,9 @@ fun EditTransactionDialog(
         }
     }
 
-    // Filter categories based on expense/income
-    val availableCategories = categoriesState.categories.filter {
-        if (isExpense) it.type == CategoryType.EXPENSE else it.type == CategoryType.INCOME
-    }
+    // Every category is offered, the likely type first: a refund belongs in its expense category.
+    val categories = categoriesState.categories
+    val likelyType = if (isExpense) CategoryType.EXPENSE else CategoryType.INCOME
 
     fun save() {
         val loaded = initialSplits
@@ -644,10 +630,11 @@ fun EditTransactionDialog(
                     SplitEditor(
                         lines = splitLines,
                         onLinesChange = { splitLines = it },
-                        categories = availableCategories,
+                        categories = categories,
+                        likelyType = likelyType,
                         check = splitCheck
                     )
-                } else if (availableCategories.isNotEmpty()) {
+                } else if (categories.isNotEmpty()) {
                     // Category dropdown
                     ExposedDropdownMenuBox(
                         expanded = categoryExpanded,
@@ -669,14 +656,9 @@ fun EditTransactionDialog(
                             expanded = categoryExpanded,
                             onDismissRequest = { categoryExpanded = false }
                         ) {
-                            availableCategories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = { Text(category.name) },
-                                    onClick = {
-                                        selectedCategory = category
-                                        categoryExpanded = false
-                                    }
-                                )
+                            CategoryMenuItems(categories, likelyType) { category ->
+                                selectedCategory = category
+                                categoryExpanded = false
                             }
                         }
                     }
@@ -876,32 +858,12 @@ fun EditTransactionDialog(
 
     // Delete confirmation dialog
     if (showDeleteConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmation = false },
-            title = { Text("Delete Transaction") },
-            text = {
-                Text(listOfNotNull(
-                    "Are you sure you want to delete this transaction? This action cannot be undone.",
-                    reconciledDeleteWarning(listOf(txn))
-                ).joinToString("\n\n"))
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirmation = false
-                        onDelete()
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmation = false }) {
-                    Text("Cancel")
-                }
+        DeleteTransactionsDialog(
+            transactions = listOf(txn),
+            onDismiss = { showDeleteConfirmation = false },
+            onConfirm = {
+                showDeleteConfirmation = false
+                onDelete()
             }
         )
     }
