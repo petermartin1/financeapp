@@ -57,9 +57,16 @@ class ImportCategoryResolver(categories: List<Category>) {
     fun resolve(categoryPath: String?): Long? {
         val raw = categoryPath?.trim().orEmpty()
         if (raw.isEmpty() || raw.startsWith("[")) return null
-        val path = raw.substringBefore('/').split(':').joinToString(":") { it.trim().lowercase() }
-        byPath[path]?.let { return it.id }
-        return byLeafName[path.substringAfterLast(':')]?.singleOrNull()?.id
+        // A category's own name may have a slash ("Mortgage/Rent"), so the whole text is tried before
+        // cutting a "/Class" off its end.
+        var text = raw
+        while (true) {
+            val path = text.split(':').joinToString(":") { it.trim().lowercase() }
+            byPath[path]?.let { return it.id }
+            byLeafName[path.substringAfterLast(':')]?.let { return it.singleOrNull()?.id }
+            if ('/' !in text) return null
+            text = text.substringBeforeLast('/')
+        }
     }
 
     fun splits(parentAmount: Long, splits: List<ImportedSplit>): List<ResolvedSplit> {

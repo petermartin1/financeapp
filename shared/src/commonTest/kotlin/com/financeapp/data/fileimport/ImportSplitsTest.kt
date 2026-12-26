@@ -68,4 +68,17 @@ class ImportSplitsTest {
         )
         assertEquals(emptyList(), resolved)
     }
+
+    @Test
+    fun `a category whose own name has a slash is found by its full name before the class is cut off`() {
+        val withSlash = categories + listOf(
+            Category(id = 20, name = "Housing", type = CategoryType.EXPENSE),
+            Category(id = 21, name = "Mortgage/Rent", parentId = 20, type = CategoryType.EXPENSE)
+        )
+        val resolver = ImportCategoryResolver(withSlash)
+        assertEquals(21L, resolver.resolve("Housing:Mortgage/Rent"))
+        assertEquals(21L, resolver.resolve("mortgage/rent"))
+        assertEquals(21L, resolver.resolve("Housing:Mortgage/Rent/Business"))
+        assertEquals(3L, resolver.resolve("Household:Cleaning/Home"))
+    }
 }
