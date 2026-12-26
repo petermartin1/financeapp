@@ -22,11 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 5.7 check the category guesses against real data
-2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
-3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
-4. 5.1 drag and drop onto the attachment dialog (no new dependency)
-5. 2.5 PDF export and 5.1 PDF preview (deferred until a PDF library is wanted)
+1. 5.8 link bank connections to accounts, or remove Connections
+2. 5.7 check the category guesses against real data
+3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
+4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
+5. 5.1 drag and drop onto the attachment dialog (no new dependency)
 
 ---
 
@@ -35,11 +35,14 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 Paths are under `shared/src/commonMain/kotlin/com/financeapp/` unless noted. Line numbers are as of
 commit 7769afd. Fix each one with a failing regression test first.
 
-Nothing open (0.73 and 0.74 closed on 2026-12-18).
+Nothing open (0.73 and 0.74 closed on 2026-12-18). The 2026-12-26 whole-app review (112 findings, nits
+included) is fixed; what it left open is in 1.11, 5.8 and 5.9.
 
 ## 1. Bugs and small fixes
 
-Nothing open.
+- [ ] **1.11 Low — Loan payment follow-ups (2026-12-26 review).** Changing a loan payment's date in the
+      register doesn't move its interest and escrow rows. The forecast uses one amount per loan
+      schedule, so a rate change inside the forecast window shows only once the schedule reaches it.
 
 ## 2. Reports and planning
 
@@ -91,6 +94,12 @@ Nothing open.
       with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
       preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
       and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
+- [ ] **5.8 High — Bank connections can't be linked to accounts.** Nothing in the app calls
+      `OfxRepository.linkAccount`, so every sync ends with "No accounts linked to this connection". It
+      needs a screen that lists the bank's accounts and picks the matching one here (or drop Connections).
+- [ ] **5.9 Low — Import follow-ups (2026-12-26 review).** OFX and brokerage rows always import as
+      uncleared. A bank sync reports brokerage rows found next to bank rows but doesn't import them.
+      OFX export doesn't shorten names over 32 characters, which strict readers may expect.
 - [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new
       payees (precision 1.00 without an MCC, 0.97 with one, on 94 sample merchants). Left: a few MCCs
       are too generic for the bundled table (6300 is only "Insurance", so GEICO isn't Auto Insurance;
@@ -143,6 +152,11 @@ Nothing open.
 
 - L23: prices are stored in whole cents, so sub-cent NAV precision is lost. The error is under half
   a cent per share; fixing it would mean migrating every stored price.
+- Prices saved from a foreign-currency quote before 2026-12-26 stay wrong until a price is entered by hand.
+- An unrelated debit of exactly the loan payment's amount, in the same account within 5 days of the due
+  date, can be taken for the loan payment.
+- Wash-sale matching across a stock split needs the imported "Split" register row; a split entered by
+  editing lots isn't seen.
 - Full backups (`.fabackup`) don't include OS-keystore bank logins or `preferences.properties`.
 - Single currency (decided in 5.2, 2026-12): every account is USD. `Account.currency` is not
   editable in the UI (new accounts are always USD), and there are no exchange rates, so totals

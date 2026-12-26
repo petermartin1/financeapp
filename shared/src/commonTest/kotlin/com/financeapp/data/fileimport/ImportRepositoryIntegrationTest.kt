@@ -23,7 +23,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -372,7 +371,6 @@ class ImportRepositoryIntegrationTest {
         assertEquals("5812", review.sic)
     }
 
-    @Ignore // BUG NEW: analyzeImportPayees passes distinct names, so the review always says "1 transaction"
     @Test
     fun `the review entry counts every row with that payee name`() = runTest {
         val rows = listOf(txn("A1", "NETFLIX", -1599), txn("A2", "NETFLIX", -1599, LocalDate(2024, 2, 15)),
@@ -383,9 +381,6 @@ class ImportRepositoryIntegrationTest {
         assertEquals(3, review.transactionCount)
     }
 
-    // --- known bugs ---
-
-    @Ignore // BUG TODO 0.3: a bank row matching an already schedule-posted entry is imported again
     @Test
     fun `a bank row for a payment already posted from its schedule is not imported twice`() = runTest {
         val acct = account()

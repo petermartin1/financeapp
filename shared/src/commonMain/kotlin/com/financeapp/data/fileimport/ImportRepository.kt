@@ -306,7 +306,8 @@ class ImportRepository(
 
             // Extract unique payee names, skipping checks (their name is not a payee).
             val payeeTransactions = transactions.filterNot { it.isCheck }
-            val payeeNames = payeeTransactions.map { it.name }.distinct()
+            val rowsPerName = payeeTransactions.groupingBy { it.name }.eachCount()
+            val payeeNames = rowsPerName.keys.toList()
 
             // Representative SIC (merchant-type code) per payee name: the most common non-blank
             // code across that name's transactions, so the review screen can show the payee's type.
@@ -329,7 +330,9 @@ class ImportRepository(
                 payeeSics = payeeSics
             )
 
-            Result.success(result)
+            Result.success(
+                result.copy(needsReview = result.needsReview.map { it.copy(transactionCount = rowsPerName[it.importedName] ?: it.transactionCount) })
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }

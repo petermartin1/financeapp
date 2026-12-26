@@ -34,7 +34,8 @@ Restore checks the file, unlocks the backup's vault with the password or recover
 the backup's database to prove it decrypts, then stages it in `~/.financeapp/restore-pending/`.
 The swap happens on the next launch, before the vault or database is opened
 (`PendingRestore.apply`): the current files are first copied to `~/.financeapp/pre-restore-<id>/`
-(kept, never deleted), then replaced. Implementation: `com.financeapp.data.backup.FullBackupService`.
+(kept, never deleted), then replaced. A failed swap is rolled back, each new attempt makes a fresh copy
+of the current files, and the user is told and can cancel the restore. Implementation: `com.financeapp.data.backup.FullBackupService`.
 OS-keystore bank logins (`SecureCredentialStore`) and app preferences are not part of a backup.
 
 ### What this protects against
@@ -55,7 +56,11 @@ OS-keystore bank logins (`SecureCredentialStore`) and app preferences are not pa
 - **No hardware-bound keys** (Secure Enclave/TPM) on desktop JVM.
 - **Swap/hibernation** can page decrypted data to disk — enable OS full-disk encryption
   (FileVault on macOS, BitLocker on Windows) for defense in depth.
-- The recovery key is a second full-power credential; it must be stored securely by the user.
+- The recovery key is a second full-power credential; it must be stored securely by the user. Copying
+  it from the app clears it from the clipboard after a minute, but a clipboard manager may keep it.
+- `~/.financeapp/logs/error.log` is plain text. Database error messages and quoted names are left out
+  of it, it is readable only by its owner, and it is limited to 1 MB plus one older file. A log written
+  before December 2026 may still hold such details; it is safe to delete.
 
 ## OFX (Open Financial Exchange) Security
 
