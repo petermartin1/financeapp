@@ -179,7 +179,8 @@ class InvestmentRepositoryImpl(
     ): Long = withContext(ioDispatcher) {
         val holdingId = transaction(database) {
             val id = recordPurchase(accountId.toInt(), symbol, name, shares, costBasis, acquiredDate, purpose, notes)
-            if (paidFromCash) insertBuyDebit(accountId.toInt(), normalizeSymbol(symbol), costBasis, acquiredDate)
+            // Shares that cost nothing (a gift) moved no cash.
+            if (paidFromCash && costBasis != 0L) insertBuyDebit(accountId.toInt(), normalizeSymbol(symbol), costBasis, acquiredDate)
             id.toLong()
         }
         notifyLotsChanged()
@@ -231,7 +232,7 @@ class InvestmentRepositoryImpl(
             }[HoldingLots.id].value.toLong()
 
             recalculateHoldingTotals(lot.holdingId.toInt())
-            if (paidFromCash) {
+            if (paidFromCash && lot.costBasis != 0L) {
                 insertBuyDebit(holding[Holdings.accountId].value, holding[Holdings.symbol], lot.costBasis, lot.acquiredDate)
             }
             insertedId
@@ -326,9 +327,7 @@ class InvestmentRepositoryImpl(
 
             // Check the credit before writing anything. One deleted from the register is skipped.
             val credits = rows.mapNotNull { it[LotSales.cashTransactionId] }.distinct().mapNotNull { id ->
-                Transactions.selectAll()
-                    .where { (Transactions.id eq id) and (Transactions.accountId eq accountId) }
-                    .singleOrNull()
+                Transactions.selectAll().where { Transactions.id eq id }.singleOrNull()
             }
             // A split or return of capital since the sale changed what its shares are and cost
             // (TODO 3.7); putting the sold shares back as they were would get both wrong.
@@ -346,6 +345,9 @@ class InvestmentRepositoryImpl(
                     "Adjust the lots by hand instead."
             }
             for (credit in credits) {
+                require(credit[Transactions.accountId].value == accountId) {
+                    "The Sell $symbol deposit has been moved to another account. Move it back or delete it before undoing the sale."
+                }
                 require(!credit[Transactions.isReconciled]) {
                     "The Sell $symbol deposit has been reconciled. Unreconcile it in the register before undoing the sale."
                 }
@@ -951,7 +953,9 @@ class InvestmentRepositoryImpl(
             // Cost and proceeds are split by shares; the last slice takes the remainder so the
             // pieces add up to the cent.
             val cost = if (usesUpLot) lotCost else kotlin.math.round(lotCost * (take / lotShares)).toLong()
-            val lotProceeds = if (isLast) proceedsLeft else kotlin.math.round(proceeds * (take / shares)).toLong()
+            // Never more than is left, or rounding up along the way would leave the last slice negative.
+            val lotProceeds = if (isLast) proceedsLeft
+                else minOf(proceedsLeft, kotlin.math.round(proceeds * (take / shares)).toLong())
             val sale = LotSale(
                 accountId = accountId.toLong(),
                 symbol = symbol,
