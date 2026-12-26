@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.model.AnnualBudget
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.clearAllTables
 import com.financeapp.test.createTestDatabase
@@ -212,5 +213,85 @@ class CategoryDeleteCascadeTest {
         assertNotNull(categories.getCategoryById(dining))
         assertEquals(dining, transactions.getTransactionById(ids.getValue("txn"))?.categoryId)
         assertEquals(30_000L, budgets.getBudgetForCategoryAndMonth(dining, 2025, 1)?.amount)
+    }
+
+    // --- Moving a deleted category's budgets ---
+
+    @Test
+    fun `moving a subcategory into its own parent leaves the parent's budget alone`() = runBlocking<Unit> {
+        val food = category("Food")
+        val groceries = category("Groceries", parentId = food)
+        budgets.insertOrUpdateBudget(Budget(0, food, 150_000, 2026, 1))
+        budgets.insertOrUpdateBudget(Budget(0, groceries, 100_000, 2026, 1))
+        budgets.insertOrUpdateBudget(Budget(0, groceries, 90_000, 2026, 2))
+        budgets.insertOrUpdateAnnualBudget(AnnualBudget(categoryId = food, year = 2025, amount = 1_500_000))
+        budgets.insertOrUpdateAnnualBudget(AnnualBudget(categoryId = groceries, year = 2025, amount = 1_000_000))
+
+        categories.deleteCategory(groceries, reassignTo = food)
+
+        assertEquals(150_000L, budgets.getBudgetForCategoryAndMonth(food, 2026, 1)?.amount)
+        assertEquals(90_000L, budgets.getBudgetForCategoryAndMonth(food, 2026, 2)?.amount, "the only budget that month is kept")
+        assertEquals(1_500_000L, budgets.getAnnualBudget(food, 2025)?.amount)
+    }
+
+    @Test
+    fun `moving a parent into its own subcategory keeps the parent's covering amount`() = runBlocking<Unit> {
+        val food = category("Food")
+        val groceries = category("Groceries", parentId = food)
+        budgets.insertOrUpdateBudget(Budget(0, food, 150_000, 2026, 1))
+        budgets.insertOrUpdateBudget(Budget(0, groceries, 100_000, 2026, 1))
+
+        categories.deleteCategory(food, reassignTo = groceries)
+
+        assertEquals(150_000L, budgets.getBudgetForCategoryAndMonth(groceries, 2026, 1)?.amount)
+    }
+
+    @Test
+    fun `monthly budgets moved into a category with an annual budget join its annual amount`() = runBlocking<Unit> {
+        val dining = category("Dining")
+        val food = category("Food")
+        budgets.insertOrUpdateBudget(Budget(0, dining, 10_000, 2026, 1))
+        budgets.insertOrUpdateBudget(Budget(0, dining, 12_000, 2026, 2))
+        budgets.insertOrUpdateBudget(Budget(0, dining, 9_000, 2025, 12))
+        budgets.insertOrUpdateAnnualBudget(AnnualBudget(categoryId = food, year = 2026, amount = 600_000))
+
+        categories.deleteCategory(dining, reassignTo = food)
+
+        assertEquals(622_000L, budgets.getAnnualBudget(food, 2026)?.amount)
+        assertNull(budgets.getBudgetForCategoryAndMonth(food, 2026, 1))
+        assertEquals(9_000L, budgets.getBudgetForCategoryAndMonth(food, 2025, 12)?.amount, "another year still moves as it is")
+        // Later edits must not hit the monthly/annual conflict.
+        budgets.insertOrUpdateAnnualBudget(AnnualBudget(categoryId = food, year = 2026, amount = 700_000))
+    }
+
+    @Test
+    fun `an annual budget moved into a category budgeted by month is spread over the year to the cent`() = runBlocking<Unit> {
+        val gifts = category("Gifts")
+        val food = category("Food")
+        budgets.insertOrUpdateAnnualBudget(AnnualBudget(categoryId = gifts, year = 2026, amount = 120_005))
+        budgets.insertOrUpdateBudget(Budget(0, food, 50_000, 2026, 3, rollover = true))
+
+        categories.deleteCategory(gifts, reassignTo = food)
+
+        assertNull(budgets.getAnnualBudget(food, 2026))
+        val months = (1..12).map { assertNotNull(budgets.getBudgetForCategoryAndMonth(food, 2026, it)) }
+        assertEquals(170_005L, months.sumOf { it.amount })
+        assertEquals(60_001L, months[2].amount)
+        assertTrue(months[2].rollover)
+        assertFalse(months[3].rollover)
+        budgets.insertOrUpdateBudget(Budget(0, food, 55_000, 2026, 3))
+    }
+
+    @Test
+    fun `an annual subcategory budget is not added to its parent's monthly budgets`() = runBlocking<Unit> {
+        val food = category("Food")
+        val groceries = category("Groceries", parentId = food)
+        budgets.insertOrUpdateAnnualBudget(AnnualBudget(categoryId = groceries, year = 2026, amount = 1_200_000))
+        for (m in 1..12) budgets.insertOrUpdateBudget(Budget(0, food, 150_000, 2026, m))
+
+        categories.deleteCategory(groceries, reassignTo = food)
+
+        assertNull(budgets.getAnnualBudget(food, 2026))
+        for (m in 1..12) assertEquals(150_000L, budgets.getBudgetForCategoryAndMonth(food, 2026, m)?.amount)
     }
 }

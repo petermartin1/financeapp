@@ -29,9 +29,8 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 class CategoryRepositoryImpl(
     private val database: Database,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    // Called after writes that rewrite transaction rows (delete/merge), so transaction-derived
-    // views refresh instead of showing stale names/categories (M18). Wired to
-    // TransactionRepository.notifyTransactionsChanged in Koin.
+    // Called after a rename, change or delete, so views that show or reference categories (the
+    // register, schedules, templates, payee defaults) refresh instead of going stale (M18). Wired in Koin.
     private val onTransactionsChanged: () -> Unit = {}
 ) : CategoryRepository {
 
@@ -121,6 +120,7 @@ class CategoryRepositoryImpl(
             }
         }
         notifyCategoriesChanged()
+        onTransactionsChanged()
     }
 
     override suspend fun getCategoryUsage(id: Long): CategoryUsage = withContext(ioDispatcher) {
@@ -153,6 +153,9 @@ class CategoryRepositoryImpl(
                 }
             }
 
+            // Read before the tree changes below.
+            val nesting = if (target == null) Nesting.NONE else nestingOf(cid, target)
+
             // Subcategories survive as top-level categories
             Categories.update({ Categories.parentId eq cid }) { it[parentId] = null }
 
@@ -163,48 +166,102 @@ class CategoryRepositoryImpl(
             TransactionTemplates.update({ TransactionTemplates.categoryId eq cid }) { it[categoryId] = target }
             PayeeAliases.update({ PayeeAliases.preferredCategoryId eq cid }) { it[preferredCategoryId] = target }
 
-            if (target != null) {
-                // Move budgets; where the target already has that month, add the amounts together
-                // (unique index on category/year/month).
-                Budgets.selectAll().where { Budgets.categoryId eq cid }.toList().forEach { row ->
-                    val year = row[Budgets.year]
-                    val month = row[Budgets.month]
-                    val existing = Budgets.selectAll().where {
-                        (Budgets.categoryId eq target) and (Budgets.year eq year) and (Budgets.month eq month)
-                    }.singleOrNull()
-                    if (existing == null) {
-                        Budgets.update({ Budgets.id eq row[Budgets.id] }) { it[categoryId] = target }
-                    } else {
-                        Budgets.update({ Budgets.id eq existing[Budgets.id] }) {
-                            it[amount] = existing[Budgets.amount] + row[Budgets.amount]
-                        }
-                    }
-                }
-            }
+            if (target != null) moveBudgets(cid, target, nesting)
             Budgets.deleteWhere { Budgets.categoryId eq cid }
-
-            if (target != null) {
-                // Annual budgets (TODO 4.6) move the same way: added to the target's annual amount
-                // for that year when it has one (unique index on category/year).
-                AnnualBudgets.selectAll().where { AnnualBudgets.categoryId eq cid }.toList().forEach { row ->
-                    val existing = AnnualBudgets.selectAll().where {
-                        (AnnualBudgets.categoryId eq target) and (AnnualBudgets.year eq row[AnnualBudgets.year])
-                    }.singleOrNull()
-                    if (existing == null) {
-                        AnnualBudgets.update({ AnnualBudgets.id eq row[AnnualBudgets.id] }) { it[categoryId] = target }
-                    } else {
-                        AnnualBudgets.update({ AnnualBudgets.id eq existing[AnnualBudgets.id] }) {
-                            it[amount] = existing[AnnualBudgets.amount] + row[AnnualBudgets.amount]
-                        }
-                    }
-                }
-            }
             AnnualBudgets.deleteWhere { AnnualBudgets.categoryId eq cid }
 
             Categories.deleteWhere { Categories.id eq cid }
         }
         notifyCategoriesChanged()
         onTransactionsChanged()
+    }
+
+    /** How a deleted category relates to the one its items move to. */
+    private enum class Nesting { NONE, TARGET_IS_ANCESTOR, TARGET_IS_DESCENDANT }
+
+    private fun nestingOf(deleted: Int, target: Int): Nesting {
+        val parentOf = Categories.select(Categories.id, Categories.parentId)
+            .associate { it[Categories.id].value to it[Categories.parentId]?.value }
+        fun isAncestor(ancestor: Int, of: Int): Boolean {
+            val seen = mutableSetOf(of)
+            var current = parentOf[of]
+            while (current != null && seen.add(current)) {
+                if (current == ancestor) return true
+                current = parentOf[current]
+            }
+            return false
+        }
+        return when {
+            isAncestor(target, deleted) -> Nesting.TARGET_IS_ANCESTOR
+            isAncestor(deleted, target) -> Nesting.TARGET_IS_DESCENDANT
+            else -> Nesting.NONE
+        }
+    }
+
+    /**
+     * Moves [from]'s budgets to [to]. Where both have one for the same period the amounts are added,
+     * unless one category contains the other: a parent's budget already covers its subcategories, so
+     * the parent's amount stands. A category is budgeted by month or by year, never both in one year
+     * (TODO 4.6), so budgets of the other kind are converted to [to]'s: months are totalled into its
+     * annual amount, and an annual amount is spread over the twelve months. Call inside a DB transaction.
+     */
+    private fun moveBudgets(from: Int, to: Int, nesting: Nesting) {
+        fun combined(existing: Long, moved: Long) = when (nesting) {
+            Nesting.NONE -> existing + moved
+            Nesting.TARGET_IS_ANCESTOR -> existing
+            Nesting.TARGET_IS_DESCENDANT -> maxOf(existing, moved)
+        }
+
+        fun addToMonth(y: Int, m: Int, moved: Long, rolls: Boolean) {
+            val existing = Budgets.selectAll().where {
+                (Budgets.categoryId eq to) and (Budgets.year eq y) and (Budgets.month eq m)
+            }.singleOrNull()
+            if (existing == null) {
+                Budgets.insert {
+                    it[categoryId] = to
+                    it[amount] = moved
+                    it[year] = y
+                    it[month] = m
+                    it[rollover] = rolls
+                }
+            } else {
+                Budgets.update({ Budgets.id eq existing[Budgets.id] }) { it[amount] = combined(existing[Budgets.amount], moved) }
+            }
+        }
+
+        fun annualOfTarget(y: Int) = AnnualBudgets.selectAll().where {
+            (AnnualBudgets.categoryId eq to) and (AnnualBudgets.year eq y)
+        }.singleOrNull()
+
+        fun addToYear(existing: ResultRow, moved: Long) {
+            AnnualBudgets.update({ AnnualBudgets.id eq existing[AnnualBudgets.id] }) {
+                it[amount] = combined(existing[AnnualBudgets.amount], moved)
+            }
+        }
+
+        Budgets.selectAll().where { Budgets.categoryId eq from }.toList().groupBy { it[Budgets.year] }.forEach { (y, rows) ->
+            val annual = annualOfTarget(y)
+            if (annual != null) {
+                addToYear(annual, rows.sumOf { it[Budgets.amount] })
+            } else {
+                rows.forEach { addToMonth(y, it[Budgets.month], it[Budgets.amount], it[Budgets.rollover]) }
+            }
+        }
+
+        AnnualBudgets.selectAll().where { AnnualBudgets.categoryId eq from }.toList().forEach { row ->
+            val y = row[AnnualBudgets.year]
+            val annual = annualOfTarget(y)
+            val targetIsMonthly = Budgets.selectAll().where { (Budgets.categoryId eq to) and (Budgets.year eq y) }.any()
+            when {
+                annual != null -> addToYear(annual, row[AnnualBudgets.amount])
+                targetIsMonthly -> {
+                    val share = row[AnnualBudgets.amount] / 12
+                    val leftover = row[AnnualBudgets.amount] % 12 // cents, one each to the first months
+                    for (m in 1..12) addToMonth(y, m, share + if (m <= leftover) 1 else 0, rolls = false)
+                }
+                else -> AnnualBudgets.update({ AnnualBudgets.id eq row[AnnualBudgets.id] }) { it[categoryId] = to }
+            }
+        }
     }
 
     private fun ResultRow.toDomain(): Category {

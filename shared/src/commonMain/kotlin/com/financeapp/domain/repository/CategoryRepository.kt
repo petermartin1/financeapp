@@ -18,8 +18,8 @@ interface CategoryRepository {
 
     /**
      * Deletes the category. With [reassignTo] its transactions, splits, schedules, templates, payee
-     * defaults and budgets move to that category (budgets in the same month are added together)
-     * in one DB transaction; with null they are left uncategorized and its budgets are deleted.
+     * defaults and budgets move to that category in one DB transaction. Budgets for the same period
+     * are added together, except between a category and its own parent, whose budget already covers it; with null they are left uncategorized and its budgets are deleted.
      */
     suspend fun deleteCategory(id: Long, reassignTo: Long?) {
         require(reassignTo == null) { "this repository cannot reassign categories" }

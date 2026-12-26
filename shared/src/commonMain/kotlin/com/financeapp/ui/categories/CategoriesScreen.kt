@@ -303,7 +303,8 @@ private fun DeleteCategoryDialog(
                             if (usage.budgets > 0) "Its items become uncategorized and its budgets are deleted."
                             else "Its items become uncategorized."
                         } else {
-                            "Everything moves to ${target!!.name}; budgets in the same month are added together."
+                            "Everything moves to ${target!!.name}. Budgets for the same period are added together, " +
+                                "unless one category is inside the other: then the parent's budget is kept."
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
