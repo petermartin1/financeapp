@@ -2,10 +2,13 @@ package com.financeapp.ui.error
 
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.net.ConnectException
+import java.io.InterruptedIOException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 import java.sql.SQLException
+import javax.net.ssl.SSLException
 
 /**
  * Turns an exception into text that is safe and useful to show a user: what went wrong in plain
@@ -42,8 +45,15 @@ object ErrorMessages {
                     "if it keeps happening, restart the app."
             }
         }
-        chain.firstOrNull { it is UnknownHostException || it is ConnectException || it is SocketTimeoutException }?.let {
+        chain.firstOrNull { it is SSLException }?.let {
+            return "Couldn't make a secure connection to the server. Check your internet connection and your computer's date and time, then try again."
+        }
+        // These are IOExceptions too, but the network's fault, not a file's.
+        chain.firstOrNull { it is UnknownHostException || it is SocketException || it is SocketTimeoutException || it is UnresolvedAddressException }?.let {
             return "Couldn't reach the server. Check your internet connection and try again."
+        }
+        chain.firstOrNull { it is InterruptedIOException || it.javaClass.name.endsWith("TimeoutException") }?.let {
+            return "The server took too long to answer. Try again in a few minutes."
         }
         chain.firstOrNull { it is FileNotFoundException }?.let {
             return "The file couldn't be found. Check that it still exists and hasn't been moved, then try again."

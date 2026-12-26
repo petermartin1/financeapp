@@ -123,7 +123,7 @@ class SecureCredentialStoreBackendsTest {
         val keychain = Keychain()
         val secret = SecureString("hunter2")
         assertTrue(store("Mac OS X", keychain.runner).storeSecure("bank_connection_1", secret))
-        assertEquals("hunter2", keychain.items["bank_connection_1"])
+        assertEquals("b64:aHVudGVyMg==", keychain.items["bank_connection_1"])
         assertFailsWith<IllegalStateException> { secret.toUnsafeString() }
     }
 
@@ -273,5 +273,32 @@ class SecureCredentialStoreBackendsTest {
         val onDisk = credentialFile("bank_connection_1").readText()
         assertTrue(onDisk.startsWith("DPAPI"))
         assertFalse(onDisk.contains("hunter2"))
+    }
+
+    @Test
+    fun `on macOS a password with accents or outer spaces comes back unchanged`() {
+        val items = mutableMapOf<String, ByteArray>()
+        // Like the real tool: anything but printable ASCII is printed as hex, and ProcessRunner trims.
+        val runner = FakeRunner { command, stdin ->
+            if (command == listOf("security", "-i")) {
+                val cmd = stdin!!.trim().split(" ")
+                items[cmd[cmd.indexOf("-a") + 1]] = cmd[cmd.indexOf("-X") + 1].chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                ok("")
+            } else {
+                val bytes = items.getValue(command[command.indexOf("-a") + 1])
+                ok(if (bytes.all { it in 32..126 }) String(bytes).trim() else bytes.joinToString("") { "%02x".format(it) })
+            }
+        }
+        val creds = store("Mac OS X", runner)
+        for (password in listOf("café2024", " spaced ", "plain")) {
+            assertTrue(creds.store("bank_connection_1", password))
+            assertEquals(password, creds.retrieve("bank_connection_1"))
+        }
+    }
+
+    @Test
+    fun `on macOS a login saved by an earlier version is still read`() {
+        val runner = FakeRunner { _, _ -> ok("hunter2") }
+        assertEquals("hunter2", store("Mac OS X", runner).retrieve("bank_connection_1"))
     }
 }

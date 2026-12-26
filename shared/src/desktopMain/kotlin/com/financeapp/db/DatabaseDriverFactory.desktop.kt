@@ -255,6 +255,8 @@ actual class DatabaseDriverFactory(
     }
 
     private fun loadOrCreateConfig(): DatabaseConfig {
+        // A new salt could never open the existing database, and would hide what is really wrong.
+        missingConfigMessage(configPath.absoluteFile.parentFile)?.let { throw IllegalStateException(it) }
         return if (configPath.exists()) {
             // Load existing configuration
             val props = Properties()
@@ -338,3 +340,13 @@ actual class DatabaseDriverFactory(
         private const val DERIVED_KEY_LENGTH_BITS = 256
     }
 }
+
+/**
+ * Why the database in [dataDir] can't be opened when its key settings (finance.config) are gone,
+ * or null when they aren't missing.
+ */
+fun missingConfigMessage(dataDir: File = defaultDataDir()): String? =
+    if (File(dataDir, "finance.mv.db").exists() && !File(dataDir, "finance.config").exists()) {
+        "The file finance.config is missing from ${dataDir.path}. The database can't be opened without it. " +
+            "Put it back from the same backup as finance.mv.db, or restore a full backup."
+    } else null

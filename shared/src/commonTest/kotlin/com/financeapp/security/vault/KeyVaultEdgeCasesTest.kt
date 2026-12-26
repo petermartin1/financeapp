@@ -117,4 +117,24 @@ class KeyVaultEdgeCasesTest {
         assertNotNull(KeyVault(store, Argon2Params(memoryKiB = 2048, iterations = 2, parallelism = 1))
             .unlock(password.toCharArray()))
     }
+
+    /** A store whose disk is full: reads work, writes fail. */
+    private class FullDiskStore(private val vault: VaultFile) : VaultStore {
+        override suspend fun read(): VaultFile = vault
+        override suspend fun write(vault: VaultFile) = throw java.io.IOException("No space left on device")
+        override suspend fun deleteVault() = Unit
+    }
+
+    @Test
+    fun `a reset or password change that can't be saved leaves the vault locked`() = runTest {
+        val store = InMemoryVaultStore()
+        val recovery = vault(store).setUp(password.toCharArray()).recoveryKey!!
+        val kv = vault(FullDiskStore(store.read()!!))
+
+        assertFailsWith<java.io.IOException> { kv.resetPasswordWithRecovery(recovery.display, "a brand new passphrase here".toCharArray()) }
+        assertNull(kv.currentDek(), "the key must not stay in memory behind the lock screen")
+
+        assertFailsWith<java.io.IOException> { kv.changePassword(password.toCharArray(), "a brand new passphrase here".toCharArray()) }
+        assertNull(kv.currentDek())
+    }
 }

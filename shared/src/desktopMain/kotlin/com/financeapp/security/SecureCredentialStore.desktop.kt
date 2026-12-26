@@ -112,7 +112,10 @@ actual class SecureCredentialStore internal constructor(
             // The password goes in on stdin (via `security -i`), hex-encoded so no quoting is
             // needed: on the command line it would be visible to every user in `ps` (TODO 0.52).
             // [key] is already restricted to letters, digits, '_' and '-' by isValidKey.
-            val hex = value.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+            // Stored as marked base64: `find-generic-password -w` prints anything but plain ASCII as
+            // hex, which would come back as the wrong password.
+            val encoded = KEYCHAIN_BASE64 + Base64.getEncoder().encodeToString(value.toByteArray(Charsets.UTF_8))
+            val hex = encoded.toByteArray(Charsets.US_ASCII).joinToString("") { "%02x".format(it) }
             val result = runner.runWithStdin(
                 listOf("security", "-i"),
                 "add-generic-password -U -s $serviceName -a $key -X $hex\n"
@@ -134,7 +137,11 @@ actual class SecureCredentialStore internal constructor(
                     "-w"
                 )
             )
-            if (result.exitCode == 0 && result.stdout.isNotEmpty()) result.stdout else null
+            if (result.exitCode != 0 || result.stdout.isEmpty()) return null
+            // Logins saved by earlier versions have no marker and are returned as they are.
+            val stored = result.stdout
+            if (!stored.startsWith(KEYCHAIN_BASE64)) return stored
+            String(Base64.getDecoder().decode(stored.removePrefix(KEYCHAIN_BASE64)), Charsets.UTF_8)
         } catch (e: Exception) {
             null
         }
@@ -395,5 +402,7 @@ actual class SecureCredentialStore internal constructor(
 
     private companion object {
         private const val CRED_KEY_ATTRIBUTE = "credential-master-key"
+        /** Marks a Keychain value saved as base64 of its UTF-8 bytes. */
+        private const val KEYCHAIN_BASE64 = "b64:"
     }
 }

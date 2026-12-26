@@ -66,8 +66,9 @@ class ConnectionsViewModel(
     }
 
     fun syncConnection(connectionId: Long) {
+        if (connectionId in _uiState.value.syncingConnectionIds) return // already running
         _uiState.value = _uiState.value.copy(
-            syncingConnectionId = connectionId,
+            syncingConnectionIds = _uiState.value.syncingConnectionIds + connectionId,
             error = null
         )
 
@@ -87,12 +88,12 @@ class ConnectionsViewModel(
 
             if (result.isSuccess) {
                 _uiState.value = _uiState.value.copy(
-                    syncingConnectionId = null,
+                    syncingConnectionIds = _uiState.value.syncingConnectionIds - connectionId,
                     lastSyncSummary = result.getOrNull()
                 )
             } else {
                 _uiState.value = _uiState.value.copy(
-                    syncingConnectionId = null,
+                    syncingConnectionIds = _uiState.value.syncingConnectionIds - connectionId,
                     error = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull(), "Couldn't sync with the bank. Check your internet connection and login details, then try again.")
                 )
             }
@@ -135,7 +136,8 @@ data class ConnectionsUiState(
     val connections: List<BankConnectionInfo> = emptyList(),
     val availableBanks: List<String> = BankConfigs.ALL_BANKS.map { it.name },
     val isLoading: Boolean = false,
-    val syncingConnectionId: Long? = null,
+    /** Connections being synced right now; several can run at once. */
+    val syncingConnectionIds: Set<Long> = emptySet(),
     val showAddDialog: Boolean = false,
     val lastSyncSummary: SyncSummary? = null,
     val error: String? = null

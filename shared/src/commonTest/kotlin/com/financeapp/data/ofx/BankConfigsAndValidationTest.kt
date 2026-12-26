@@ -59,18 +59,16 @@ class BankInputValidationTest {
     }
 
     @Test
-    fun `shell metacharacters in a user id are refused`() {
-        listOf(";", "&", "|", "$", "`", "\\", "\"", "'", "<", ">", "\n", "\r", nul).forEach { c ->
-            assertTrue(validateUserId("alice${c}x").isFailure, "accepted ${c.toList()}")
-        }
-        assertTrue(validateUserId("alice.smith-01@example_com").isSuccess)
+    fun `a user id may hold any character the bank allows but not control characters`() {
+        listOf("o'brien&co", "a;b|c", "$" + "x<y>").forEach { assertTrue(validateUserId(it).isSuccess, it) }
+        listOf("\n", "\r", "\t", nul).forEach { c -> assertTrue(validateUserId("alice${c}x").isFailure) }
     }
 
     @Test
-    fun `a password must be 8 to 256 characters`() {
-        assertTrue(validatePassword("12345678").isSuccess)
+    fun `a password can be any length up to 256 but not empty`() {
+        assertTrue(validatePassword("1234567").isSuccess)
         assertTrue(validatePassword("p".repeat(256)).isSuccess)
-        assertEquals("Password must be at least 8 characters", validatePassword("1234567").exceptionOrNull()?.message)
+        assertEquals("Password cannot be empty", validatePassword("").exceptionOrNull()?.message)
         assertEquals("Password exceeds maximum length", validatePassword("p".repeat(257)).exceptionOrNull()?.message)
     }
 

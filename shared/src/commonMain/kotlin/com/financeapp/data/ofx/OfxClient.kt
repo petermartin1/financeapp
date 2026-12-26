@@ -87,7 +87,12 @@ class OfxClient internal constructor(
             if (isAuthenticationError(body)) {
                 rateLimiter.recordFailure(rateLimitKey)
                 SecurityAuditLogger.logAuthFailure(credentials.userId, config.name, "Invalid credentials")
-                Result.failure(Exception("Authentication failed"))
+                Result.failure(OfxAuthenticationException(OfxStatus.firstErrorCode(body).orEmpty()))
+            } else if (!response.status.isSuccess() || !isOfx(body)) {
+                // An error page is not an answer: it must not count as a working login.
+                rateLimiter.recordFailure(rateLimitKey)
+                SecurityAuditLogger.logConnectionFailure(credentials.userId, config.name, "HTTP ${response.status.value}, no OFX reply")
+                Result.failure(Exception("The bank's server didn't send a valid reply (HTTP ${response.status.value})"))
             } else {
                 rateLimiter.recordSuccess(rateLimitKey)
                 SecurityAuditLogger.logConnectionSuccess(credentials.userId, config.name)
@@ -133,7 +138,12 @@ class OfxClient internal constructor(
             if (isAuthenticationError(body)) {
                 rateLimiter.recordFailure(rateLimitKey)
                 SecurityAuditLogger.logAuthFailure(credentials.userId, config.name, "Invalid credentials")
-                Result.failure(Exception("Authentication failed"))
+                Result.failure(OfxAuthenticationException(OfxStatus.firstErrorCode(body).orEmpty()))
+            } else if (!response.status.isSuccess() || !isOfx(body)) {
+                // An error page is not an answer: it must not count as a working login.
+                rateLimiter.recordFailure(rateLimitKey)
+                SecurityAuditLogger.logConnectionFailure(credentials.userId, config.name, "HTTP ${response.status.value}, no OFX reply")
+                Result.failure(Exception("The bank's server didn't send a valid reply (HTTP ${response.status.value})"))
             } else {
                 rateLimiter.recordSuccess(rateLimitKey)
                 SecurityAuditLogger.logConnectionSuccess(credentials.userId, config.name)
@@ -307,6 +317,8 @@ NEWFILEUID:NONE
         return "${timestamp}_$random"
     }
 
+    private fun isOfx(body: String): Boolean = body.contains("<OFX", ignoreCase = true)
+
     /**
      * Escape special XML characters in a string
      */
@@ -349,3 +361,6 @@ enum class OfxAccountType(val ofxValue: String) {
     CREDIT_CARD("CREDITCARD"),
     INVESTMENT("INVESTMENT")
 }
+
+/** The bank refused the sign-on; [code] is its OFX status code. */
+class OfxAuthenticationException(val code: String) : Exception("Authentication failed")

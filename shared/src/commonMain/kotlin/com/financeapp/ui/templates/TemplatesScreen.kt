@@ -1,5 +1,7 @@
 package com.financeapp.ui.templates
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.financeapp.ui.components.formatCurrency
 import java.util.Locale
 
@@ -255,7 +257,7 @@ private fun TemplateDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             ) {
                 OutlinedTextField(
                     value = name,
@@ -435,4 +437,3 @@ private fun TemplateDialog(
         }
     )
 }
-

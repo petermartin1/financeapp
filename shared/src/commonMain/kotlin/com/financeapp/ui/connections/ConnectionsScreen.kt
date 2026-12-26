@@ -1,5 +1,7 @@
 package com.financeapp.ui.connections
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -86,11 +88,12 @@ fun ConnectionsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            summary.message(),
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (summary.hasProblems) Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error)
+                        else Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                            Text(summary.message())
+                            summary.problems().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
                         IconButton(onClick = { viewModel.clearSyncSummary() }) {
                             Icon(Icons.Default.Close, "Dismiss")
                         }
@@ -111,7 +114,7 @@ fun ConnectionsScreen(
                     items(uiState.connections) { connection ->
                         ConnectionCard(
                             connection = connection,
-                            isSyncing = uiState.syncingConnectionId == connection.id,
+                            isSyncing = connection.id in uiState.syncingConnectionIds,
                             onSync = { viewModel.syncConnection(connection.id) },
                             onDelete = { deleting = connection }
                         )

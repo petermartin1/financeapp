@@ -414,4 +414,13 @@ class DatabaseDriverFactoryTest {
         assertEquals(1, ids.count { it == "F1" })
         assertTrue(runCatching { reopened.addRow("F1") }.isFailure, "duplicate import id accepted after reopening")
     }
+
+    @Test
+    fun `a database without its config is refused with the reason and no new config is written`() {
+        File(dir, "finance.mv.db").writeText("an existing database")
+        File(dir, "finance.config").delete()
+        val error = assertFailsWith<IllegalStateException> { DatabaseDriverFactory("key", dir).createDriver() }
+        assertTrue(error.message!!.contains("finance.config is missing"), error.message)
+        assertFalse(File(dir, "finance.config").exists())
+    }
 }

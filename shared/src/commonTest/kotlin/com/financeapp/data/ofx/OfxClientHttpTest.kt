@@ -9,7 +9,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -187,7 +186,6 @@ class OfxClientHttpTest {
         assertTrue(client.fetchAccounts(config, creds).isFailure)
     }
 
-    @Ignore // BUG NEW: OfxClient never checks the HTTP status, so a 5xx error page is returned as a successful OFX reply
     @Test
     fun `an HTTP server error is a failure, not a successful reply`() = runTest {
         reply = { "<html>Service Unavailable</html>" to HttpStatusCode.ServiceUnavailable }
@@ -198,5 +196,13 @@ class OfxClientHttpTest {
     companion object {
         const val OK_RESPONSE = "<OFX><SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS></SONRS></SIGNONMSGSRSV1></OFX>"
         const val AUTH_FAILED_RESPONSE = "<OFX><SIGNONMSGSRSV1><SONRS><STATUS><CODE>15500<SEVERITY>ERROR</STATUS></SONRS></SIGNONMSGSRSV1></OFX>"
+    }
+
+    @Test
+    fun `an error page is a failed login even when it holds no OFX error code`() = runTest {
+        for (page in listOf("<html>Not Found</html>" to HttpStatusCode.NotFound, "<html>Welcome</html>" to HttpStatusCode.OK, OK_RESPONSE to HttpStatusCode.ServiceUnavailable)) {
+            reply = { page }
+            assertTrue(client.fetchAccounts(config, creds.copy(userId = "u${page.second.value}${page.first.length}")).isFailure, "$page")
+        }
     }
 }

@@ -58,6 +58,11 @@ class SearchViewModel(
         }
     }
 
+    /** Stops the background loader; the screen that owned this view model is gone. */
+    fun cleanup() {
+        viewModelScope.cancel()
+    }
+
     fun updateSearchQuery(query: String) {
         searchQuery = query
         val filtered = filterTransactions(_uiState.value.allTransactions, query)

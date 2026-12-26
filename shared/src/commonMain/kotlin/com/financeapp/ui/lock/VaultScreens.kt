@@ -1,5 +1,6 @@
 package com.financeapp.ui.lock
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,7 @@ private fun MasterPasswordForm(
 
     val focusRequester = remember { FocusRequester() }
     val confirmFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     Column(
         modifier = Modifier
@@ -272,6 +274,7 @@ fun VaultUnlockScreen(
     val recoveryKeyFocus = remember { FocusRequester() }
     val newPasswordFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     Column(
         modifier = Modifier
@@ -495,6 +498,7 @@ fun RecoveryKeyDialog(
     onDismiss: () -> Unit
 ) {
     var confirmed by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
 
     AlertDialog(
@@ -523,11 +527,22 @@ fun RecoveryKeyDialog(
                 // Copy button
                 OutlinedButton(
                     onClick = {
-                        clipboardManager.setText(AnnotatedString(recoveryKey.display))
+                        copySecretBriefly(
+                            recoveryKey.display,
+                            read = { clipboardManager.getText()?.text },
+                            write = { clipboardManager.setText(AnnotatedString(it)) }
+                        )
+                        copied = true
                     },
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Text("Copy")
+                }
+                if (copied) {
+                    Text(
+                        "Copied. It's cleared from the clipboard after a minute, so paste it now.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
 
                 // Warning text

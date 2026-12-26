@@ -1,5 +1,7 @@
 package com.financeapp.ui.backup
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
@@ -51,6 +53,7 @@ fun BackupScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -60,7 +63,7 @@ fun BackupScreen(
                     restorePending = uiState.restorePending,
                     onBackup = {
                         chooseSavePath("Save Backup", "financeapp-${todayStamp()}.fabackup")
-                            ?.let { viewModel.createFullBackup(it) }
+                            ?.let { viewModel.createFullBackup(backupPathWithExtension(it)) }
                     },
                     onRestore = { chooseOpenPath("Choose a FinanceApp Backup", "fabackup")?.let { restorePath = it } },
                     onQuitApp = onQuitApp
@@ -328,4 +331,15 @@ private fun RestorePasswordDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/**
+ * [chosen] with the .fabackup extension the restore dialog looks for. The save dialog only asked about
+ * replacing the name as typed, so a changed name never lands on an existing file.
+ */
+internal fun backupPathWithExtension(chosen: String, exists: (String) -> Boolean = { java.io.File(it).exists() }): String {
+    if (chosen.endsWith(".fabackup", ignoreCase = true)) return chosen
+    return generateSequence(1) { it + 1 }
+        .map { if (it == 1) "$chosen.fabackup" else "$chosen ($it).fabackup" }
+        .first { !exists(it) }
 }

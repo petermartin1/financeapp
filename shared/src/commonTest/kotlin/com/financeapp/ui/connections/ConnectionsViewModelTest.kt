@@ -34,7 +34,6 @@ import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -122,15 +121,14 @@ class ConnectionsViewModelTest {
         val vm = viewModel()
         vm.showAddDialog()
 
-        vm.addConnection(alliant, "alice", "short")
+        vm.addConnection(alliant, "alice", "p".repeat(257))
         settle()
 
         assertTrue(vm.uiState.value.showAddDialog)
         assertFalse(vm.uiState.value.isLoading)
-        assertEquals("Password must be at least 8 characters", vm.uiState.value.error)
+        assertEquals("Password exceeds maximum length", vm.uiState.value.error)
     }
 
-    @Ignore // BUG NEW: getAllConnections emits once, so a connection added in this session never appears in the list
     @Test
     fun `a newly added connection appears in the list`() = runTest(dispatcher) {
         val vm = viewModel()
@@ -143,7 +141,6 @@ class ConnectionsViewModelTest {
         assertEquals(listOf("alice"), vm.uiState.value.connections.map { it.userId })
     }
 
-    @Ignore // BUG NEW: getAllConnections emits once, so a deleted connection stays listed until restart
     @Test
     fun `a deleted connection disappears from the list`() = runTest(dispatcher) {
         val id = linkedConnection()
@@ -177,10 +174,10 @@ class ConnectionsViewModelTest {
         settle()
 
         vm.syncConnection(id)
-        assertEquals(id, vm.uiState.value.syncingConnectionId)
-        vm.awaitState { it.syncingConnectionId == null }
+        assertEquals(setOf(id), vm.uiState.value.syncingConnectionIds)
+        vm.awaitState { it.syncingConnectionIds.isEmpty() }
 
-        assertNull(vm.uiState.value.syncingConnectionId)
+        assertEquals(emptySet(), vm.uiState.value.syncingConnectionIds)
         assertEquals(SyncSummary(imported = 2, duplicates = 0, failedAccounts = 0), vm.uiState.value.lastSyncSummary)
     }
 
@@ -205,7 +202,7 @@ class ConnectionsViewModelTest {
         vm.syncConnection(id)
         settle()
 
-        assertNull(vm.uiState.value.syncingConnectionId)
+        assertEquals(emptySet(), vm.uiState.value.syncingConnectionIds)
         assertEquals("No accounts linked to this connection", vm.uiState.value.error)
         assertNull(vm.uiState.value.lastSyncSummary)
     }
@@ -232,15 +229,15 @@ class ConnectionsViewModelTest {
     @Test
     fun `opening the add dialog clears a stale error, closing it clears it too`() = runTest(dispatcher) {
         val vm = viewModel()
-        vm.addConnection(alliant, "alice", "short")
+        vm.addConnection(alliant, "alice", "p".repeat(257))
         settle()
-        assertEquals("Password must be at least 8 characters", vm.uiState.value.error)
+        assertEquals("Password exceeds maximum length", vm.uiState.value.error)
 
         vm.showAddDialog()
         assertTrue(vm.uiState.value.showAddDialog)
         assertNull(vm.uiState.value.error)
 
-        vm.addConnection(alliant, "alice", "short")
+        vm.addConnection(alliant, "alice", "p".repeat(257))
         settle()
         vm.hideAddDialog()
         assertFalse(vm.uiState.value.showAddDialog)

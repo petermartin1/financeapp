@@ -24,7 +24,6 @@ import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.BeforeTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -109,14 +108,14 @@ class OfxRepositoryTest {
     }
 
     @Test
-    fun `a user id with shell metacharacters is refused`() = runTest {
-        assertEquals("Invalid user ID format", repo.addConnection(alliant, "alice;rm -rf", "correct-horse").exceptionOrNull()?.message)
+    fun `a user id with control characters is refused`() = runTest {
+        assertEquals("Invalid user ID format", repo.addConnection(alliant, "alice\nbob", "correct-horse").exceptionOrNull()?.message)
         assertEquals(0, requests.size)
     }
 
     @Test
-    fun `a password shorter than eight characters is refused with the reason`() = runTest {
-        assertEquals("Password must be at least 8 characters", repo.addConnection(alliant, "alice", "1234567").exceptionOrNull()?.message)
+    fun `an empty password is refused with the reason`() = runTest {
+        assertEquals("Password cannot be empty", repo.addConnection(alliant, "alice", "").exceptionOrNull()?.message)
     }
 
     @Test
@@ -150,14 +149,12 @@ class OfxRepositoryTest {
         assertEquals(emptyList(), repo.getAllConnections().first())
     }
 
-    @Ignore // BUG NEW: OfxClient turns sign-on code 15500 into a generic failure, so the user sees "Unable to connect to bank"
     @Test
     fun `a wrong password is reported as invalid credentials`() = runTest {
         bank = { SIGNON_OK.replace("<CODE>0", "<CODE>15500") }
         assertEquals("Invalid credentials", repo.addConnection(alliant, "alice", "wrong-pass").exceptionOrNull()?.message)
     }
 
-    @Ignore // BUG NEW: a non-OFX reply (e.g. an HTTP 5xx error page) is accepted as a successful login and saved
     @Test
     fun `a reply that is not OFX does not save the connection`() = runTest {
         bank = { "<html><body>503 Service Unavailable</body></html>" }
@@ -396,5 +393,24 @@ class OfxRepositoryTest {
             <BANKACCTFROM><BANKID>1<ACCTID>$acctId<ACCTTYPE>CHECKING</BANKACCTFROM>
             <BANKTRANLIST>${trns.joinToString("")}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
         """.trimIndent()
+    }
+
+    @Test
+    fun `a sync summary lists what it couldn't import`() {
+        val summary = SyncSummary(imported = 3, duplicates = 0, unreadableRows = 2, notApplied = listOf("2024-01-05 Sell VTI: only 5 shares were held."))
+        assertTrue(summary.hasProblems)
+        assertEquals(listOf("2 rows couldn't be read", "2024-01-05 Sell VTI: only 5 shares were held."), summary.problems())
+    }
+
+    @Test
+    fun `rows a synced statement can't read are reported`() = runTest {
+        val id = connected()
+        repo.linkAccount(id, localAccount("Checking"), "CHK-1", OfxAccountType.CHECKING)
+        bank = { statement("CHK-1", trn("C1", "-3.00", "CORNER DELI"), trn("C2", "not a number", "BROKEN ROW")) }
+
+        val summary = repo.syncConnection(id, LocalDate(2024, 1, 1), LocalDate(2024, 1, 31)).getOrThrow()
+
+        assertEquals(1, summary.imported)
+        assertEquals(1, summary.unreadableRows)
     }
 }

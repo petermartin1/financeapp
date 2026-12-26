@@ -1,5 +1,8 @@
 package com.financeapp.data.ofx
 
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.financeapp.data.fileimport.ImportRepository
 import com.financeapp.data.fileimport.OfxParser
 import com.financeapp.db.schema.BankConnections
@@ -9,7 +12,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
@@ -37,8 +39,11 @@ class OfxRepository internal constructor(
         KeystoreBankCredentialStore(secureCredentialStore), ofxParser, Dispatchers.IO
     )
 
-    fun getAllConnections(): Flow<List<BankConnectionInfo>> = flow {
-        val connections = withContext(ioDispatcher) {
+    private val connectionChanges = MutableStateFlow(0L)
+
+    /** The saved connections, sent again whenever one is added, synced or deleted. */
+    fun getAllConnections(): Flow<List<BankConnectionInfo>> = connectionChanges.map {
+        withContext(ioDispatcher) {
             transaction(database) {
                 BankConnections.selectAll().map { conn ->
                     BankConnectionInfo(
@@ -51,7 +56,6 @@ class OfxRepository internal constructor(
                 }
             }
         }
-        emit(connections)
     }
 
     suspend fun addConnection(
@@ -81,8 +85,9 @@ class OfxRepository internal constructor(
             )
 
             if (testResult.isFailure) {
+                val authError = testResult.exceptionOrNull() as? OfxAuthenticationException
                 // Return generic error - don't expose internal details
-                return@withContext Result.failure(Exception("Unable to connect to bank"))
+                return@withContext Result.failure(Exception(authError?.let { signOnMessage(it.code) } ?: "Unable to connect to bank"))
             }
 
             // Check for OFX error in response
@@ -90,13 +95,7 @@ class OfxRepository internal constructor(
             // Don't expose raw bank error messages - they might contain sensitive info
             val errorCode = OfxStatus.firstErrorCode(response)
             if (errorCode != null) {
-                return@withContext Result.failure(Exception(
-                    when (errorCode) {
-                        "2000", "15500", "15000" -> "Invalid credentials"
-                        "2002" -> "Account locked - contact your bank"
-                        else -> "Authentication failed (code: $errorCode)"
-                    }
-                ))
+                return@withContext Result.failure(Exception(signOnMessage(errorCode)))
             }
 
             // Save connection (password stored separately in platform-specific secure storage)
@@ -120,6 +119,7 @@ class OfxRepository internal constructor(
                 return@withContext Result.failure(Exception("Failed to store credentials securely"))
             }
 
+            connectionChanges.update { it + 1 }
             Result.success(connectionId)
         } catch (e: SecurityException) {
             Result.failure(e)
@@ -171,6 +171,8 @@ class OfxRepository internal constructor(
             var totalImported = 0
             var totalDuplicates = 0
             var syncErrors = 0
+            var unreadable = 0
+            val notApplied = mutableListOf<String>()
 
             for (account in connectedAccounts) {
                 try {
@@ -193,6 +195,8 @@ class OfxRepository internal constructor(
                         is AccountSyncOutcome.Imported -> {
                             totalImported += outcome.summary.imported
                             totalDuplicates += outcome.summary.duplicates
+                            unreadable += outcome.summary.errors
+                            notApplied += outcome.summary.notApplied
                         }
                         is AccountSyncOutcome.Failed -> syncErrors++
                     }
@@ -213,10 +217,13 @@ class OfxRepository internal constructor(
                 }
             }
 
+            connectionChanges.update { it + 1 }
             Result.success(SyncSummary(
                 imported = totalImported,
                 duplicates = totalDuplicates,
-                failedAccounts = syncErrors
+                failedAccounts = syncErrors,
+                unreadableRows = unreadable,
+                notApplied = notApplied
             ))
         } catch (e: Exception) {
             // Return generic error - don't expose internal details
@@ -249,6 +256,13 @@ class OfxRepository internal constructor(
             ConnectedAccounts.deleteWhere { ConnectedAccounts.connectionId eq connectionId.toInt() }
             BankConnections.deleteWhere { BankConnections.id eq connectionId.toInt() }
         }
+        connectionChanges.update { it + 1 }
+    }
+
+    private fun signOnMessage(code: String): String = when (code) {
+        "2000", "15500", "15000" -> "Invalid credentials"
+        "2002" -> "Account locked - contact your bank"
+        else -> "Authentication failed (code: $code)"
     }
 
     suspend fun getConnectionById(connectionId: Long): BankConnectionInfo? = withContext(ioDispatcher) {
@@ -296,8 +310,20 @@ data class SyncSummary(
     val imported: Int,
     val duplicates: Int,
     /** Connected accounts that failed (fetch error, bank error status, or import failure). */
-    val failedAccounts: Int = 0
+    val failedAccounts: Int = 0,
+    /** Rows in the statements that couldn't be read. */
+    val unreadableRows: Int = 0,
+    /** Brokerage rows that couldn't be applied, each with the reason. */
+    val notApplied: List<String> = emptyList()
 ) {
+    val hasProblems: Boolean get() = failedAccounts > 0 || unreadableRows > 0 || notApplied.isNotEmpty()
+
+    /** What the sync left out, one line each, for the user to act on. */
+    fun problems(): List<String> = buildList {
+        if (unreadableRows > 0) add("$unreadableRows ${if (unreadableRows == 1) "row" else "rows"} couldn't be read")
+        addAll(notApplied)
+    }
+
     fun message(): String {
         val base = "Synced: $imported imported, $duplicates duplicates"
         if (failedAccounts == 0) return base

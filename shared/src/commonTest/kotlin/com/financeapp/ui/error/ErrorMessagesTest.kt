@@ -45,4 +45,14 @@ class ErrorMessagesTest {
         assertEquals("fb", ErrorMessages.describe(RuntimeException(), "fb"))
         assertEquals(ErrorMessages.GENERIC, ErrorMessages.describe(RuntimeException("  ")))
     }
+
+    @Test
+    fun `a slow or insecure connection is not blamed on a file`() {
+        val timeout = ErrorMessages.describe(io.ktor.client.plugins.HttpRequestTimeoutException("https://bank.example", 60_000L))
+        assertTrue("took too long" in timeout, timeout)
+        val ssl = ErrorMessages.describe(javax.net.ssl.SSLHandshakeException("bad cert"))
+        assertTrue("secure connection" in ssl, ssl)
+        val reset = ErrorMessages.describe(java.net.SocketException("Connection reset"))
+        assertTrue("reach the server" in reset, reset)
+    }
 }

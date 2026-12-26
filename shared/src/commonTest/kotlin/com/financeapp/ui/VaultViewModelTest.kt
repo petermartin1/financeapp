@@ -424,4 +424,23 @@ class VaultViewModelTest {
             worker.close()
         }
     }
+
+    @Test
+    fun `an unlock that fails for another reason says so and isn't counted as a wrong password`() = runTest {
+        existingVault()
+        val good = store.read()!!
+        var broken = false
+        val failing = object : VaultStore {
+            override suspend fun read(): VaultFile? = if (broken) throw java.io.IOException("read error") else good
+            override suspend fun write(vault: VaultFile) = Unit
+            override suspend fun deleteVault() = Unit
+        }
+        val vm = vm(KeyVault(failing, cheap))
+        broken = true
+        repeat(10) { assertFalse(vm.attemptUnlock(password.toCharArray())) }
+        assertTrue(vm.error.value!!.startsWith("Couldn't unlock"), vm.error.value)
+
+        broken = false
+        assertTrue(vm.attemptUnlock(password.toCharArray()), "failures that aren't the user's must not lock them out")
+    }
 }

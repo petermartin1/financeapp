@@ -229,4 +229,19 @@ class VaultScreensUiTest {
         button("Copy").performClick()
         assertEquals(key.display, clipboard.copied?.text)
     }
+
+    @Test
+    fun `the password field has the keyboard when the lock and setup screens open`() {
+        val screen = androidx.compose.runtime.mutableStateOf(0)
+        compose.setContent {
+            MaterialTheme {
+                if (screen.value == 0) VaultUnlockScreen(null, {}, { _, _ -> }) else VaultSetupScreen(PasswordStrength::evaluate) {}
+            }
+        }
+        compose.waitForIdle()
+        field("Master password").assertIsFocused()
+        screen.value = 1
+        compose.waitForIdle()
+        field("Master password").assertIsFocused()
+    }
 }

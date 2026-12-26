@@ -29,27 +29,34 @@ fun validateSafeString(input: String, fieldName: String, maxLength: Int = 256): 
 }
 
 /**
- * Validates user ID format for bank connections.
+ * Validates a bank user ID. The bank decides which characters it may hold: it is only ever sent
+ * XML-escaped in the request body, so just control characters are refused.
  */
 fun validateUserId(userId: String): Result<String> {
     if (userId.isBlank()) {
         return Result.failure(SecurityException("User ID cannot be empty"))
     }
-    return validateSafeString(userId, "User ID", 128)
+    if (userId.length > 128) {
+        return Result.failure(SecurityException("User ID exceeds maximum length of 128"))
+    }
+    if (userId.any { it.isISOControl() }) {
+        return Result.failure(SecurityException("User ID contains invalid character"))
+    }
+    return Result.success(userId)
 }
 
 /**
- * Validates password - allows more characters but still blocks dangerous ones.
+ * Validates a bank password. The bank sets its length and character rules, so only an empty one, an
+ * absurdly long one or control characters (which can't be stored) are refused.
  */
 fun validatePassword(password: String): Result<String> {
-    if (password.length < 8) {
-        return Result.failure(SecurityException("Password must be at least 8 characters"))
+    if (password.isEmpty()) {
+        return Result.failure(SecurityException("Password cannot be empty"))
     }
     if (password.length > 256) {
         return Result.failure(SecurityException("Password exceeds maximum length"))
     }
-    // Block null bytes and newlines which could break keychain commands
-    if (password.contains('\u0000') || password.contains('\n') || password.contains('\r')) {
+    if (password.any { it.isISOControl() }) {
         return Result.failure(SecurityException("Password contains invalid characters"))
     }
     return Result.success(password)

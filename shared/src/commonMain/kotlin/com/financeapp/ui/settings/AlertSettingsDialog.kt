@@ -1,5 +1,7 @@
 package com.financeapp.ui.settings
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,7 +42,7 @@ fun AlertSettingsDialog(viewModel: AlertsViewModel, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Alert settings") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Re-seeded when the stored value arrives or changes; invalid typing leaves it untouched.
                 var windowText by remember(state.billWindowDays) { mutableStateOf(state.billWindowDays.toString()) }
                 val windowValid = parseBillWindowDays(windowText) != null

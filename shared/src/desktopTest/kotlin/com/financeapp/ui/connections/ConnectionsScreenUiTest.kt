@@ -144,10 +144,10 @@ class ConnectionsScreenUiTest {
         open()
         compose.onNodeWithContentDescription("Add Connection").performClick()
         field("User ID").performTextInput("alice")
-        field("Password").performTextInput("short")
+        field("Password").performTextInput("p".repeat(257))
 
         compose.onNodeWithText("Connect").performClick()
-        waitForText("Password must be at least 8 characters")
+        waitForText("Password exceeds maximum length")
         compose.onNodeWithText("Cancel").performClick()
         compose.waitForIdle()
 

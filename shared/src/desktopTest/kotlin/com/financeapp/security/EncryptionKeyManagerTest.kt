@@ -229,4 +229,16 @@ class EncryptionKeyManagerTest {
         manager("FreeBSD", runner).deleteKey()
         assertTrue(runner.calls.isEmpty())
     }
+
+    @Test
+    fun `a key left only in the old plaintext file is found and the file goes once it is migrated`() {
+        for (os in listOf("Mac OS X", "Linux")) {
+            keyFile.writeText(legacyKey)
+            val manager = manager(os, Keychain().runner)
+            assertEquals(legacyKey, manager.peekExistingKey(), os)
+            assertTrue(keyFile.exists(), "looking must not delete it")
+            manager.deleteKey()
+            assertFalse(keyFile.exists(), os)
+        }
+    }
 }

@@ -69,9 +69,12 @@ import com.financeapp.ui.search.GlobalSearchDialog
 import com.financeapp.ui.error.AppErrorBus
 import org.koin.compose.koinInject
 
-/** [onRequestExit] quits the app the same way closing the window does (used to finish a restore). */
+/**
+ * [onRequestExit] quits the app the same way closing the window does (used to finish a restore).
+ * [startupNotice] is a problem found before the window opened, shown over whatever screen is first.
+ */
 @Composable
-fun App(onRequestExit: () -> Unit = {}) {
+fun App(onRequestExit: () -> Unit = {}, startupNotice: com.financeapp.ui.StartupNotice? = null) {
     val vaultViewModel: VaultViewModel = koinInject()
     val gate by vaultViewModel.gate.collectAsState()
     val recoveryToShow by vaultViewModel.recoveryToShow.collectAsState()
@@ -83,7 +86,8 @@ fun App(onRequestExit: () -> Unit = {}) {
             color = MaterialTheme.colorScheme.background
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                when (gate) {
+                startupNotice?.let { com.financeapp.ui.StartupNoticeDialog(it, onRequestExit) }
+                if (startupNotice !is com.financeapp.ui.StartupNotice.CannotOpen) when (gate) {
                     VaultGate.Loading -> Box(
                         Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -138,6 +142,11 @@ private fun UnlockedApp(onRequestExit: () -> Unit) {
             vaultViewModel.checkAutoLock()
         }
     }
+    // Keyboard and mouse use in any window counts as activity for the idle timer, dialogs included.
+    DisposableEffect(vaultViewModel) {
+        val stop = com.financeapp.ui.watchUserActivity(vaultViewModel::noteActivity)
+        onDispose { stop() }
+    }
     val themeMode by appViewModel.themeMode.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     // Surface background-work failures routed through the shared error bus (N6 / R16 / R28).
@@ -154,14 +163,6 @@ private fun UnlockedApp(onRequestExit: () -> Unit) {
         ) {
             Box(
                 modifier = Modifier.fillMaxSize()
-                    // Both pointer and keyboard interaction count as activity for the idle timer;
-                    // keyboard-only work (e.g. typing a long note) must not be mistaken for idle.
-                    .onPreviewKeyEvent { vaultViewModel.noteActivity(); false }
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) { awaitPointerEvent(); vaultViewModel.noteActivity() }
-                        }
-                    }
             ) {
                 MainContent(onRequestExit)
                 SnackbarHost(
@@ -217,6 +218,16 @@ private fun MainContent(onRequestExit: () -> Unit) {
     val categoriesState by categoriesViewModel.uiState.collectAsState()
     val themeMode by appViewModel.themeMode.collectAsState()
     val importState by importViewModel.uiState.collectAsState()
+
+    // These are created anew each time the vault unlocks, so their loaders must stop when it locks.
+    DisposableEffect(Unit) {
+        onDispose {
+            reconcileViewModel.cleanup()
+            budgetViewModel.cleanup()
+            payeeManagementViewModel.cleanup()
+            searchViewModel.cleanup()
+        }
+    }
 
     // While an import is in flight — especially its interactive payee-review dialog, which runs in
     // a separate window and produces no main-window pointer activity — suspend the idle auto-lock
