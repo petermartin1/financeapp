@@ -41,6 +41,7 @@ import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import com.financeapp.ui.components.parseNonNegativeCents
 import com.financeapp.ui.components.parsePositiveCents
 import com.financeapp.ui.components.parsePositiveShares
 import kotlin.math.abs
@@ -58,6 +59,7 @@ fun InvestmentScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedHolding by remember { mutableStateOf<HoldingWithPrice?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var confirmDeleteHolding by remember { mutableStateOf(false) }
     var showPriceDialog by remember { mutableStateOf(false) }
     var showLotsDialog by remember { mutableStateOf(false) }
 
@@ -223,14 +225,25 @@ fun InvestmentScreen(
                 viewModel.updateHolding(updated)
                 showEditDialog = false
             },
-            onDelete = {
-                viewModel.deleteHolding(selectedHolding!!.holding.id)
-                showEditDialog = false
-            },
+            onDelete = { confirmDeleteHolding = true },
             onManageLots = {
                 showEditDialog = false
                 showLotsDialog = true
             }
+        )
+    }
+
+    if (confirmDeleteHolding && selectedHolding != null) {
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete ${selectedHolding!!.holding.symbol}?",
+            message = "Its purchase lots, dividends and performance history are deleted. This can't be undone. " +
+                "Recorded sales and the account's transactions are kept.",
+            onConfirm = {
+                viewModel.deleteHolding(selectedHolding!!.holding.id)
+                confirmDeleteHolding = false
+                showEditDialog = false
+            },
+            onDismiss = { confirmDeleteHolding = false }
         )
     }
 
@@ -341,7 +354,7 @@ private fun HoldingItem(
             Column {
                 Text(holding.holding.name ?: "")
                 Text(
-                    "${String.format(Locale.ROOT, "%.4f", holding.holding.shares)} shares @ ${holding.currentPrice?.let { formatCurrency(it) } ?: "—"}",
+                    "${formatHoldingShares(holding.holding.shares)} shares @ ${holding.currentPrice?.let { formatCurrency(it) } ?: "—"}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (holding.isManualPrice) ManualPriceLabel()
@@ -981,7 +994,7 @@ private fun AddHoldingDialog(
             TextButton(
                 onClick = {
                     val sharesValue = parsePositiveShares(shares) ?: return@TextButton
-                    val costValue = parsePositiveCents(costBasis) ?: return@TextButton
+                    val costValue = parseNonNegativeCents(costBasis) ?: return@TextButton
                     onConfirm(
                         selectedAccountId,
                         symbol,
@@ -995,7 +1008,7 @@ private fun AddHoldingDialog(
                     )
                 },
                 enabled = accounts.isNotEmpty() && symbol.isNotBlank() &&
-                    parsePositiveShares(shares) != null && parsePositiveCents(costBasis) != null
+                    parsePositiveShares(shares) != null && parseNonNegativeCents(costBasis) != null
             ) {
                 Text("Add")
             }

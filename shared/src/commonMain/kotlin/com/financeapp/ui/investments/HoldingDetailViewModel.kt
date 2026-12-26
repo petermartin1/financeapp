@@ -11,6 +11,7 @@ import com.financeapp.domain.service.PriceRefreshService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.*
@@ -91,6 +92,8 @@ class HoldingDetailViewModel(
 
     val isRefreshing: StateFlow<Boolean> = priceRefreshService.isRefreshing
 
+    private var chartJob: Job? = null
+
     init {
         // Follow lot/holding/price changes so shares, cost and gain don't go stale after a lot
         // edit (TODO 0.56). The first emission is the initial load.
@@ -136,14 +139,18 @@ class HoldingDetailViewModel(
         }
     }
 
+    /** Replaces any chart load still running, so a slow earlier range can't overwrite the latest. */
     private fun loadChartData() {
-        viewModelScope.launch {
+        chartJob?.cancel()
+        chartJob = viewModelScope.launch {
             try {
                 val data = performanceRepository.getHoldingChartData(
                     holdingId,
                     _selectedTimeRange.value
                 )
                 _chartData.value = data
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _error.value = com.financeapp.ui.error.ErrorMessages.describe(e, "Couldn't load the price chart. Check your internet connection and try again.")
             }

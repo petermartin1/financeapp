@@ -24,6 +24,7 @@ import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.HeldLot
 import com.financeapp.domain.model.SecurityPrice
 import com.financeapp.domain.model.formatSplitRatio
+import com.financeapp.domain.model.parseSplitRatio
 import com.financeapp.domain.repository.InvestmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -178,7 +179,8 @@ class InvestmentRepositoryImpl(
     ): Long = withContext(ioDispatcher) {
         val holdingId = transaction(database) {
             val id = recordPurchase(accountId.toInt(), symbol, name, shares, costBasis, acquiredDate, purpose, notes)
-            if (paidFromCash) insertBuyDebit(accountId.toInt(), normalizeSymbol(symbol), costBasis, acquiredDate)
+            // Shares that cost nothing (a gift) moved no cash.
+            if (paidFromCash && costBasis != 0L) insertBuyDebit(accountId.toInt(), normalizeSymbol(symbol), costBasis, acquiredDate)
             id.toLong()
         }
         notifyLotsChanged()
@@ -230,7 +232,7 @@ class InvestmentRepositoryImpl(
             }[HoldingLots.id].value.toLong()
 
             recalculateHoldingTotals(lot.holdingId.toInt())
-            if (paidFromCash) {
+            if (paidFromCash && lot.costBasis != 0L) {
                 insertBuyDebit(holding[Holdings.accountId].value, holding[Holdings.symbol], lot.costBasis, lot.acquiredDate)
             }
             insertedId
@@ -325,9 +327,7 @@ class InvestmentRepositoryImpl(
 
             // Check the credit before writing anything. One deleted from the register is skipped.
             val credits = rows.mapNotNull { it[LotSales.cashTransactionId] }.distinct().mapNotNull { id ->
-                Transactions.selectAll()
-                    .where { (Transactions.id eq id) and (Transactions.accountId eq accountId) }
-                    .singleOrNull()
+                Transactions.selectAll().where { Transactions.id eq id }.singleOrNull()
             }
             // A split or return of capital since the sale changed what its shares are and cost
             // (TODO 3.7); putting the sold shares back as they were would get both wrong.
@@ -345,6 +345,9 @@ class InvestmentRepositoryImpl(
                     "Adjust the lots by hand instead."
             }
             for (credit in credits) {
+                require(credit[Transactions.accountId].value == accountId) {
+                    "The Sell $symbol deposit has been moved to another account. Move it back or delete it before undoing the sale."
+                }
                 require(!credit[Transactions.isReconciled]) {
                     "The Sell $symbol deposit has been reconciled. Unreconcile it in the register before undoing the sale."
                 }
@@ -438,10 +441,46 @@ class InvestmentRepositoryImpl(
     override suspend fun getAllSales(): List<LotSale> = withContext(ioDispatcher) {
         transaction(database) {
             val sheltered = taxAdvantagedAccountIds()
+            val splits = recordedSplits()
             LotSales.selectAll()
                 .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
-                .map { it.toSaleDomain().let { sale -> sale.copy(taxAdvantaged = sale.accountId in sheltered) } }
+                .map {
+                    it.toSaleDomain().let { sale ->
+                        sale.copy(
+                            taxAdvantaged = sale.accountId in sheltered,
+                            splitFactor = splits[normalizeSymbol(sale.symbol)].orEmpty()
+                                .filter { split -> split.dateFor(sale.accountId) > sale.saleDate }
+                                .fold(1.0) { factor, split -> factor * split.ratio }
+                        )
+                    }
+                }
         }
+    }
+
+    /** One stock split, with the date each account that imported it gave (brokers can differ by a few days). */
+    private class RecordedSplit(val ratio: Double, val dates: MutableMap<Long, Long>) {
+        fun dateFor(accountId: Long): Long = dates[accountId] ?: dates.values.min()
+    }
+
+    /** Every imported split by symbol, from the "Split SYMBOL 2-for-1" register rows. Call inside a transaction. */
+    private fun recordedSplits(): Map<String, List<RecordedSplit>> {
+        val splits = mutableMapOf<String, MutableList<RecordedSplit>>()
+        Transactions.select(Transactions.accountId, Transactions.date, Transactions.memo)
+            .where { Transactions.transactionType eq "SPLIT" }
+            .orderBy(Transactions.date to SortOrder.ASC, Transactions.id to SortOrder.ASC)
+            .forEach { row ->
+                val words = row[Transactions.memo]?.removePrefix("Split ") ?: return@forEach
+                val ratio = parseSplitRatio(words.substringAfterLast(' ')) ?: return@forEach
+                val account = row[Transactions.accountId].value.toLong()
+                val date = row[Transactions.date]
+                val ofSymbol = splits.getOrPut(normalizeSymbol(words.substringBeforeLast(' '))) { mutableListOf() }
+                // The same split imported into another account.
+                val same = ofSymbol.lastOrNull {
+                    it.ratio == ratio && account !in it.dates && date - it.dates.values.min() <= SAME_SPLIT_WINDOW_MS
+                }
+                if (same != null) same.dates[account] = date else ofSymbol += RecordedSplit(ratio, mutableMapOf(account to date))
+            }
+        return splits
     }
 
     /** Ids of the accounts marked tax-advantaged (IRA/401k, TODO 3.6). Call inside a transaction. */
@@ -531,9 +570,7 @@ class InvestmentRepositoryImpl(
                     ?: return "$what: no $symbol is held in this account. Enter the purchase, then import again."
                 val hid = holding[Holdings.id].value
                 ensureLotsExist(hid)
-                val held = HoldingLots.selectAll()
-                    .where { (HoldingLots.holdingId eq hid) and (HoldingLots.acquiredDate lessEq date) }
-                    .sumOf { it[HoldingLots.shares] }
+                val held = lotsOn(hid, date, strictlyBefore = false).sumOf { it[HoldingLots.shares] }
                 if (row.shares > held + SHARE_EPSILON) {
                     return "$what: sells ${formatShares(row.shares)} shares but only ${formatShares(held)} were held. " +
                         "Enter the earlier purchases, then import again."
@@ -592,12 +629,16 @@ class InvestmentRepositoryImpl(
         return hid
     }
 
-    /** The holding's lots acquired by [date] (before it, if [strictlyBefore]), oldest first. */
+    /**
+     * The holding's lots acquired by [date] (before it, if [strictlyBefore]), oldest first. A lot whose
+     * purchase date is unknown counts as held on any date: its stored date is only a placeholder.
+     */
     private fun lotsOn(hid: Int, date: Long, strictlyBefore: Boolean): List<ResultRow> =
         HoldingLots.selectAll()
             .where {
                 (HoldingLots.holdingId eq hid) and
-                    (if (strictlyBefore) HoldingLots.acquiredDate less date else HoldingLots.acquiredDate lessEq date)
+                    ((HoldingLots.dateUnknown eq true) or
+                        (if (strictlyBefore) HoldingLots.acquiredDate less date else HoldingLots.acquiredDate lessEq date))
             }
             .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
             .toList()
@@ -879,6 +920,7 @@ class InvestmentRepositoryImpl(
     private fun Transaction.recordSale(
         hid: Int, accountId: Int, symbol: String, shares: Double, proceeds: Long, saleDate: Long, lotId: Long?
     ): List<LotSale> {
+        fun heldOnSaleDate(lot: ResultRow) = lot[HoldingLots.dateUnknown] || lot[HoldingLots.acquiredDate] <= saleDate
         val candidates = HoldingLots.selectAll()
             .where {
                 val ofHolding = HoldingLots.holdingId eq hid
@@ -888,9 +930,9 @@ class InvestmentRepositoryImpl(
             .toList()
         if (lotId != null) {
             val lot = candidates.singleOrNull() ?: throw IllegalArgumentException("That lot no longer exists.")
-            require(lot[HoldingLots.acquiredDate] <= saleDate) { "That lot was bought after the sale date." }
+            require(heldOnSaleDate(lot)) { "That lot was bought after the sale date." }
         }
-        val lots = candidates.filter { it[HoldingLots.acquiredDate] <= saleDate }
+        val lots = candidates.filter(::heldOnSaleDate)
         val available = lots.sumOf { it[HoldingLots.shares] }
         require(shares <= available + SHARE_EPSILON) {
             "Only ${formatShares(available)} shares " +
@@ -900,6 +942,7 @@ class InvestmentRepositoryImpl(
         var sharesLeft = shares
         var proceedsLeft = proceeds
         val recorded = mutableListOf<LotSale>()
+        val now = Clock.System.now().toEpochMilliseconds()
         for (lot in lots) {
             if (sharesLeft <= SHARE_EPSILON) break
             val lotShares = lot[HoldingLots.shares]
@@ -910,7 +953,9 @@ class InvestmentRepositoryImpl(
             // Cost and proceeds are split by shares; the last slice takes the remainder so the
             // pieces add up to the cent.
             val cost = if (usesUpLot) lotCost else kotlin.math.round(lotCost * (take / lotShares)).toLong()
-            val lotProceeds = if (isLast) proceedsLeft else kotlin.math.round(proceeds * (take / shares)).toLong()
+            // Never more than is left, or rounding up along the way would leave the last slice negative.
+            val lotProceeds = if (isLast) proceedsLeft
+                else minOf(proceedsLeft, kotlin.math.round(proceeds * (take / shares)).toLong())
             val sale = LotSale(
                 accountId = accountId.toLong(),
                 symbol = symbol,
@@ -935,6 +980,7 @@ class InvestmentRepositoryImpl(
                 it[LotSales.lotId] = lot[HoldingLots.id].value
                 it[LotSales.lotNotes] = lot[HoldingLots.notes]
                 it[LotSales.dateUnknown] = sale.dateUnknown
+                it[LotSales.recordedAt] = now
             }[LotSales.id].value.toLong()
             recorded += sale.copy(id = saleId)
 
@@ -1100,6 +1146,8 @@ class InvestmentRepositoryImpl(
     private companion object {
         // Shares are Doubles; treat anything within this of zero as nothing left.
         const val SHARE_EPSILON = 1e-6
+        /** Accounts' rows for one split are dated within this of each other. */
+        const val SAME_SPLIT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000L
         const val IMPORTED_NOTE = "Imported from brokerage statement"
         // Import id of the deposit for cash paid in lieu of a fractional share on a split (TODO 3.7).
         const val CASH_IN_LIEU_SUFFIX = ":cash-in-lieu"
@@ -1128,7 +1176,7 @@ class InvestmentRepositoryImpl(
             java.math.BigDecimal.valueOf(cents, 2).toPlainString()
 
         fun formatShares(shares: Double): String =
-            java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            java.math.BigDecimal(shares).setScale(8, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }
 }
 

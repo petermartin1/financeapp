@@ -370,4 +370,23 @@ class SnapshotSchedulerTimingTest {
         override fun getDividends(startDate: Long, endDate: Long): Flow<List<DividendEvent>> = flowOf(emptyList())
         override suspend fun getTotalDividends(holdingId: Long): Long = 0
     }
+
+    @Test
+    fun `waking after sleeping through the target hour takes the snapshot right away`() = runTest {
+        val repo = RecordingPerformanceRepository()
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()).also { scopes += it }
+        var now = at(2026, 6, 10, 10, 30)
+        val scheduler = SnapshotScheduler(repo, scope, now = { now })
+        scheduler.startDailySnapshots(hourOfDay = 16)
+        runCurrent()
+        assertEquals(1, repo.created.size)
+
+        // The laptop slept overnight: the clock moved on, the timer didn't.
+        now = at(2026, 6, 11, 9, 0)
+        advanceTimeBy(2 * 60_000L)
+        runCurrent()
+
+        assertEquals(2, repo.created.size)
+        scheduler.stopDailySnapshots()
+    }
 }

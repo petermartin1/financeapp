@@ -4,7 +4,7 @@ import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import kotlin.math.roundToLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
@@ -19,6 +19,8 @@ class YahooFinanceClient(
     companion object {
         internal const val BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart"
         private const val REQUEST_TIMEOUT_MS = 10000L
+        /** The only currency the app keeps. Yahoo's "GBp" (pence) and the like are refused with the rest. */
+        private const val USD = "USD"
         private const val MAX_SYMBOLS_PER_REQUEST = 10
     }
 
@@ -38,18 +40,21 @@ class YahooFinanceClient(
                     ?: return Result.failure(Exception("No data for symbol: $symbol"))
 
                 val meta = result.meta
+                if (meta.currency != USD) return Result.failure(ForeignCurrencyQuoteException(symbol, meta.currency))
                 val quote = StockQuote(
                     symbol = symbol,
-                    price = (meta.regularMarketPrice * 100).roundToLong(), // Convert to cents with rounding
+                    price = meta.regularMarketPrice.toCents(),
                     timestamp = Clock.System.now().toEpochMilliseconds(),
                     currency = meta.currency,
                     // The prior session's close: what "today's change" is measured against.
-                    previousClose = (meta.previousClose ?: meta.chartPreviousClose)?.let { (it * 100).roundToLong() }
+                    previousClose = (meta.previousClose ?: meta.chartPreviousClose)?.toCents()
                 )
                 Result.success(quote)
             } else {
                 Result.failure(Exception("HTTP ${response.status.value}: Failed to fetch $symbol"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(Exception("Couldn't get a quote for $symbol. Check your internet connection and the ticker symbol, then try again.", e))
         }
@@ -88,6 +93,10 @@ class YahooFinanceClient(
                 val result = yahooResponse.chart.result.firstOrNull()
                     ?: return Result.failure(Exception("No data for symbol: $symbol"))
 
+                if (result.meta.currency != USD) {
+                    return Result.failure(ForeignCurrencyQuoteException(symbol, result.meta.currency))
+                }
+
                 val timestamps = result.timestamp ?: emptyList()
                 val quotes = result.indicators?.quote?.firstOrNull()
                 val closes = quotes?.close ?: emptyList()
@@ -97,7 +106,7 @@ class YahooFinanceClient(
                         HistoricalPrice(
                             symbol = symbol,
                             date = timestamp * 1000, // Convert to milliseconds
-                            price = (it * 100).roundToLong() // Convert to cents with rounding
+                            price = it.toCents()
                         )
                     }
                 }
@@ -106,11 +115,22 @@ class YahooFinanceClient(
             } else {
                 Result.failure(Exception("HTTP ${response.status.value}: Failed to fetch history for $symbol"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(Exception("Couldn't get price history for $symbol. Check your internet connection and the ticker symbol, then try again.", e))
         }
     }
 }
+
+/** Yahoo's price isn't in US dollars, the only currency the app keeps, so it can't be used as one. */
+class ForeignCurrencyQuoteException(symbol: String, currency: String) : IllegalStateException(
+    "$symbol is quoted in $currency, not US dollars. Use \"Update Price\" to enter its price in dollars by hand."
+)
+
+/** Dollars to cents, rounded half up on the decimal digits Yahoo sent. */
+private fun Double.toCents(): Long =
+    java.math.BigDecimal.valueOf(this).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toLong()
 
 /**
  * Builds the Yahoo chart URL for a symbol, percent-encoding the symbol as a single path segment

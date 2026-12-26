@@ -1,6 +1,5 @@
 package com.financeapp.ui.transactions
 
-import java.util.Locale
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -604,7 +603,7 @@ fun EditTransactionDialog(
                     }
                 } else {
                     Text(
-                        text = "$${String.format(Locale.ROOT, "%.2f", abs(txn.amount) / 100.0)}",
+                        text = "$${com.financeapp.ui.components.formatCentsToDecimal(abs(txn.amount))}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )

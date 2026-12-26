@@ -35,7 +35,9 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
-import com.financeapp.ui.components.parsePositiveCents
+import com.financeapp.ui.components.ConfirmDeleteDialog
+import com.financeapp.ui.components.formatCentsToDecimal
+import com.financeapp.ui.components.parseNonNegativeCents
 import com.financeapp.ui.components.parsePositiveShares
 import kotlin.math.roundToLong
 
@@ -69,6 +71,7 @@ fun ManageLotsDialog(
     var undoing by remember { mutableStateOf<LotSale?>(null) }
     val undoAction: ((LotSale) -> Unit)? = onUndoSale?.let { { sale: LotSale -> undoing = sale } }
     var editingLot by remember { mutableStateOf<HoldingLot?>(null) }
+    var deletingLot by remember { mutableStateOf<HoldingLot?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -98,7 +101,7 @@ fun ManageLotsDialog(
                                     editingLot = analytic.lot
                                     showEditor = true
                                 },
-                                onDelete = { onDeleteLot(analytic.lot.id) }
+                                onDelete = { deletingLot = analytic.lot }
                             )
                         }
                         if (sales.isNotEmpty()) {
@@ -152,6 +155,16 @@ fun ManageLotsDialog(
             }
         }
     )
+
+    deletingLot?.let { lot ->
+        ConfirmDeleteDialog(
+            title = "Delete this lot?",
+            message = "The ${formatHoldingShares(lot.shares)} shares of ${holding.symbol} bought ${formatLotDate(lot.acquiredDate)} " +
+                "are removed from the holding. This can't be undone. If you sold them, use Sell Shares instead.",
+            onConfirm = { onDeleteLot(lot.id); deletingLot = null },
+            onDismiss = { deletingLot = null }
+        )
+    }
 
     val undoTarget = undoing
     if (undoTarget != null && onUndoSale != null) {
@@ -409,11 +422,11 @@ fun LotEditorDialog(
             }
         },
         confirmButton = {
-            val isValid = parsePositiveShares(shares) != null && parsePositiveCents(costBasis) != null
+            val isValid = parsePositiveShares(shares) != null && parseNonNegativeCents(costBasis) != null
             TextButton(
                 onClick = {
                     val shareValue = parsePositiveShares(shares) ?: return@TextButton
-                    val costValue = parsePositiveCents(costBasis) ?: return@TextButton
+                    val costValue = parseNonNegativeCents(costBasis) ?: return@TextButton
                     onConfirm(
                         date,
                         purpose.ifBlank { null },
@@ -557,9 +570,12 @@ private fun SaleLotOption(label: String, selected: Boolean, onSelect: () -> Unit
     }
 }
 
-/** Shares a sale on [date] can take: the chosen lot's, or every lot bought by then (FIFO). */
+/**
+ * Shares a sale on [date] can take: the chosen lot's, or every lot bought by then (FIFO). A lot whose
+ * purchase date is unknown counts on any date, as its stored date is only a placeholder.
+ */
 internal fun saleSharesAvailable(lots: List<HoldingLot>, date: LocalDate, lotId: Long?): Double =
-    lots.filter { (lotId == null || it.id == lotId) && it.acquiredDate.toLocalDate() <= date }.sumOf { it.shares }
+    lots.filter { (lotId == null || it.id == lotId) && (it.dateUnknown || it.acquiredDate.toLocalDate() <= date) }.sumOf { it.shares }
 
 /**
  * The rows of the sale [sale] belongs to (TODO 3.5): those sharing its group, or just [sale] for
@@ -666,8 +682,12 @@ internal fun formatHoldingCurrency(cents: Long): String {
     return "$${String.format(Locale.ROOT, "%,d", wholeDollars)}.${centsPart.toString().padStart(2, '0')}"
 }
 
-internal fun formatHoldingShares(shares: Double): String =
-    String.format(Locale.ROOT, "%,.4f", shares)
+/** At least 4 decimals and up to 8, so a small or fractional holding is never shown as more or less than it is. */
+internal fun formatHoldingShares(shares: Double): String {
+    val decimals = java.math.BigDecimal.valueOf(shares).setScale(8, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros().scale().coerceIn(4, 8)
+    return String.format(Locale.ROOT, "%,.${decimals}f", shares)
+}
 
 internal fun formatLotDate(timestamp: Long): String =
     formatLocalDate(timestamp.toLocalDate())
@@ -684,4 +704,4 @@ internal fun LocalDate.toEpochMillis(): Long = toStoredMillis()
 
 /** Text pre-filled into the lot editor for [lot]: (shares, cost basis in dollars). */
 internal fun lotEditorPrefill(lot: HoldingLot): Pair<String, String> =
-    String.format(Locale.ROOT, "%.4f", lot.shares) to String.format(Locale.ROOT, "%.2f", lot.costBasis / 100.0)
+    java.math.BigDecimal.valueOf(lot.shares).let { if (it.scale() < 4) it.setScale(4) else it }.toPlainString() to formatCentsToDecimal(lot.costBasis)

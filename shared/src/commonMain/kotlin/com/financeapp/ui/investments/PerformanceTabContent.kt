@@ -450,25 +450,24 @@ fun PerformanceChartCard(data: PerformanceChartData) {
                     }
                 }
             } else {
-                // Convert data points to chart format
-                val labels = data.dataPoints.map { point ->
-                    formatChartDate(point.date)
-                }
-                val values = data.dataPoints.map { point ->
-                    (point.value / 100.0).toFloat()
-                }
-
-                SimpleLineChart(
-                    labels = labels,
-                    values = values,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth(),
-                    fillArea = true,
-                    showGrid = true
-                )
+                PerformanceValueChart(data, Modifier.fillMaxWidth())
             }
         }
     }
+}
+
+/** Value over time, for the whole portfolio or one holding. */
+@Composable
+internal fun PerformanceValueChart(data: PerformanceChartData, modifier: Modifier = Modifier) {
+    SimpleLineChart(
+        labels = data.dataPoints.map { formatChartDate(it.date) },
+        // Chart coordinates only, not money math.
+        values = data.dataPoints.map { (it.value / 100.0).toFloat() },
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier,
+        fillArea = true,
+        showGrid = true
+    )
 }
 
 @Composable
@@ -600,7 +599,7 @@ fun HoldingPerformanceItem(holding: HoldingPerformance) {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${formatShares(holding.quantity)} shares @ ${formatCurrency(holding.currentPrice)}",
+                text = "${formatHoldingShares(holding.quantity)} shares @ ${formatCurrency(holding.currentPrice)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -631,10 +630,6 @@ fun HoldingPerformanceItem(holding: HoldingPerformance) {
     }
 }
 
-
-private fun formatShares(shares: Double): String {
-    return String.format(Locale.ROOT, "%,.4f", shares)
-}
 
 private fun formatRefreshTime(timestamp: Long): String {
     val instant = Instant.fromEpochMilliseconds(timestamp)

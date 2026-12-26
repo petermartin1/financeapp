@@ -237,4 +237,25 @@ class GoalProgressCalculatorTest {
         // Twice the trailing amount still to go: two more 91-day windows.
         assertEquals(LocalDate(2026, 12, 30), p.projectedCompletionDate)
     }
+
+    private fun paced(trailing: Long, first: LocalDate) = GoalProgressCalculator.calculate(
+        targetCents = 1_000_000, balanceCents = 0, createdAtMs = ms(2026, 1, 1), deadlineMs = null,
+        nowMs = ms(2026, 7, 1), timeZone = tz, trailingNetCents = trailing, firstContribution = first
+    ).monthlyContributionCents
+
+    @Test
+    fun `the pace of a young account is measured from its first contribution`() {
+        assertEquals(30_000, paced(30_000, LocalDate(2026, 6, 1)))
+        assertEquals(15_000, paced(30_000, LocalDate(2026, 5, 1)))
+        // A month and 15 of June's 30 days.
+        assertEquals(20_000, paced(30_000, LocalDate(2026, 5, 16)))
+        assertEquals(10_000, paced(30_000, LocalDate(2026, 4, 1)))
+        assertEquals(10_000, paced(30_000, LocalDate(2020, 1, 1)))
+    }
+
+    @Test
+    fun `a deposit made this week counts as this month's saving, not a daily habit`() {
+        assertEquals(30_000, paced(30_000, LocalDate(2026, 6, 30)))
+        assertEquals(30_000, paced(30_000, LocalDate(2026, 7, 1)))
+    }
 }

@@ -9,7 +9,9 @@ data class PortfolioSnapshot(
     val totalValue: Long,
     val totalCostBasis: Long,
     val totalGainLoss: Long,
-    val snapshotType: SnapshotType = SnapshotType.DAILY
+    val snapshotType: SnapshotType = SnapshotType.DAILY,
+    /** Cost of the holdings left out of [totalValue] for want of a price; null when not recorded. */
+    val unpricedCostBasis: Long? = null
 )
 
 /**

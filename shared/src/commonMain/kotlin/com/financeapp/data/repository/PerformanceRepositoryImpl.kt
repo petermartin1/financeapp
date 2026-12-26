@@ -20,6 +20,9 @@ import kotlin.math.sqrt
 /** Longest gap between two stored prices that can still be consecutive sessions (Fri to Tue after a holiday). */
 private const val MAX_PREVIOUS_SESSION_GAP_MS = 4 * 24 * 60 * 60 * 1000L
 
+/** Share counts are doubles; differences smaller than this are rounding noise. */
+private const val SHARE_EPSILON = 1e-9
+
 /**
  * Implementation of PerformanceRepository using Exposed ORM
  */
@@ -43,9 +46,11 @@ class PerformanceRepositoryImpl(
         val holdingsWithPrices = holdings.mapNotNull { holding ->
             val price = investmentRepository.getLatestPrice(holding.symbol)?.price
                 ?: return@mapNotNull null
-            // The cost recorded is the tax basis, wash-sale adjustment included (TODO 3.6).
-            Triple(holding, price, holding.costBasis + (wash[holding.id] ?: 0L))
+            Triple(holding, price, wash[holding.id] ?: 0L)
         }
+        // Kept so net worth history can count them at cost, as today's net worth does.
+        val pricedIds = holdingsWithPrices.map { it.first.id }.toSet()
+        val unpricedCost = holdings.filter { it.id !in pricedIds }.sumOf { it.costBasis }
 
         var totalValue = 0L
         var totalCostBasis = 0L
@@ -58,10 +63,13 @@ class PerformanceRepositoryImpl(
                 it[PortfolioSnapshots.totalValue] = 0L // Will update after calculating
                 it[PortfolioSnapshots.totalCostBasis] = 0L
                 it[PortfolioSnapshots.totalGainLoss] = 0L
+                it[unpricedCostBasis] = unpricedCost
             }
 
             // Create holding snapshots and calculate totals
-            holdingsWithPrices.forEach { (holding, currentPrice, costBasisValue) ->
+            holdingsWithPrices.forEach { (holding, currentPrice, washAdjustment) ->
+                // The cost recorded is the tax basis, wash-sale adjustment included (TODO 3.6).
+                val costBasisValue = holding.costBasis + washAdjustment
                 val marketValue = kotlin.math.round(holding.shares * currentPrice).toLong()
 
                 totalValue += marketValue
@@ -75,6 +83,7 @@ class PerformanceRepositoryImpl(
                     it[costBasis] = costBasisValue
                     it[HoldingSnapshots.marketValue] = marketValue
                     it[price] = currentPrice
+                    it[HoldingSnapshots.washAdjustment] = washAdjustment
                 }
             }
 
@@ -96,14 +105,7 @@ class PerformanceRepositoryImpl(
                     .selectAll().where { (PortfolioSnapshots.date greaterEq startDate) and (PortfolioSnapshots.date lessEq endDate) }
                     .orderBy(PortfolioSnapshots.date to SortOrder.ASC)
                     .map { row ->
-                        PortfolioSnapshot(
-                            id = row[PortfolioSnapshots.id].value.toLong(),
-                            date = row[PortfolioSnapshots.date],
-                            totalValue = row[PortfolioSnapshots.totalValue],
-                            totalCostBasis = row[PortfolioSnapshots.totalCostBasis],
-                            totalGainLoss = row[PortfolioSnapshots.totalGainLoss],
-                            snapshotType = SnapshotType.valueOf(row[PortfolioSnapshots.snapshotType])
-                        )
+                        row.toPortfolioSnapshot()
                     }
             }
         }
@@ -118,14 +120,7 @@ class PerformanceRepositoryImpl(
                 .limit(1)
                 .singleOrNull()
                 ?.let { row ->
-                    PortfolioSnapshot(
-                        id = row[PortfolioSnapshots.id].value.toLong(),
-                        date = row[PortfolioSnapshots.date],
-                        totalValue = row[PortfolioSnapshots.totalValue],
-                        totalCostBasis = row[PortfolioSnapshots.totalCostBasis],
-                        totalGainLoss = row[PortfolioSnapshots.totalGainLoss],
-                        snapshotType = SnapshotType.valueOf(row[PortfolioSnapshots.snapshotType])
-                    )
+                    row.toPortfolioSnapshot()
                 }
         }
     }
@@ -212,14 +207,7 @@ class PerformanceRepositoryImpl(
                 .selectAll().where { (PortfolioSnapshots.date greaterEq startDate) and (PortfolioSnapshots.date lessEq now) }
                 .orderBy(PortfolioSnapshots.date to SortOrder.ASC)
                 .map { row ->
-                    PortfolioSnapshot(
-                        id = row[PortfolioSnapshots.id].value.toLong(),
-                        date = row[PortfolioSnapshots.date],
-                        totalValue = row[PortfolioSnapshots.totalValue],
-                        totalCostBasis = row[PortfolioSnapshots.totalCostBasis],
-                        totalGainLoss = row[PortfolioSnapshots.totalGainLoss],
-                        snapshotType = SnapshotType.valueOf(row[PortfolioSnapshots.snapshotType])
-                    )
+                    row.toPortfolioSnapshot()
                 }
 
             if (snapshots.isEmpty()) return@transaction null
@@ -227,8 +215,8 @@ class PerformanceRepositoryImpl(
             val startSnapshot = snapshots.first()
             val endSnapshot = snapshots.last()
 
-            // Per-holding (value, cost) in each snapshot, keyed by holding id.
-            val holdingsBySnapshot: Map<Long, Map<Long, Pair<Long, Long>>> = HoldingSnapshots
+            // Each holding's position in each snapshot, keyed by holding id.
+            val holdingsBySnapshot: Map<Long, Map<Long, Position>> = HoldingSnapshots
                 .selectAll()
                 .where {
                     (HoldingSnapshots.portfolioSnapshotId inList snapshots.map { it.id.toInt() }) and
@@ -237,15 +225,20 @@ class PerformanceRepositoryImpl(
                 .groupBy { it[HoldingSnapshots.portfolioSnapshotId].value.toLong() }
                 .mapValues { (_, rows) ->
                     rows.associate {
-                        it[HoldingSnapshots.holdingId]!!.value.toLong() to
-                            (it[HoldingSnapshots.marketValue] to it[HoldingSnapshots.costBasis])
+                        it[HoldingSnapshots.holdingId]!!.value.toLong() to Position(
+                            shares = it[HoldingSnapshots.shares],
+                            value = it[HoldingSnapshots.marketValue],
+                            cost = it[HoldingSnapshots.costBasis] - (it[HoldingSnapshots.washAdjustment] ?: 0L),
+                            price = it[HoldingSnapshots.price]
+                        )
                     }
                 }
+            val sales = recordedSales(startSnapshot.date, endSnapshot.date)
 
             // Each snapshot-to-snapshot period's market gain (cents) and the value it was earned on.
             // Only holdings present at both ends count: a position entered or deleted between
-            // snapshots is a flow, not performance (TODO 0.5). Within a holding, the change in cost
-            // basis is a contribution or withdrawal, not a gain (H10). Snapshots without per-holding
+            // snapshots is a flow, not performance (TODO 0.5). Within a holding, purchases count at
+            // cost and sales at their proceeds (H10, see [marketGain]). Snapshots without per-holding
             // rows (older data) fall back to the portfolio totals.
             val periods = snapshots.zipWithNext { a, b ->
                 val before = holdingsBySnapshot[a.id]
@@ -253,14 +246,17 @@ class PerformanceRepositoryImpl(
                 if (before != null && after != null) {
                     val common = before.keys intersect after.keys
                     val gain = common.sumOf { id ->
-                        val (v0, c0) = before.getValue(id)
-                        val (v1, c1) = after.getValue(id)
-                        (v1 - v0) - (c1 - c0)
+                        val sold = sales[id].orEmpty().filter { it.recordedAt > a.date && it.recordedAt <= b.date }
+                        marketGain(before.getValue(id), after.getValue(id), sold)
                     }
-                    gain to common.sumOf { before.getValue(it).first }
+                    gain to common.sumOf { before.getValue(it).value }
                 } else {
-                    val gain = (b.totalValue - a.totalValue) - (b.totalCostBasis - a.totalCostBasis)
-                    gain to a.totalValue
+                    val costChange = b.totalCostBasis - a.totalCostBasis
+                    // Cost that left took its share of the value with it, not just what was paid.
+                    val flow = if (costChange < 0 && a.totalCostBasis > 0) {
+                        kotlin.math.round(costChange.toDouble() * a.totalValue / a.totalCostBasis).toLong()
+                    } else costChange
+                    (b.totalValue - a.totalValue - flow) to a.totalValue
                 }
             }
             val periodReturns = periods.map { (gain, base) ->
@@ -309,6 +305,50 @@ class PerformanceRepositoryImpl(
         }
     }
 
+    /** A holding in one snapshot. [cost] is what was paid, without any wash-sale adjustment. */
+    private class Position(val shares: Double, val value: Long, val cost: Long, val price: Long)
+
+    private class RecordedSale(val recordedAt: Long, val shares: Double, val cost: Long, val proceeds: Long)
+
+    /** Sales entered after [from] and up to [to], by the holding they came from. Call inside a transaction. */
+    private fun recordedSales(from: Long, to: Long): Map<Long, List<RecordedSale>> {
+        val holdingIds = Holdings.selectAll().associate {
+            (it[Holdings.accountId].value to it[Holdings.symbol]) to it[Holdings.id].value.toLong()
+        }
+        return LotSales.selectAll()
+            .where { (LotSales.recordedAt greater from) and (LotSales.recordedAt lessEq to) }
+            .mapNotNull { row ->
+                val id = holdingIds[row[LotSales.accountId].value to row[LotSales.symbol]] ?: return@mapNotNull null
+                id to RecordedSale(row[LotSales.recordedAt]!!, row[LotSales.shares], row[LotSales.costBasis], row[LotSales.proceeds])
+            }
+            .groupBy({ it.first }, { it.second })
+    }
+
+    /**
+     * What the market did to a holding between two snapshots, in cents: the change in value, plus the
+     * proceeds of the sales entered between them, less the cost added. A split changes neither value
+     * nor cost, so it is no gain. Shares that left with no such sale (moved out, removed by hand, or
+     * sold before sale times were kept) leave at the later snapshot's price.
+     */
+    private fun marketGain(before: Position, after: Position, sold: List<RecordedSale>): Long {
+        val costAdded = after.cost - before.cost + sold.sumOf { it.cost }
+        val sharesAdded = after.shares - before.shares + sold.sumOf { it.shares }
+        val added = if (costAdded < 0 && sharesAdded < -SHARE_EPSILON) {
+            kotlin.math.round(sharesAdded * after.price).toLong()
+        } else costAdded
+        return after.value - before.value + sold.sumOf { it.proceeds } - added
+    }
+
+    private fun ResultRow.toPortfolioSnapshot() = PortfolioSnapshot(
+        id = this[PortfolioSnapshots.id].value.toLong(),
+        date = this[PortfolioSnapshots.date],
+        totalValue = this[PortfolioSnapshots.totalValue],
+        totalCostBasis = this[PortfolioSnapshots.totalCostBasis],
+        totalGainLoss = this[PortfolioSnapshots.totalGainLoss],
+        snapshotType = SnapshotType.valueOf(this[PortfolioSnapshots.snapshotType]),
+        unpricedCostBasis = this[PortfolioSnapshots.unpricedCostBasis]
+    )
+
     override fun getAllHoldingPerformance(): Flow<List<HoldingPerformance>> = flow {
         // Holdings without a known price cannot be valued; including them would report a
         // fake -100% loss and skew allocation, so they are excluded from the performance tab.
@@ -330,10 +370,10 @@ class PerformanceRepositoryImpl(
         calculateHoldingPerformance(holding, totalPortfolioValue, wash[holding.id] ?: 0L)
     }
 
-    /** Current holdings that have a known latest price (the only ones that can be valued). */
+    /** Holdings with shares left and a known latest price (the only ones that can be valued). */
     private suspend fun pricedHoldings(holdings: List<Holding>? = null): List<Holding> {
         val allHoldings = holdings ?: investmentRepository.getAllHoldings()
-        return allHoldings.filter { investmentRepository.getLatestPrice(it.symbol) != null }
+        return allHoldings.filter { it.shares > SHARE_EPSILON && investmentRepository.getLatestPrice(it.symbol) != null }
     }
 
     private suspend fun computeTotalPortfolioValue(holdings: List<Holding>? = null): Long {

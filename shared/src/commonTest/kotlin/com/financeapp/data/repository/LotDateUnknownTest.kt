@@ -1,5 +1,7 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.model.InvestmentAction
+import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.time.toStoredMillis
@@ -196,5 +198,45 @@ class LotDateUnknownTest {
         repository.updateHoldingLot(lot.copy(acquiredDate = day(2015, 3, 9), dateUnknown = false))
 
         assertFalse(repository.getPortfolio().first().single().hasUnknownLotDate)
+    }
+
+    // --- An unknown date is a placeholder: the shares count as held on any date ---
+
+    @Test
+    fun `shares with an unknown purchase date can be sold on a past date`() = runTest {
+        val holdingId = legacyHolding(database.insertAccountRow())
+
+        val sale = repository.sellShares(holdingId, 4.0, 600_00L, day(2023, 3, 1)).single()
+
+        assertTrue(sale.dateUnknown)
+        assertEquals(6.0, repository.getHoldingById(holdingId)!!.shares, 1e-9)
+    }
+
+    @Test
+    fun `the chosen unknown-date lot can be sold on a past date`() = runTest {
+        val holdingId = legacyHolding(database.insertAccountRow())
+        val lot = repository.getLots(holdingId).first().single()
+
+        assertEquals(4.0, repository.sellShares(holdingId, 4.0, 600_00L, day(2023, 3, 1), lot.id).single().shares, 1e-9)
+    }
+
+    @Test
+    fun `imported past activity applies to shares with an unknown purchase date`() = runTest {
+        val account = database.insertAccountRow()
+        val holdingId = legacyHolding(account)
+        fun row(id: String, action: InvestmentAction, d: Int, shares: Double = 0.0, amount: Long = 0L, ratio: Double? = null) =
+            ImportedInvestmentTransaction(id, LocalDate(2024, 3, d), action, "VTI", null, shares, amount, splitRatio = ratio)
+
+        val result = repository.importInvestmentTransactions(account, listOf(
+            row("SP", InvestmentAction.SPLIT, 1, ratio = 2.0),
+            row("RC", InvestmentAction.RETURN_OF_CAPITAL, 2, amount = 100_00L),
+            row("S", InvestmentAction.SELL, 3, shares = 5.0, amount = 500_00L),
+            row("O", InvestmentAction.SHARES_OUT, 4, shares = 5.0)
+        ))
+
+        assertEquals(emptyList(), result.notApplied)
+        val holding = repository.getHoldingById(holdingId)!!
+        assertEquals(10.0, holding.shares, 1e-9)
+        assertEquals(450_00L, holding.costBasis) // half of $1,000 less the $100 returned
     }
 }

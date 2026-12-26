@@ -23,4 +23,30 @@ class LotEditorPrefillTest {
         assertEquals(1.5, parsePositiveShares(shares))
         assertEquals(12_345L, parsePositiveCents(cost))
     }
+
+    @Test
+    fun `editing a lot keeps every decimal of its shares`() {
+        for (shares in listOf(1.23456789, 0.00001234, 10.0, 1234567.891, 1.0 / 3.0)) {
+            val lot = HoldingLot(holdingId = 1, acquiredDate = 0, purpose = null, shares = shares, costBasis = 0)
+            assertEquals(shares, parsePositiveShares(lotEditorPrefill(lot).first))
+        }
+    }
+
+    @Test
+    fun `share counts show the decimals they have, so typing the number shown sells everything`() {
+        assertEquals("10.12344", formatHoldingShares(10.12344))
+        assertEquals("10.12346", formatHoldingShares(10.12346))
+        assertEquals("0.00001234", formatHoldingShares(0.00001234))
+        assertEquals("1,234.5000", formatHoldingShares(1234.5))
+        assertEquals("0.3000", formatHoldingShares(0.1 + 0.2))
+    }
+
+    @Test
+    fun `shares with an unknown purchase date can be sold on any date`() {
+        val lot = HoldingLot(id = 1, holdingId = 1, acquiredDate = kotlinx.datetime.LocalDate(2026, 12, 1).toEpochMillis(), purpose = null, shares = 10.0, costBasis = 0)
+        val lastYear = kotlinx.datetime.LocalDate(2025, 1, 1)
+
+        assertEquals(0.0, saleSharesAvailable(listOf(lot), lastYear, null))
+        assertEquals(10.0, saleSharesAvailable(listOf(lot.copy(dateUnknown = true)), lastYear, null))
+    }
 }

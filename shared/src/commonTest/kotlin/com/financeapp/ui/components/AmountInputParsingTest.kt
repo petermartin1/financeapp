@@ -49,4 +49,16 @@ class AmountInputParsingTest {
         assertNull(parsePositiveShares("NaN"))
         assertNull(parsePositiveShares("Infinity"))
     }
+
+    @Test
+    fun `a comma is only ever a thousands separator`() {
+        for (text in listOf("1,5", "12,50", "1,23,456", "1234,567", "1.5,0", ",5")) {
+            assertNull(parsePositiveShares(text), text)
+            assertNull(com.financeapp.ui.goals.GoalsViewModel.parseDollarsToCents(text), text)
+            assertNull(com.financeapp.ui.settings.parseThresholdCents(text), text)
+        }
+        assertEquals(1234567.25, parsePositiveShares(" 1,234,567.25 "))
+        assertEquals(1_234_567_25L, com.financeapp.ui.goals.GoalsViewModel.parseDollarsToCents("$1,234,567.25"))
+        assertEquals(1_234_50L, com.financeapp.ui.settings.parseThresholdCents("$1,234.5"))
+    }
 }

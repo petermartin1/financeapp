@@ -123,9 +123,13 @@ class GoalsScreenUiTest {
             transactions.insertTransaction(
                 TestDataFactory.createTestTransaction(accountId = savingsId, date = LocalDate(2024, 11, 15), amount = 46_000)
             )
+            // An older deposit, so the pace is over the whole window.
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = savingsId, date = LocalDate(2024, 1, 1), amount = 10_000)
+            )
             accounts.notifyBalancesChanged()
         }
-        goal("Bike", 92_000)
+        goal("Bike", 102_000)
         show()
 
         waitForText("Bike")

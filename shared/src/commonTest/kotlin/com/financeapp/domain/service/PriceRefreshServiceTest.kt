@@ -295,4 +295,23 @@ class PriceRefreshServiceTest {
 
         assertEquals(1, counting.refreshes)
     }
+
+    @Test
+    fun `cancelling a refresh is not an error`() = runTest {
+        val waiting = object : QuoteRepository by quotes {
+            override suspend fun refreshAllPrices(): Map<String, Result<StockQuote>> = kotlinx.coroutines.awaitCancellation()
+            override suspend fun refreshPrice(symbol: String): Result<StockQuote> = kotlinx.coroutines.awaitCancellation()
+        }
+        val service = service(waiting)
+        var returned = false
+        val all = async(start = CoroutineStart.UNDISPATCHED) { service.refreshPrices(); returned = true }
+        val one = async(start = CoroutineStart.UNDISPATCHED) { service.refreshSymbol("X"); returned = true }
+
+        all.cancel(); one.cancel()
+        runCurrent()
+
+        assertNull(service.lastError.value)
+        assertFalse(returned)
+        assertFalse(service.isRefreshing.value)
+    }
 }

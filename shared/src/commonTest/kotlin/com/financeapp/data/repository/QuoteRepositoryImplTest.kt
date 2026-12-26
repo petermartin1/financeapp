@@ -156,4 +156,15 @@ class QuoteRepositoryImplTest {
 
         assertNull(repository.getLastRefreshTime())
     }
+
+    @Test
+    fun `a price in another currency is never stored as dollars`() = runTest {
+        hold(database.insertAccountRow(), "VOD.L")
+        val (client, _) = mockYahooClient { respondJson(yahooChartJson(price = "70", currency = "GBp")) }
+        val repo = QuoteRepositoryImpl(client, investments, prefs)
+
+        assertTrue(repo.refreshAllPrices().getValue("VOD.L").isFailure)
+        assertTrue(repo.refreshPrice("VOD.L").isFailure)
+        assertNull(investments.getLatestPrice("VOD.L"))
+    }
 }

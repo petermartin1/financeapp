@@ -33,6 +33,10 @@ data class LineSeriesData(
     val fillArea: Boolean = false
 )
 
+/** Draw every how many labels, so that ones [labelWidth] wide (gap included) don't overlap. */
+internal fun labelStep(pointSpacing: Float, labelWidth: Float): Int =
+    if (pointSpacing <= 0f) 1 else kotlin.math.ceil(labelWidth / pointSpacing).toInt().coerceAtLeast(1)
+
 /**
  * Professional line chart component
  *
@@ -170,19 +174,19 @@ fun LineChart(
 
             // Draw labels
             if (showLabels) {
-                labels.forEachIndexed { index, label ->
+                val labelStyle = TextStyle(fontSize = 10.sp, color = Color.Gray)
+                val widest = labels.distinct().maxOf { textMeasurer.measure(it, labelStyle).size.width }
+                val step = labelStep(pointSpacing, widest + 8.dp.toPx())
+                for (index in labels.indices step step) {
                     val x = index * pointSpacing
                     drawText(
                         textMeasurer = textMeasurer,
-                        text = label,
+                        text = labels[index],
                         topLeft = Offset(
                             x - 15.dp.toPx(),
                             chartHeight + 8.dp.toPx()
                         ),
-                        style = TextStyle(
-                            fontSize = 10.sp,
-                            color = Color.Gray
-                        )
+                        style = labelStyle
                     )
                 }
             }

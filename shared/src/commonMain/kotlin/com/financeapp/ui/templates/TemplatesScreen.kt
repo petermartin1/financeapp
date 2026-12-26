@@ -3,7 +3,6 @@ package com.financeapp.ui.templates
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.financeapp.ui.components.formatCurrency
-import java.util.Locale
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -241,7 +240,7 @@ private fun TemplateDialog(
     var selectedCategoryId by remember { mutableStateOf(template?.template?.categoryId) }
     var amountText by remember {
         mutableStateOf(template?.template?.amount?.let {
-            String.format(Locale.ROOT, "%.2f", kotlin.math.abs(it) / 100.0)
+            com.financeapp.ui.components.formatCentsToDecimal(kotlin.math.abs(it))
         } ?: "")
     }
     var isExpense by remember { mutableStateOf((template?.template?.amount ?: -1) < 0) }

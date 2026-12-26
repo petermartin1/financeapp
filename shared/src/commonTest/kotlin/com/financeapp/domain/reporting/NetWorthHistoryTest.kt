@@ -127,4 +127,21 @@ class NetWorthHistoryTest {
         assertEquals(NetWorthPoint(2024, 6, 100_00), twoYears.first())
         assertTrue(twoYears.all { it.netWorth == 100_00L })
     }
+
+    @Test
+    fun `a holding with no price counts at cost in past months as it does today`() {
+        val accounts = listOf(account(2, 1_000_00, AccountType.INVESTMENT))
+        val fund = HoldingWithPrice(
+            holding = Holding(accountId = 2, symbol = "FUND", name = null, shares = 1.0, costBasis = 20_000_00),
+            currentPrice = null, accountName = "A2"
+        )
+        val txns = listOf(txn(2, 1_000_00, LocalDate(2026, 4, 10)))
+        val snapshots = listOf(snapshot(LocalDate(2026, 4, 30), 9_000_00), snapshot(LocalDate(2026, 5, 30), 9_000_00))
+
+        val history = recentNetWorthHistory(
+            accounts, listOf(holding(2, 5_000_00, 9_000_00), fund), txns, snapshots, today, timeZone = utc
+        )
+
+        assertEquals(List(3) { 30_000_00L }, history.map { it.netWorth })
+    }
 }

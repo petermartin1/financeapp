@@ -200,4 +200,43 @@ class GoalRepositoryTest {
         assertNull(p.monthlyContributionCents)
         assertNull(p.projectedCompletionDate)
     }
+
+    private fun goalsAsOf(date: kotlinx.datetime.LocalDate): GoalRepositoryImpl {
+        val now = date.atStartOfDayIn(kotlinx.datetime.TimeZone.currentSystemDefault()).toEpochMilliseconds()
+        return GoalRepositoryImpl(database, accounts, dispatcher, nowMs = { now })
+    }
+
+    private suspend fun deposit(id: Long, date: kotlinx.datetime.LocalDate, cents: Long, type: String? = null) =
+        transactions.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = id, date = date, amount = cents).copy(transactionType = type)
+        )
+
+    @Test
+    fun `cash an investment produced is not a contribution`() = runTest {
+        val id = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+        deposit(id, kotlinx.datetime.LocalDate(2026, 1, 10), 100_00)
+        deposit(id, kotlinx.datetime.LocalDate(2026, 5, 10), 300_00)
+        deposit(id, kotlinx.datetime.LocalDate(2026, 5, 11), 3_000_00, "RETOFCAP")
+        deposit(id, kotlinx.datetime.LocalDate(2026, 5, 12), 50_00, "INCOME")
+        deposit(id, kotlinx.datetime.LocalDate(2026, 5, 13), 700_00, "SELL")
+        accounts.notifyBalancesChanged()
+        val asOf = goalsAsOf(kotlinx.datetime.LocalDate(2026, 7, 1))
+        asOf.createGoal("Retire", 1_000_000_00, id, deadlineMs = null)
+
+        assertEquals(100_00L, asOf.getGoalsWithProgress().first().single().progress.monthlyContributionCents)
+    }
+
+    @Test
+    fun `a new account's pace is measured from its first contribution`() = runTest {
+        val id = accounts.insertAccount(TestDataFactory.createTestAccount(name = "New"))
+        deposit(id, kotlinx.datetime.LocalDate(2026, 6, 1), 600_00)
+        accounts.notifyBalancesChanged()
+        val asOf = goalsAsOf(kotlinx.datetime.LocalDate(2026, 7, 1))
+        asOf.createGoal("Trip", 6_600_00, id, deadlineMs = null)
+
+        val p = asOf.getGoalsWithProgress().first().single().progress
+        assertEquals(600_00L, p.monthlyContributionCents)
+        // $6,000 to go at $600 per 30 days.
+        assertEquals(kotlinx.datetime.LocalDate(2027, 4, 27), p.projectedCompletionDate)
+    }
 }

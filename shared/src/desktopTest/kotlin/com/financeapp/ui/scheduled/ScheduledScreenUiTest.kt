@@ -182,6 +182,9 @@ class ScheduledScreenUiTest {
         waitForText("Next: 2031-01-01")
 
         compose.onNodeWithContentDescription("Delete").performClick()
+        waitForText("Delete this schedule?")
+        assertEquals(1, saved().size, "asks first")
+        compose.onNodeWithText("Delete").performClick()
 
         waitForText("No scheduled transactions")
         assertTrue(saved().isEmpty())

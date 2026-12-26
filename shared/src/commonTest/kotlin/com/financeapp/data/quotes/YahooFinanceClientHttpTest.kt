@@ -1,5 +1,7 @@
 package com.financeapp.data.quotes
 
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import com.financeapp.test.mockYahooClient
 import com.financeapp.test.respondJson
 import com.financeapp.test.yahooChartJson
@@ -48,13 +50,45 @@ class YahooFinanceClientHttpTest {
     }
 
     @Test
-    fun `getQuote keeps the currency Yahoo reports`() = runTest {
-        val (client, _) = mockYahooClient { respondJson(yahooChartJson(price = "41.5", currency = "CAD")) }
+    fun `a quote in another currency is refused with how to price it instead`() = runTest {
+        // GBp is pence: 1/100 of a pound, so never dollars either.
+        for (currency in listOf("CAD", "GBP", "GBp")) {
+            val (client, _) = mockYahooClient {
+                respondJson(yahooChartJson(price = "70.5", currency = currency, timestamps = listOf(86_400L), closes = listOf("70.5")))
+            }
 
-        val quote = client.getQuote("RY.TO").getOrThrow()
+            for (result in listOf(client.getQuote("VOD.L"), client.getPriceHistory("VOD.L", 5))) {
+                val message = com.financeapp.ui.error.ErrorMessages.describe(result.exceptionOrNull())
+                assertTrue("VOD.L" in message && currency in message && "by hand" in message, message)
+            }
+        }
+    }
 
-        assertEquals("CAD", quote.currency)
-        assertEquals(4_150L, quote.price)
+    @Test
+    fun `prices are rounded to the cent in decimal, not binary`() = runTest {
+        // 1.005 * 100 == 100.49999999999999 in floating point.
+        val (client, _) = mockYahooClient {
+            respondJson(yahooChartJson(price = "1.005", previousClose = "1.005", timestamps = listOf(86_400L), closes = listOf("1.005")))
+        }
+
+        val quote = client.getQuote("X").getOrThrow()
+        assertEquals(101L, quote.price)
+        assertEquals(101L, quote.previousClose)
+        assertEquals(101L, client.getPriceHistory("X", 1).getOrThrow().single().price)
+    }
+
+    @Test
+    fun `a cancelled request is cancelled, not a failed quote`() = runTest {
+        val (client, _) = mockYahooClient { kotlinx.coroutines.awaitCancellation() }
+        var returned = false
+        val job = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            client.getQuote("X")
+            returned = true
+        }
+
+        job.cancelAndJoin()
+
+        assertFalse(returned)
     }
 
     @Test

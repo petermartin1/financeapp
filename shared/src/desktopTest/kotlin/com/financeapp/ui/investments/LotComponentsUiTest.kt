@@ -320,6 +320,8 @@ class LotComponentsUiTest {
         )
 
         compose.onAllNodesWithContentDescription("Delete lot")[1].performClick()
+        assertEquals(emptyList(), calls, "asks first")
+        compose.onNodeWithText("Delete").performClick()
 
         assertEquals(listOf("delete 2"), calls)
     }
@@ -564,6 +566,29 @@ class LotComponentsUiTest {
         compose.onNodeWithText("Cancel").performClick()
 
         compose.onNodeWithText("Shares *").assertDoesNotExist()
+        assertEquals(emptyList(), calls)
+    }
+
+    @Test
+    fun aLotThatCostNothingCanBeSaved() {
+        var saved: Saved? = null
+        showEditor({ saved = it }, shares = "2", cost = "0.00")
+
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(0L, saved?.cost)
+        assertEquals(2.0, saved?.shares)
+    }
+
+    @Test
+    fun cancellingTheDeleteKeepsTheLot() {
+        showManager(listOf(LotAnalytics(lot(id = 1), null, null, null)))
+
+        compose.onNodeWithContentDescription("Delete lot").performClick()
+        assertEquals(emptyList(), calls)
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.onNodeWithText("Delete this lot?").assertDoesNotExist()
         assertEquals(emptyList(), calls)
     }
 }

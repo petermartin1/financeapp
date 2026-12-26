@@ -45,6 +45,7 @@ fun ScheduledScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var showForecast by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<ScheduledTransactionWithDetails?>(null) }
 
     Scaffold(
         topBar = {
@@ -146,12 +147,21 @@ fun ScheduledScreen(
                         ScheduledTransactionCard(
                             item = item,
                             onSkip = { viewModel.skipNextOccurrence(item.scheduled.id) },
-                            onDelete = { viewModel.deleteScheduledTransaction(item.scheduled.id) }
+                            onDelete = { deleting = item }
                         )
                     }
                 }
             }
         }
+    }
+
+    deleting?.let { item ->
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete this schedule?",
+            message = "Nothing more is entered from it. Transactions it already entered are kept.",
+            onConfirm = { viewModel.deleteScheduledTransaction(item.scheduled.id); deleting = null },
+            onDismiss = { deleting = null }
+        )
     }
 
     if (showAddDialog) {

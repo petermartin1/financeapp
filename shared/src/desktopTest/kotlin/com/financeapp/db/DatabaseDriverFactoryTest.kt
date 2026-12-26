@@ -454,4 +454,32 @@ class DatabaseDriverFactoryTest {
         val left = transaction(reopened) { Transactions.selectAll().map { it[Transactions.amount] }.sorted() }
         assertEquals(listOf(-20_000_000L, -7_00L, 500_000L), left)
     }
+
+    @Test
+    fun `an older database gets the snapshot and sale-time columns, unknown for existing rows`() {
+        val db = open()
+        val columns = listOf(
+            LotSales.tableName to "recorded_at",
+            com.financeapp.db.schema.HoldingSnapshots.tableName to "wash_adjustment",
+            com.financeapp.db.schema.PortfolioSnapshots.tableName to "unpriced_cost_basis"
+        )
+        transaction(db) {
+            com.financeapp.db.schema.PortfolioSnapshots.insert {
+                it[com.financeapp.db.schema.PortfolioSnapshots.date] = 0L
+                it[com.financeapp.db.schema.PortfolioSnapshots.totalValue] = 150L
+                it[com.financeapp.db.schema.PortfolioSnapshots.totalCostBasis] = 100L
+                it[com.financeapp.db.schema.PortfolioSnapshots.totalGainLoss] = 50L
+            }
+            columns.forEach { (table, column) -> exec("ALTER TABLE $table DROP COLUMN $column") }
+        }
+        assertTrue(columns.none { (table, column) -> column in db.columnNames(table) })
+
+        val reopened = open()
+        assertTrue(columns.all { (table, column) -> column in reopened.columnNames(table) })
+        val unpriced = transaction(reopened) {
+            com.financeapp.db.schema.PortfolioSnapshots.selectAll()
+                .map { it[com.financeapp.db.schema.PortfolioSnapshots.unpricedCostBasis] }
+        }
+        assertEquals(listOf<Long?>(null), unpriced)
+    }
 }

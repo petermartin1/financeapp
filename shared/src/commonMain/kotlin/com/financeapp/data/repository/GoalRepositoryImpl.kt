@@ -10,6 +10,7 @@ import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.GoalRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.reporting.computeNetWorth
+import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -53,7 +54,7 @@ class GoalRepositoryImpl(
             val now = nowMs()
             val timeZone = TimeZone.currentSystemDefault()
             val today = Instant.fromEpochMilliseconds(now).toLocalDateTime(timeZone).date
-            val (goals, closedAccountNames, trailingNet) = withContext(ioDispatcher) {
+            val (goals, closedAccountNames, contributions) = withContext(ioDispatcher) {
                 transaction(database) {
                     val goals = SavingsGoals.selectAll()
                         .orderBy(SavingsGoals.createdAt to SortOrder.ASC, SavingsGoals.id to SortOrder.ASC)
@@ -61,7 +62,7 @@ class GoalRepositoryImpl(
                     val closed = Accounts.select(Accounts.id, Accounts.name)
                         .where { Accounts.isActive eq false }
                         .associate { it[Accounts.id].value.toLong() to it[Accounts.name] }
-                    Triple(goals, closed, trailingNetDeposits(goals.mapNotNull { it.accountId }.distinct(), today))
+                    Triple(goals, closed, contributions(goals.mapNotNull { it.accountId }.distinct(), today))
                 }
             }
             goals.map { goal ->
@@ -81,7 +82,8 @@ class GoalRepositoryImpl(
                         deadlineMs = goal.deadlineMs,
                         nowMs = now,
                         timeZone = timeZone,
-                        trailingNetCents = linked?.let { trailingNet[it.account.id] ?: 0L }
+                        trailingNetCents = linked?.let { contributions[it.account.id]?.netCents ?: 0L },
+                        firstContribution = linked?.let { contributions[it.account.id]?.first }
                     ),
                     accountName = linked?.account?.name ?: closedName,
                     accountClosed = closedName != null
@@ -144,32 +146,41 @@ class GoalRepositoryImpl(
         goalsChanged.value += 1
     }
 
+    /** Net money added in the trailing window, and the day money was first added to the account. */
+    private class Contributions(val netCents: Long, val first: LocalDate?)
+
     /**
      * Net money added to each account in the trailing contribution window ending [today] (TODO 4.3).
-     * Investment trades (BUY/SELL rows) only move cash into or out of holdings, and an account's
+     * Cash the investments themselves moved ([INVESTMENT_CASH_TYPES]: trades, dividends, returned
+     * capital) isn't money the user added, and an account's
      * opening-balance row is its starting point, so neither counts as saving. Future-dated rows
      * haven't happened yet. Investment gains are not contributions either, so they're left out.
      */
-    private fun trailingNetDeposits(accountIds: List<Long>, today: LocalDate): Map<Long, Long> {
+    private fun contributions(accountIds: List<Long>, today: LocalDate): Map<Long, Contributions> {
         if (accountIds.isEmpty()) return emptyMap()
         val start = GoalProgressCalculator.contributionWindowStart(today)
-        val total = Transactions.amount.sum()
-        return Transactions.select(Transactions.accountId, total)
-            .where {
+        val contribution =
                 (Transactions.accountId inList accountIds.map { it.toInt() }) and
-                    (Transactions.date greater start.toStoredMillis()) and
                     (Transactions.date lessEq today.toStoredMillis()) and
-                    (Transactions.transactionType.isNull() or (Transactions.transactionType notInList TRADE_TYPES)) and
+                    (Transactions.transactionType.isNull() or (Transactions.transactionType notInList INVESTMENT_CASH_TYPES)) and
                     // Not the opening-balance row (null-safe: a NULL memo must not drop the row).
                     (Transactions.memo.isNull() or (Transactions.memo neq AccountRepositoryImpl.OPENING_BALANCE_MEMO) or
                         Transactions.categoryId.isNotNull() or Transactions.transferId.isNotNull())
-            }
+        val total = Transactions.amount.sum()
+        val net = Transactions.select(Transactions.accountId, total)
+            .where { contribution and (Transactions.date greater start.toStoredMillis()) }
             .groupBy(Transactions.accountId)
             .associate { it[Transactions.accountId].value.toLong() to (it[total] ?: 0L) }
+        val earliest = Transactions.date.min()
+        val first = Transactions.select(Transactions.accountId, earliest)
+            .where { contribution and (Transactions.amount greater 0L) }
+            .groupBy(Transactions.accountId)
+            .associate { it[Transactions.accountId].value.toLong() to it[earliest]?.toCalendarDate() }
+        return (net.keys + first.keys).associateWith { Contributions(net[it] ?: 0L, first[it]) }
     }
 
     private companion object {
-        val TRADE_TYPES = listOf("BUY", "SELL")
+        val INVESTMENT_CASH_TYPES = listOf("BUY", "SELL", "INCOME", "RETOFCAP")
     }
 
     private fun validate(name: String, targetAmountCents: Long) {

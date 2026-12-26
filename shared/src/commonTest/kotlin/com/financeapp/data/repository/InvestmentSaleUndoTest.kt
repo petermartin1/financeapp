@@ -308,4 +308,40 @@ class InvestmentSaleUndoTest {
         sales.forEach { assertEquals(creditId, it.cashTransactionId) }
         assertEquals(sales, repository.getSales(holdingId).first().sortedBy { it.acquiredDate })
     }
+
+    @Test
+    fun `a Sell credit moved to another account blocks the undo and nothing changes`() = runTest {
+        val (_, holdingId) = twoLots()
+        val other = database.insertAccountRow("Checking", "CHECKING")
+        val sale = repository.sellShares(holdingId, 5.0, 1_000_00L, day(2023, 3, 1), depositToCash = true).single()
+        transaction(database) {
+            Transactions.update({ Transactions.transactionType eq "SELL" }) { it[Transactions.accountId] = other.toInt() }
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { repository.undoSale(sale.id) }
+
+        assertTrue(error.message!!.contains("another account"), error.message)
+        assertEquals(15.0, repository.getHoldingById(holdingId)!!.shares, 1e-9)
+        assertEquals(1, sellRows().size)
+    }
+
+    @Test
+    fun `proceeds spread over many lots never go negative and add up`() = runTest {
+        val account = database.insertAccountRow()
+        val holdingId = repository.addHoldingPurchase(account, "VTI", null, 1.0, 1_00L, day(2020, 1, 1), null, null)
+        repeat(2) { repository.addHoldingPurchase(account, "VTI", null, 1.0, 1_00L, day(2020, 1, 2 + it), null, null) }
+        repository.addHoldingPurchase(account, "VTI", null, 0.01, 1_00L, day(2020, 1, 9), null, null)
+
+        val sales = repository.sellShares(holdingId, 3.01, 2L, day(2023, 3, 1))
+
+        assertEquals(2L, sales.sumOf { it.proceeds })
+        assertTrue(sales.all { it.proceeds >= 0L }, sales.map { it.proceeds }.toString())
+    }
+
+    @Test
+    fun `a purchase that cost nothing writes no cash row`() = runTest {
+        repository.addHoldingPurchase(database.insertAccountRow(), "GIFT", null, 1.0, 0L, day(2020, 1, 1), null, null, paidFromCash = true)
+
+        assertEquals(0L, allCashRowCount())
+    }
 }
