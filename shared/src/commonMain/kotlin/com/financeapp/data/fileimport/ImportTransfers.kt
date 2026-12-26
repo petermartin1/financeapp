@@ -237,6 +237,8 @@ internal fun claimRecordedTransferSides(accountId: Long, planned: List<PlannedRo
     for ((index, sideId) in claims) {
         Transactions.update({ Transactions.id eq sideId.toInt() }) {
             it[Transactions.importId] = planned[index].row.fitId
+            if (planned[index].row.isCleared) it[Transactions.isCleared] = true
+            if (planned[index].row.isReconciled) it[Transactions.isReconciled] = true
             it[Transactions.updatedAt] = nowMillis
         }
     }
@@ -244,10 +246,16 @@ internal fun claimRecordedTransferSides(accountId: Long, planned: List<PlannedRo
 }
 
 /**
+ * Types of the rows a brokerage account's trades and income write. They belong to their trade, so
+ * they are never the other side of a transfer; cash moved in or out of the account ("CASH") can be.
+ */
+private val TRADE_ROW_TYPES = setOf("BUY", "SELL", "INCOME", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT", "JOURNAL")
+
+/**
  * Links each of [inserted] to an entry already in the account it names, when one is there: not
  * linked to anything, the opposite amount, dated within [MATCH_WINDOW_DAYS] days, not split, and
  * uncategorized or in a transfer-type category (an income or expense entry is the user saying it
- * isn't this transfer). Closest dates pair first. The matched entry keeps its date and becomes
+ * isn't this transfer). A trade's cash row (see [TRADE_ROW_TYPES]) is never one. Closest dates pair first. The matched entry keeps its date and becomes
  * uncategorized like every transfer. Returns the ids of the rows linked. Call inside a DB transaction.
  */
 internal fun linkTransfersToExistingEntries(inserted: List<InsertedTransfer>, nowMillis: Long): Set<Long> {
@@ -256,7 +264,7 @@ internal fun linkTransfersToExistingEntries(inserted: List<InsertedTransfer>, no
     val entries = Transactions.selectAll().where {
         (Transactions.accountId inList inserted.map { it.transferTo.toInt() }.distinct()) and
             Transactions.transferId.isNull() and (Transactions.amount inList inserted.map { -it.row.amount }.distinct())
-    }.map {
+    }.filter { it[Transactions.transactionType] !in TRADE_ROW_TYPES }.map {
         Entry(it[Transactions.id].value.toLong(), it[Transactions.accountId].value.toLong(), it[Transactions.amount],
             it[Transactions.date].toCalendarDate(), it[Transactions.categoryId]?.value?.toLong())
     }

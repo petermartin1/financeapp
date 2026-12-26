@@ -220,4 +220,15 @@ class QifParserInvestmentTest {
         assertEquals(emptyList(), section.investmentTransactions)
         assertEquals(7, section.skippedRows)
     }
+
+    @Test
+    fun `a security name too long for a symbol gets a short, stable one of its own`() {
+        fun symbol(name: String) = QifParser().parseDetailed("!Type:Invst\nD01/05/2024\nNBuy\nY$name\nQ1\nT5.00\n^\n")
+            .getOrThrow().investmentTransactions.single().also { assertEquals(name, it.securityName) }.symbol!!
+        val index = symbol("Vanguard Total Stock Market Index")
+        assertEquals(20, index.length)
+        assertEquals(index, symbol("Vanguard Total Stock Market Index"))
+        assertEquals(false, index == symbol("Vanguard Total Stock Market ETF"))
+        assertEquals("Apple Inc", symbol("Apple Inc"))
+    }
 }

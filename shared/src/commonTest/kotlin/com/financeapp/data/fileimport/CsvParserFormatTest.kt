@@ -115,10 +115,42 @@ class CsvParserFormatTest {
     }
 
     @Test
-    fun `a memo column beyond the row's width skips the row`() {
+    fun `a memo column left off the end of the row reads as empty`() {
         val parsed = parser.parseDetailed("h\n01/02/2024,-1.00,A\n", config(memo = 5)).getOrThrow()
-        assertEquals(emptyList(), parsed.transactions)
-        assertEquals(1, parsed.skippedRows)
+        assertEquals(listOf("A" to null), parsed.transactions.map { it.name to it.memo })
+        assertEquals(0, parsed.skippedRows)
     }
 
+    @Test
+    fun `a quote inside an unquoted field is text and doesn't swallow the rows after it`() {
+        val parsed = parser.parseDetailed(
+            "h\n01/02/2024,-199.99,27\" MONITOR\n01/03/2024,-5.00,Coffee\n01/04/2024,-6.00,\"Shop, Inc\"\n", config()
+        ).getOrThrow()
+        assertEquals(listOf("27\" MONITOR", "Coffee", "Shop, Inc"), parsed.transactions.map { it.name })
+        assertEquals(0, parsed.skippedRows)
+    }
+
+    @Test
+    fun `an unescaped quote inside a quoted field doesn't swallow the rows after it`() {
+        val txns = parser.parse("h\n01/02/2024,-199.99,\"27\" MONITOR\"\n01/03/2024,-5.00,Coffee\n", config()).getOrThrow()
+        assertEquals(listOf(-19_999L, -500L), txns.map { it.amount })
+    }
+
+    @Test
+    fun `a quoted field after a space is still quoted`() {
+        val t = parser.parse("h\n01/02/2024, -1.00, \"Shop, Inc\"\n", config()).getOrThrow().single()
+        assertEquals("Shop, Inc", t.name)
+    }
+
+    @Test
+    fun `a credit column left off the end of the row reads as empty`() {
+        val t = parser.parse("h\nCleared,01/05/2024,STORE,42.00\n", TestCsvConfigs.CITI).getOrThrow().single()
+        assertEquals(-4200L, t.amount)
+    }
+
+    @Test
+    fun `a row with no amount column is still skipped`() {
+        val parsed = parser.parseDetailed("h\n01/02/2024\n", config()).getOrThrow()
+        assertEquals(1, parsed.skippedRows)
+    }
 }

@@ -18,7 +18,14 @@ data class ImportedTransaction(
      * The file's category text for the whole transaction (QIF `L` line, e.g. "Parent:Child"), as
      * written; resolved against the user's categories at import time. Null when the file has none.
      */
-    val category: String? = null
+    val category: String? = null,
+    /** The file names a payee (QIF `P`, OFX NAME); otherwise [name] is the memo or a placeholder. */
+    val payeeGiven: Boolean = false,
+    /** The file's cleared and reconciled marks (QIF `C`); a reconciled row is also cleared. */
+    val isCleared: Boolean = false,
+    val isReconciled: Boolean = false,
+    /** Ids older versions gave this row because they misread the file; only for finding duplicates. */
+    val legacyFitIds: List<String> = emptyList()
 ) {
     /**
      * A check has no meaningful payee in its imported name (banks send "CHECK", "CHECK 1234",
@@ -30,10 +37,13 @@ data class ImportedTransaction(
      * explicit signals (TRNTYPE=CHECK / a check number) we recognise check-like names — without
      * mistaking real merchants that merely contain the word "check" (Checkers, CheckFree,
      * check-card purchases). See [CheckHeuristics].
+     *
+     * A check number alone doesn't hide a payee the file names (a Quicken check to "Landlord"), and
+     * codes in that field (QIF "EFT", "DEP", "ATM") are not check numbers.
      */
     val isCheck: Boolean
         get() = type == TransactionType.CHECK ||
-            !checkNumber.isNullOrBlank() ||
+            (!payeeGiven && CheckHeuristics.isCheckNumber(checkNumber)) ||
             CheckHeuristics.isCheckName(name)
 
     /**
@@ -80,6 +90,12 @@ object CheckHeuristics {
     private val bareNumber = Regex("^#?\\d{1,7}$")
     private val digits = Regex("\\d+")
 
+    /** True for a number ("1042", "#1042"); false for a code such as "EFT", or for all zeros. */
+    fun isCheckNumber(value: String?): Boolean {
+        val number = value?.trim()?.removePrefix("#").orEmpty()
+        return number.isNotEmpty() && number.all { it.isDigit() } && number.any { it != '0' }
+    }
+
     fun isCheckName(name: String): Boolean {
         val n = name.trim()
         return n.isNotEmpty() &&
@@ -114,7 +130,7 @@ data class ImportResult(
     val transactions: List<ImportedTransaction>,
     val startDate: LocalDate?,
     val endDate: LocalDate?,
-    /** STMTTRN blocks that couldn't be read (missing FITID/date/amount, or an unparseable amount). */
+    /** STMTTRN blocks that couldn't be read (missing date/amount, or an unparseable amount). */
     val skippedTransactions: Int = 0
 )
 

@@ -4,6 +4,11 @@ import kotlinx.datetime.LocalDate
 
 private const val BYTE_ORDER_MARK = '\uFEFF'
 
+/** Older versions dropped a quote inside an unquoted field, and misread Windows-1252 accents. */
+private val OLD_READINGS: List<(String) -> String> = listOf(
+    { it.replace("\"", "") }, ::misreadAsUtf8, { misreadAsUtf8(it.replace("\"", "")) }
+)
+
 class CsvParser {
 
     fun parse(
@@ -11,7 +16,7 @@ class CsvParser {
         config: CsvImportConfig
     ): Result<List<ImportedTransaction>> = parseDetailed(content, config).map { it.transactions }
 
-    /** Like [parse], but also reports how many data rows couldn't be read (bad date/amount, too few columns). */
+    /** Like [parse], but also reports how many data rows couldn't be read (bad or missing date/amount). */
     fun parseDetailed(content: String, config: CsvImportConfig): Result<ParsedImport> {
         return try {
             // Tokenize the whole document so quoted fields may contain commas and newlines
@@ -27,25 +32,17 @@ class CsvParser {
 
             val raw = dataRows.mapNotNull { columns -> parseRow(columns, config) }
 
-            Result.success(ParsedImport(raw.withStableFitIds("CSV"), skippedRows = dataRows.size - raw.size))
+            Result.success(ParsedImport(raw.withStableFitIds("CSV", OLD_READINGS), skippedRows = dataRows.size - raw.size))
         } catch (e: Exception) {
             Result.failure(ImportError.ParseError("Couldn't read this CSV file. ${com.financeapp.ui.error.ErrorMessages.describe(e, "Check that it has a header row and consistent columns, then try again.")}"))
         }
     }
 
     private fun parseRow(columns: List<String>, config: CsvImportConfig): RawImported? {
-        if (columns.size <= maxOf(
-                config.dateColumn,
-                config.amountColumn,
-                config.descriptionColumn,
-                config.memoColumn ?: -1
-            )) {
-            return null
-        }
-
-        val dateStr = columns.getOrNull(config.dateColumn) ?: return null
-        val amountStr = columns.getOrNull(config.amountColumn) ?: return null
-        val description = columns.getOrNull(config.descriptionColumn) ?: return null
+        // Some banks leave empty columns off the end of a row, so a missing one reads as empty.
+        val dateStr = columns.getOrNull(config.dateColumn).orEmpty()
+        val amountStr = columns.getOrNull(config.amountColumn).orEmpty()
+        val description = columns.getOrNull(config.descriptionColumn).orEmpty()
         val memo = config.memoColumn?.let { columns.getOrNull(it) }
 
         val date = parseDate(dateStr, config.dateFormat) ?: return null
@@ -71,7 +68,8 @@ class CsvParser {
 
     /**
      * Splits the CSV document into rows of fields, honoring quoted fields that contain commas,
-     * escaped quotes (""), and embedded newlines. Fully-empty rows are dropped, as is a leading
+     * escaped quotes (""), and embedded newlines. Only a quote that starts a field quotes it; any other
+     * is text (27" MONITOR). Fully-empty rows are dropped, as is a leading
      * byte-order mark. With [limit], stops once that many non-empty rows have been read.
      */
     fun readRows(content: String, limit: Int = Int.MAX_VALUE): List<List<String>> {
@@ -79,11 +77,13 @@ class CsvParser {
         var currentRow = mutableListOf<String>()
         val field = StringBuilder()
         var inQuotes = false
+        var fieldStarted = false
         var i = 0
 
         fun endField() {
             currentRow.add(field.toString().trim())
             field.clear()
+            fieldStarted = false
         }
         fun endRow() {
             endField()
@@ -105,11 +105,17 @@ class CsvParser {
                     char == '"' -> inQuotes = false
                     else -> field.append(char) // commas and newlines are literal inside quotes
                 }
-                char == '"' -> inQuotes = true
+                char == '"' && !fieldStarted -> {
+                    inQuotes = true
+                    fieldStarted = true
+                }
                 char == ',' -> endField()
                 char == '\n' -> endRow()
                 char == '\r' -> { /* part of CRLF; row break handled by \n */ }
-                else -> field.append(char)
+                else -> {
+                    field.append(char)
+                    if (!char.isWhitespace()) fieldStarted = true
+                }
             }
             i++
         }

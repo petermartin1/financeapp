@@ -254,4 +254,15 @@ class OfxParserInvestmentTest {
         assertEquals(emptyList(), s.transactions)
         assertEquals(3, s.skippedTransactions)
     }
+
+    @Test
+    fun `a security id too long for a symbol gets the same short symbol in a trade and a journal row`() {
+        val id = "LONG-SECURITY-IDENTIFIER-0001"
+        val rows = parser.parseInvestmentStatements(statement(
+            buy("B1", "20240110", id, "1", "1.00", "-1.00") + journalSec("J1", "20240111", id, "MARGIN", "CASH", "5")
+        )).getOrThrow().single().transactions
+
+        assertEquals(1, rows.map { it.symbol }.distinct().size)
+        assertTrue(rows.all { it.symbol!!.length <= 20 }, rows.toString())
+    }
 }

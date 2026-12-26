@@ -156,4 +156,40 @@ class QifParserRecordTest {
             parse(content).transactions.map { it.fitId }
         )
     }
+
+    @Test
+    fun `section headers are recognised whatever their capital letters`() {
+        assertEquals(listOf("Shop"), parse("!type:bank\nD03/01/2024\nT-5.00\nPShop\n^\n").transactions.map { it.name })
+        assertEquals(emptyList(), parse("!TYPE:CAT\nNGroceries\nT5.00\n^\n").transactions)
+        assertEquals(1, parse("!TYPE:INVST\nD03/01/2024\nNBuy\nYAAPL\nQ1\nT5.00\n^\n").investmentTransactions.size)
+    }
+
+    @Test
+    fun `a byte-order mark doesn't hide the first section`() {
+        val parsed = parse("\uFEFF!Type:Invst\nD03/01/2024\nNBuy\nYAAPL\nQ1\nT5.00\n^\n")
+        assertEquals(1, parsed.investmentTransactions.size)
+    }
+
+    @Test
+    fun `an empty payee line counts as no payee, and the import id stays what it was`() {
+        val t = parse("!Type:Bank\nD03/01/2024\nT-5.00\nP\nMBank fee\n^\n").transactions.single()
+        assertEquals("Bank fee", t.name)
+        assertEquals(ImportFitId.generate("QIF", LocalDate(2024, 3, 1), -500, "", "Bank fee", 0), t.fitId)
+    }
+
+    @Test
+    fun `codes in the number field are not check numbers`() {
+        val txns = parse(
+            listOf("EFT", "DEP", "ATM").joinToString("", "!Type:Bank\n") { "D03/01/2024\nT-5.00\nN$it\nPElectric Co\n^\n" }
+        ).transactions
+        assertEquals(listOf(false, false, false), txns.map { it.isCheck })
+    }
+
+    @Test
+    fun `a numbered check keeps the payee the file gives, but not a made-up one`() {
+        fun check(line: String) = parse("!Type:Bank\nD03/01/2024\nT-5.00\nN1001\n$line^\n").transactions.single()
+        assertEquals(false, check("PElectric Co\n").isCheck)
+        assertEquals(true, check("").isCheck)
+        assertEquals(true, check("PCHECK 1001\n").isCheck)
+    }
 }
