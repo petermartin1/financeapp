@@ -87,6 +87,8 @@ tasks.withType<Test>().configureEach {
     // Those databases are never closed, so a single JVM running the whole suite fills even 2 GB
     // (about 1,700 databases by the end). A fresh test JVM every 100 classes caps the build-up.
     forkEvery = 100
+    // Several test JVMs at once (each may use the 2 GB above), leaving most cores and memory free.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 3).coerceIn(1, 4)
     // TODO 7.1: the large-ledger timing test is opt-in (-Pperf), so the normal suite stays fast.
     systemProperty("financeapp.perf", if (project.hasProperty("perf")) "true" else "false")
 }
