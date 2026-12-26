@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import androidx.compose.ui.test.assertIsEnabled
 import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
@@ -200,8 +201,11 @@ class InvestmentScreenUiTest {
         compose.onNodeWithText("Add").assertIsNotEnabled()
 
         compose.onNodeWithText("abc").performTextReplacement("2")
-        compose.onNodeWithText("100").performTextReplacement("0")
+        compose.onNodeWithText("100").performTextReplacement("-1")
         compose.onNodeWithText("Add").assertIsNotEnabled()
+        // Gifted shares can have cost nothing.
+        compose.onNodeWithText("-1").performTextReplacement("0")
+        compose.onNodeWithText("Add").assertIsEnabled()
     }
 
     @Test
@@ -259,6 +263,9 @@ class InvestmentScreenUiTest {
 
         openMenuItem("Edit")
         compose.onNodeWithText("Delete Holding").performClick()
+        compose.onNodeWithText("Delete VTI?").assertExists()
+        assertEquals(1, runBlocking { env.investments.getAllHoldings().size }, "asks first")
+        compose.onNodeWithText("Delete").performClick()
 
         waitFor { env.investments.getAllHoldings().isEmpty() }
         waitForText("No holdings yet. Tap + to add one.")
@@ -382,6 +389,7 @@ class InvestmentScreenUiTest {
         compose.onNodeWithText("Manage Lots").performClick()
         waitForText("+$200.00 +20.00%")
         compose.onNodeWithContentDescription("Delete lot").performClick()
+        compose.onNodeWithText("Delete").performClick()
 
         waitFor { env.investments.getLots(id).first().isEmpty() }
         assertEquals(0L, runBlocking { env.investments.getHoldingById(id)!!.costBasis })

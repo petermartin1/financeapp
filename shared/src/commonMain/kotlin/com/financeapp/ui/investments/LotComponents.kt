@@ -71,6 +71,7 @@ fun ManageLotsDialog(
     var undoing by remember { mutableStateOf<LotSale?>(null) }
     val undoAction: ((LotSale) -> Unit)? = onUndoSale?.let { { sale: LotSale -> undoing = sale } }
     var editingLot by remember { mutableStateOf<HoldingLot?>(null) }
+    var deletingLot by remember { mutableStateOf<HoldingLot?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -100,7 +101,7 @@ fun ManageLotsDialog(
                                     editingLot = analytic.lot
                                     showEditor = true
                                 },
-                                onDelete = { onDeleteLot(analytic.lot.id) }
+                                onDelete = { deletingLot = analytic.lot }
                             )
                         }
                         if (sales.isNotEmpty()) {
@@ -154,6 +155,16 @@ fun ManageLotsDialog(
             }
         }
     )
+
+    deletingLot?.let { lot ->
+        ConfirmDeleteDialog(
+            title = "Delete this lot?",
+            message = "The ${formatHoldingShares(lot.shares)} shares of ${holding.symbol} bought ${formatLotDate(lot.acquiredDate)} " +
+                "are removed from the holding. This can't be undone. If you sold them, use Sell Shares instead.",
+            onConfirm = { onDeleteLot(lot.id); deletingLot = null },
+            onDismiss = { deletingLot = null }
+        )
+    }
 
     val undoTarget = undoing
     if (undoTarget != null && onUndoSale != null) {

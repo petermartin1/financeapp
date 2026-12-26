@@ -59,6 +59,7 @@ fun InvestmentScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedHolding by remember { mutableStateOf<HoldingWithPrice?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var confirmDeleteHolding by remember { mutableStateOf(false) }
     var showPriceDialog by remember { mutableStateOf(false) }
     var showLotsDialog by remember { mutableStateOf(false) }
 
@@ -224,14 +225,25 @@ fun InvestmentScreen(
                 viewModel.updateHolding(updated)
                 showEditDialog = false
             },
-            onDelete = {
-                viewModel.deleteHolding(selectedHolding!!.holding.id)
-                showEditDialog = false
-            },
+            onDelete = { confirmDeleteHolding = true },
             onManageLots = {
                 showEditDialog = false
                 showLotsDialog = true
             }
+        )
+    }
+
+    if (confirmDeleteHolding && selectedHolding != null) {
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete ${selectedHolding!!.holding.symbol}?",
+            message = "Its purchase lots, dividends and performance history are deleted. This can't be undone. " +
+                "Recorded sales and the account's transactions are kept.",
+            onConfirm = {
+                viewModel.deleteHolding(selectedHolding!!.holding.id)
+                confirmDeleteHolding = false
+                showEditDialog = false
+            },
+            onDismiss = { confirmDeleteHolding = false }
         )
     }
 

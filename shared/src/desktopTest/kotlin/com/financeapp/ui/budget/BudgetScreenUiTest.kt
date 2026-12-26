@@ -281,6 +281,9 @@ class BudgetScreenUiTest {
 
         compose.onNodeWithContentDescription("Delete").performClick()
         compose.waitForIdle()
+        kotlin.test.assertNotNull(savedBudget(), "asks first")
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitForIdle()
 
         assertNull(savedBudget())
         compose.onNodeWithText("No budgets set").assertExists()

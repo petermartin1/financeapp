@@ -34,6 +34,8 @@ fun BudgetScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var deletingBudget by remember { mutableStateOf<BudgetWithSpending?>(null) }
+    var deletingAnnual by remember { mutableStateOf<AnnualBudgetProgress?>(null) }
     var availableCategories by remember { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
 
     LaunchedEffect(showAddDialog) {
@@ -207,7 +209,7 @@ fun BudgetScreen(
                         BudgetCard(
                             item = budgetItem,
                             monthElapsedPercent = uiState.monthElapsedPercent,
-                            onDelete = { viewModel.deleteBudget(budgetItem.budget.id) },
+                            onDelete = { deletingBudget = budgetItem },
                             onRolloverChange = { viewModel.setRollover(budgetItem.budget.id, it) }
                         )
                     }
@@ -225,13 +227,31 @@ fun BudgetScreen(
                         items(uiState.annualBudgets) { progress ->
                             AnnualBudgetCard(
                                 progress = progress,
-                                onDelete = { viewModel.deleteAnnualBudget(progress.item.budget.id) }
+                                onDelete = { deletingAnnual = progress }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    deletingBudget?.let { item ->
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete the ${item.categoryName} budget?",
+            message = "Its amount for this month is removed. Your transactions are kept.",
+            onConfirm = { viewModel.deleteBudget(item.budget.id); deletingBudget = null },
+            onDismiss = { deletingBudget = null }
+        )
+    }
+
+    deletingAnnual?.let { progress ->
+        com.financeapp.ui.components.ConfirmDeleteDialog(
+            title = "Delete the ${progress.item.categoryName} annual budget?",
+            message = "Its amount for the whole year is removed. Your transactions are kept.",
+            onConfirm = { viewModel.deleteAnnualBudget(progress.item.budget.id); deletingAnnual = null },
+            onDismiss = { deletingAnnual = null }
+        )
     }
 
     if (showAddDialog) {

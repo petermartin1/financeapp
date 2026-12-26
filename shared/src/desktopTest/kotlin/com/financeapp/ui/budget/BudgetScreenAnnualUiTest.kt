@@ -128,6 +128,9 @@ class BudgetScreenAnnualUiTest {
         show()
         compose.onNodeWithContentDescription("Delete annual budget").performClick()
         compose.waitForIdle()
+        kotlin.test.assertNotNull(runBlocking { budgets.getAnnualBudget(gifts, 2024) }, "asks first")
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitForIdle()
 
         assertNull(runBlocking { budgets.getAnnualBudget(gifts, 2024) })
         compose.onNodeWithText("No budgets set").assertExists()
