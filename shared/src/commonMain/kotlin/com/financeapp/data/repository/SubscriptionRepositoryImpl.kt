@@ -7,6 +7,7 @@ import com.financeapp.domain.model.ScheduledTransaction
 import com.financeapp.domain.model.SubscriptionOrigin
 import com.financeapp.domain.model.SubscriptionStatus
 import com.financeapp.domain.model.TransactionFrequency
+import com.financeapp.domain.model.isNearUsualAmount
 import com.financeapp.domain.recurrence.nextRecurrenceDate
 import com.financeapp.domain.repository.ScheduledTransactionRepository
 import com.financeapp.domain.repository.SubscriptionRepository
@@ -113,6 +114,7 @@ class SubscriptionRepositoryImpl(
 
     override suspend fun confirm(id: Long) = setStatus(id, SubscriptionStatus.CONFIRMED)
     override suspend fun dismiss(id: Long) = setStatus(id, SubscriptionStatus.DISMISSED)
+    override suspend fun restore(id: Long) = setStatus(id, SubscriptionStatus.CANDIDATE)
 
     private suspend fun setStatus(id: Long, status: SubscriptionStatus) = withContext(ioDispatcher) {
         transaction(database) {
@@ -161,10 +163,12 @@ class SubscriptionRepositoryImpl(
             ?: return@withContext                                   // bridge requires a payee
         if (row[DetectedSubscriptions.scheduledTransactionId] != null) return@withContext  // already bridged
 
-        // Most recent matching transaction supplies account + category.
-        val recent = loadSourcesFull()
-            .filter { it.transaction.payeeId == payeeId }
-            .maxByOrNull { it.transaction.date.toEpochDays() } ?: return@withContext
+        // The latest charge of about the usual amount supplies account + category; a refund, a
+        // transfer or another purchase at the same store may be in the wrong ones.
+        val charges = loadSourcesFull().map { it.transaction }
+            .filter { it.payeeId == payeeId && it.amount < 0 && it.transferId == null }
+        val recent = charges.filter { isNearUsualAmount(-it.amount, row[DetectedSubscriptions.medianAmount]) }.ifEmpty { charges }
+            .maxByOrNull { it.date.toEpochDays() } ?: return@withContext
 
         // A stale subscription's nextExpectedDate can be months in the past; starting the schedule
         // there would make "Enter due" post every missed occurrence. Roll it forward to the first
@@ -179,9 +183,9 @@ class SubscriptionRepositoryImpl(
         val newId = scheduledTransactionRepository.insertScheduledTransaction(
             ScheduledTransaction(
                 id = 0,
-                accountId = recent.transaction.accountId,
+                accountId = recent.accountId,
                 payeeId = payeeId,
-                categoryId = recent.transaction.categoryId,
+                categoryId = recent.categoryId,
                 amount = -row[DetectedSubscriptions.medianAmount],
                 memo = "Detected subscription",
                 frequency = frequency,

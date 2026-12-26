@@ -14,6 +14,9 @@ interface SubscriptionRepository {
 
     suspend fun dismiss(id: Long)
 
+    /** Undoes [dismiss]: the subscription is undecided again, to be confirmed or dismissed. */
+    suspend fun restore(id: Long)
+
     /**
      * Manual escape hatch for a subscription the detector missed. Builds a row from [payeeId]'s
      * outflow history (best-guess cadence, MONTHLY fallback) and upserts it as CONFIRMED/MANUAL,

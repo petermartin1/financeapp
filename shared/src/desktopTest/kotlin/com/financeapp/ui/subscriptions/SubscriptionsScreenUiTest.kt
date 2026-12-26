@@ -274,4 +274,23 @@ class SubscriptionsScreenUiTest {
 
         compose.onNodeWithText("Track as a scheduled transaction?").assertDoesNotExist()
     }
+
+    @Test
+    fun `a subscription confirmed by mistake can be dismissed, and a dismissed one restored`() {
+        val id = seed(1_599, name = "Grocer", status = SubscriptionStatus.CONFIRMED)
+        show()
+
+        compose.onNodeWithText("Dismiss").performClick()
+        compose.waitForIdle()
+        assertEquals(SubscriptionStatus.DISMISSED, subs().single { it.id == id }.status)
+        compose.onNodeWithText("Grocer").assertDoesNotExist()
+
+        compose.onNodeWithText("Show dismissed").performClick()
+        compose.onNodeWithText("0 subscriptions").assertExists()
+        compose.onNodeWithText("Dismiss").assertDoesNotExist()
+        compose.onNodeWithText("Restore").performClick()
+        compose.waitForIdle()
+        assertEquals(SubscriptionStatus.CANDIDATE, subs().single { it.id == id }.status)
+        compose.onNodeWithText("Confirm").assertExists()
+    }
 }

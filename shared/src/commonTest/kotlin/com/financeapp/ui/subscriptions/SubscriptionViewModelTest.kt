@@ -45,6 +45,7 @@ class SubscriptionViewModelTest {
         override suspend fun rescan() {}
         override suspend fun confirm(id: Long) { confirmed = id }
         override suspend fun dismiss(id: Long) {}
+        override suspend fun restore(id: Long) {}
         override suspend fun markPayeeAsSubscription(payeeId: Long) { markedPayee = payeeId }
         override suspend fun createScheduledFromSubscription(id: Long) { bridged = id }
         override fun notifySubscriptionsChanged() {}

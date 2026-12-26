@@ -63,6 +63,9 @@ class SubscriptionViewModel(
 
     fun dismiss(id: Long) = launchAction { repository.dismiss(id) }
 
+    /** Brings a dismissed subscription back as undecided. */
+    fun restore(id: Long) = launchAction { repository.restore(id) }
+
     /** Accept the bridge offer: create the linked schedule and clear the prompt. */
     fun addScheduledForPending() {
         val pending = _uiState.value.pendingBridge ?: return

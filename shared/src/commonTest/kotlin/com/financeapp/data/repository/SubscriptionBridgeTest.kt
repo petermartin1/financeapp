@@ -118,4 +118,25 @@ class SubscriptionBridgeTest {
         val schedule = scheduled.getAllScheduledTransactions().first().single().scheduled
         assertTrue(schedule.nextDate >= today, "schedule starts ${schedule.nextDate}, before today $today")
     }
+
+    @Test
+    fun `a refund, a transfer or an unrelated purchase doesn't decide the schedule's account and category`() = runBlocking<Unit> {
+        val card = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Card"))
+        val other = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Other card"))
+        val categories = CategoryRepositoryImpl(database, dispatcher)
+        val streaming = categories.insertCategory(TestDataFactory.createTestCategory(name = "Streaming", type = CategoryType.EXPENSE))
+        val income = categories.insertCategory(TestDataFactory.createTestCategory(name = "Other Income", type = CategoryType.INCOME))
+        val netflix = payees.insertPayee(Payee(name = "Netflix"))
+        listOf(8, 9, 10).forEach { m -> charge(card, netflix, LocalDate(2026, m, 12), -1_599, categoryId = streaming) }
+        subscriptions.rescan()
+        charge(other, netflix, LocalDate(2026, 10, 14), 1_599, categoryId = income)
+        charge(other, netflix, LocalDate(2026, 10, 16), -9_000, categoryId = income)
+        val sub = subscriptions.getSubscriptions().first().single()
+
+        subscriptions.createScheduledFromSubscription(sub.id)
+
+        val schedule = scheduled.getAllScheduledTransactions().first().single().scheduled
+        assertEquals(card, schedule.accountId)
+        assertEquals(streaming, schedule.categoryId)
+    }
 }
