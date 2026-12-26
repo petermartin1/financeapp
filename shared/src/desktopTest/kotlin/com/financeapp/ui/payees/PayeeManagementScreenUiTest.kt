@@ -1,5 +1,7 @@
 package com.financeapp.ui.payees
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import com.financeapp.ui.UI_WAIT_MS
 import com.financeapp.test.setTestMain
 import com.financeapp.test.resetTestMain
@@ -297,5 +299,24 @@ class PayeeManagementScreenUiTest {
         compose.onNodeWithContentDescription("Back").performClick()
 
         assertTrue(back == 1)
+    }
+
+    @Test
+    fun `coming back to the screen shows the search that is still filtering the list`() {
+        runBlocking { payees.insertPayee(Payee(name = "Shell")); payees.insertPayee(Payee(name = "Target")) }
+        var open by androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent { MaterialTheme { if (open) PayeeManagementScreen(vm, onBack = {}) } }
+        waitForText("Target")
+        compose.onNode(hasSetTextAction()).performTextInput("shell")
+        compose.waitForIdle()
+        open = false
+        compose.waitForIdle()
+        open = true
+        waitForText("Shell")
+
+        compose.onNode(hasSetTextAction()).assert(hasText("shell"))
+        compose.onNodeWithText("Target").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        waitForText("Target")
     }
 }
