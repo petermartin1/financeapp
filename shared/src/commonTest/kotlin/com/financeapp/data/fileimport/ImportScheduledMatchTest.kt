@@ -1,15 +1,20 @@
 package com.financeapp.data.fileimport
 
+import com.financeapp.data.repository.LoanRepositoryImpl
+import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
+import com.financeapp.domain.model.LoanTerms
 import com.financeapp.domain.model.Payee
 import com.financeapp.domain.model.PayeeMapping
+import com.financeapp.domain.model.SplitItem
 import com.financeapp.domain.model.Transaction
 import com.financeapp.test.ImportTestStack
 import com.financeapp.test.TestDataFactory
 import com.financeapp.test.createTestDatabase
 import com.financeapp.test.storedTransactions
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -174,5 +179,90 @@ class ImportScheduledMatchTest {
 
         assertEquals(1, second.imported)
         assertEquals(2, stack.database.storedTransactions().size)
+    }
+
+    @Test
+    fun `a split entry's lines follow the bank's amount`() = runTest {
+        val acct = account()
+        val power = stack.payeeRepository.insertPayee(Payee(name = "POWER CO"))
+        val posted = schedulePosted(acct, power, -100_00, LocalDate(2024, 1, 10))
+        stack.tagRepository.setSplitsForTransaction(posted, listOf(
+            SplitItem(transactionId = posted, categoryId = rentCategory(), amount = -60_00),
+            SplitItem(transactionId = posted, categoryId = null, amount = -40_00)
+        ))
+
+        val summary = repo.importOfxFile(ofx(trn("B1", "-104.21", "POWER CO", "20240112")), acct).getOrThrow()
+
+        assertEquals(1, summary.matchedScheduled)
+        assertEquals(listOf(-104_21L), stack.database.storedTransactions().map { it.amount })
+        // 60/40 of 104.21, with the odd cent on the largest line.
+        assertEquals(listOf(-62_53L, -41_68L), stack.tagRepository.getSplitsForTransaction(posted).map { it.amount })
+    }
+
+    @Test
+    fun `a reconciled entry takes the bank row's id but keeps its date and amount`() = runTest {
+        val acct = account()
+        val landlord = stack.payeeRepository.insertPayee(Payee(name = "LANDLORD"))
+        val posted = schedulePosted(acct, landlord, -4_000_00, LocalDate(2024, 1, 1))
+        stack.transactionRepository.markTransactionReconciled(posted, true)
+
+        repo.importOfxFile(ofx(trn("BANK1", "-4000.00", "LANDLORD", "20240105")), acct).getOrThrow()
+
+        val row = stack.database.storedTransactions().single()
+        assertEquals("BANK1", row.importId, "the payment isn't recorded twice")
+        val stored = stack.transactionRepository.getTransactionById(posted)!!
+        assertEquals(LocalDate(2024, 1, 1), stored.date)
+        assertEquals(true, stored.isReconciled)
+    }
+
+    @Test
+    fun `a reconciled entry is never given another amount`() = runTest {
+        val acct = account()
+        val power = stack.payeeRepository.insertPayee(Payee(name = "POWER CO"))
+        val posted = schedulePosted(acct, power, -100_00, LocalDate(2024, 1, 10))
+        stack.transactionRepository.markTransactionReconciled(posted, true)
+
+        val summary = repo.importOfxFile(ofx(trn("B1", "-104.20", "POWER CO", "20240112")), acct).getOrThrow()
+
+        assertEquals(1, summary.imported)
+        assertEquals(-100_00L, stack.transactionRepository.getTransactionById(posted)!!.amount)
+    }
+
+    /** A 1,649.10 loan payment (450.00 of it escrow) as "Enter due" records it; returns (checking, loan). */
+    private suspend fun postedLoanPayment(date: LocalDate): Pair<Long, Long> {
+        val acct = account()
+        val loan = stack.accountRepository.insertAccountWithOpeningBalance(
+            TestDataFactory.createTestAccount(name = "Mortgage", type = AccountType.LOAN), -200_000_00, LocalDate(2023, 1, 1)
+        )
+        val loans = LoanRepositoryImpl(stack.database, dispatcher)
+        loans.saveTerms(LoanTerms(loan, 6_000, 1_199_10L, 1, escrowCents = 450_00))
+        loans.recordScheduledPayment(loan, acct, date, "SCHEDULED_9_1")
+        return acct to loan
+    }
+
+    @Test
+    fun `the bank's debit for a loan payment already posted is merged into it`() = runTest {
+        val (acct, loan) = postedLoanPayment(LocalDate(2024, 1, 1))
+        val before = stack.accountRepository.getAccountBalance(loan)
+
+        val summary = repo.importOfxFile(ofx(trn("BANK1", "-1649.10", "HOME LENDER", "20240103")), acct).getOrThrow()
+
+        assertEquals(1, summary.matchedScheduled)
+        val leg = stack.database.storedTransactions().single { it.accountId == acct }
+        assertEquals("BANK1", leg.importId)
+        assertEquals(before, stack.accountRepository.getAccountBalance(loan))
+        val loanDates = stack.transactionRepository.getTransactionsByAccount(loan).first().filter { it.amount != -200_000_00L }.map { it.date }
+        assertEquals(setOf(LocalDate(2024, 1, 3)), loanDates.toSet(), "both sides and the interest keep one date")
+    }
+
+    @Test
+    fun `a bank debit of another amount is not taken for the loan payment`() = runTest {
+        val (acct, _) = postedLoanPayment(LocalDate(2024, 1, 1))
+
+        val summary = repo.importOfxFile(ofx(trn("BANK1", "-1650.00", "HARDWARE", "20240102")), acct).getOrThrow()
+
+        assertEquals(1, summary.imported)
+        assertEquals(setOf(-1_649_10L, -1_650_00L),
+            stack.database.storedTransactions().filter { it.accountId == acct }.map { it.amount }.toSet())
     }
 }

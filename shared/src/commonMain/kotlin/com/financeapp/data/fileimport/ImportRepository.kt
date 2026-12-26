@@ -3,6 +3,7 @@ package com.financeapp.data.fileimport
 import com.financeapp.data.repository.payeeNameKey
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
+import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.PayeeAliases
 import com.financeapp.db.schema.SplitItems
@@ -12,6 +13,7 @@ import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.categorize.CategoryPredictionService
 import com.financeapp.domain.categorize.PredictionInput
 import com.financeapp.domain.matching.PayeeMatcher
+import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.Category
 import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.MatchType
@@ -674,38 +676,55 @@ private fun insertImportedSplits(txnId: Long, importedTxn: ImportedTransaction, 
  * Pairs incoming bank rows with entries already posted by "Enter due" (import id SCHEDULED_…) in
  * [accountId] that no bank row has claimed yet: same payee, same direction, amount within
  * [MATCH_AMOUNT_TOLERANCE] and date within [MATCH_WINDOW_DAYS] days, the same rule the schedule
- * catch-up uses in the other direction. Closest dates pair first; each entry and each row pairs at
- * most once. Rows with no payee (checks) or with split lines never match. Returns row index ->
- * matched entry. Call inside a DB transaction. (TODO 0.3)
+ * catch-up uses in the other direction. A reconciled entry or one side of a transfer can't take a
+ * new amount, so it needs the exact one. A posted loan payment has no payee, so the exact amount is
+ * enough. Closest dates pair first, entries matched by payee before loan payments; each entry and
+ * each row pairs at most once. Otherwise rows with no payee (checks) never match, nor do rows with
+ * split lines. Returns row index -> matched entry. Call inside a DB transaction. (TODO 0.3)
  */
 private fun matchSchedulePostedEntries(
     accountId: Long,
     rows: List<ImportedTransaction>,
     payeeOf: (Int, ImportedTransaction) -> Long?
 ): Map<Int, SchedulePosted> {
-    val posted = Transactions.selectAll().where {
+    val postedRows = Transactions.selectAll().where {
         (Transactions.accountId eq accountId.toInt()) and (Transactions.importId like "$SCHEDULED_IMPORT_ID_PREFIX%")
-    }.map {
+    }.toList()
+    if (postedRows.isEmpty()) return emptyMap()
+    val loanNames = Accounts.selectAll().where { Accounts.type eq AccountType.LOAN.name }
+        .associate { it[Accounts.id].value to it[Accounts.name] }
+    val posted = postedRows.map {
+        val transferId = it[Transactions.transferId]?.value
+        val otherAccount = transferId?.let { other ->
+            Transactions.select(Transactions.accountId).where { Transactions.id eq other }.singleOrNull()?.get(Transactions.accountId)?.value
+        }
         SchedulePosted(
             id = it[Transactions.id].value.toLong(),
             payeeId = it[Transactions.payeeId]?.value?.toLong(),
             amount = it[Transactions.amount],
-            date = it[Transactions.date].toCalendarDate()
+            date = it[Transactions.date].toCalendarDate(),
+            isReconciled = it[Transactions.isReconciled],
+            transferId = transferId,
+            loanName = otherAccount?.let(loanNames::get)
         )
     }
-    if (posted.isEmpty()) return emptyMap()
 
     val pairs = rows.withIndex().flatMap { (index, row) ->
+        if (row.splits.isNotEmpty()) return@flatMap emptyList()
         val payeeId = payeeOf(index, row)
-        if (payeeId == null || row.splits.isNotEmpty()) return@flatMap emptyList()
+        // A row that names an account is a transfer to it, so only that loan's payment can be this row.
+        val namedAccount = transferAccountName(row.category)
         val rowDay = row.date.toEpochDays().toLong()
         posted.filter { entry ->
-            entry.payeeId == payeeId &&
+            val difference = abs(abs(row.amount) - abs(entry.amount))
+            val samePayee = payeeId != null && entry.payeeId == payeeId
+            val sameLoan = entry.loanName != null && (namedAccount == null || namedAccount.equals(entry.loanName, ignoreCase = true))
+            (samePayee || sameLoan) &&
                 (entry.amount < 0) == (row.amount < 0) &&
-                abs(abs(row.amount) - abs(entry.amount)) <= abs(entry.amount) * MATCH_AMOUNT_TOLERANCE &&
+                (if (entry.hasFixedAmount) difference == 0L else difference <= abs(entry.amount) * MATCH_AMOUNT_TOLERANCE) &&
                 abs(rowDay - entry.epochDay) <= MATCH_WINDOW_DAYS
         }.map { entry -> Triple(index, entry, abs(rowDay - entry.epochDay)) }
-    }.sortedBy { it.third }
+    }.sortedWith(compareBy({ it.second.loanName != null }, { it.third }))
 
     val matches = LinkedHashMap<Int, SchedulePosted>()
     val claimed = mutableSetOf<Long>()
@@ -720,6 +739,8 @@ private fun matchSchedulePostedEntries(
 /**
  * Turns each matched schedule-posted entry into the bank's record of the payment: the bank's date,
  * amount and fitId (so a re-import is a duplicate), keeping the user's payee, category and memo.
+ * Split lines are adjusted to a new amount, and a transfer's other side (with a loan payment's
+ * interest and escrow) moves to the new date. A reconciled entry only takes the fitId and bank name.
  * Call inside a DB transaction.
  */
 private fun mergeIntoSchedulePosted(
@@ -733,9 +754,10 @@ private fun mergeIntoSchedulePosted(
         .associate { it[Payees.id].value.toLong() to it[Payees.name] }
     return matches.map { (index, entry) ->
         val row = rows[index]
+        val newDate = if (entry.isReconciled) entry.date else row.date
         Transactions.update({ Transactions.id eq entry.id.toInt() }) {
-            it[Transactions.date] = row.date.toStoredMillis()
-            it[Transactions.amount] = row.amount
+            it[Transactions.date] = newDate.toStoredMillis()
+            it[Transactions.amount] = row.amount // unchanged when reconciled or a transfer
             it[Transactions.importId] = row.fitId
             it[Transactions.importedName] = row.name
             it[Transactions.transactionType] = row.type.name
@@ -743,11 +765,43 @@ private fun mergeIntoSchedulePosted(
             row.effectiveCheckNumber?.let { number -> it[Transactions.checkNumber] = number }
             it[Transactions.updatedAt] = nowMillis
         }
-        ScheduledMerge(entry.id, entry.payeeId?.let(payeeNames::get), entry.date, entry.amount, row.date, row.amount)
+        if (row.amount != entry.amount) rescaleSplits(entry.id.toInt(), entry.amount, row.amount)
+        if (entry.transferId != null && newDate != entry.date) {
+            Transactions.update({ (Transactions.id eq entry.transferId) or (Transactions.loanPaymentId eq entry.transferId) }) {
+                it[Transactions.date] = newDate.toStoredMillis()
+                it[Transactions.updatedAt] = nowMillis
+            }
+        }
+        ScheduledMerge(entry.id, entry.payeeId?.let(payeeNames::get) ?: entry.loanName, entry.date, entry.amount, newDate, row.amount)
     }
 }
 
-/** An entry "Enter due" posted, as the import matcher sees it. */
-private data class SchedulePosted(val id: Long, val payeeId: Long?, val amount: Long, val date: LocalDate) {
+/**
+ * Adjusts a transaction's split lines, if any, from a total of [oldTotal] to [newTotal]: each keeps
+ * its share, and leftover cents go to the largest line. Call inside a DB transaction.
+ */
+private fun rescaleSplits(transactionId: Int, oldTotal: Long, newTotal: Long) {
+    val lines = SplitItems.selectAll().where { SplitItems.transactionId eq transactionId }
+        .map { it[SplitItems.id] to it[SplitItems.amount] }
+    if (lines.isEmpty() || oldTotal == 0L) return
+    val scaled = lines.map { (_, amount) -> amount * newTotal / oldTotal }.toMutableList()
+    val largest = lines.indices.maxBy { abs(lines[it].second) }
+    scaled[largest] += newTotal - scaled.sum()
+    lines.forEachIndexed { i, (id, _) ->
+        SplitItems.update({ SplitItems.id eq id }) { it[SplitItems.amount] = scaled[i] }
+    }
+}
+
+/** An entry "Enter due" posted, as the import matcher sees it. [loanName] is set when it pays a loan. */
+private data class SchedulePosted(
+    val id: Long,
+    val payeeId: Long?,
+    val amount: Long,
+    val date: LocalDate,
+    val isReconciled: Boolean,
+    val transferId: Int?,
+    val loanName: String?
+) {
     val epochDay: Long get() = date.toEpochDays().toLong()
+    val hasFixedAmount: Boolean get() = isReconciled || transferId != null
 }
