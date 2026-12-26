@@ -35,8 +35,9 @@ fun computeNetWorth(accounts: List<AccountWithBalance>, holdings: List<HoldingWi
  * (TODO 0.26). A period that ends before this month stops at its last month-end.
  *
  * A past month-end is the listed accounts' transaction balances as of that day, plus holdings valued
- * at the last portfolio snapshot on or before it. With no such snapshot the holdings are taken at
- * today's value, since no price history exists for that month. Transactions in accounts not listed
+ * at the last portfolio snapshot on or before it, those without a price then at cost as in
+ * [computeNetWorth]. With no such snapshot the holdings are taken at today's value, since no price
+ * history exists for that month. Transactions in accounts not listed
  * are ignored, matching [computeNetWorth].
  *
  * Shared by the Reports Net Worth Trend and the dashboard sparkline (TODO 2.8).
@@ -56,6 +57,10 @@ fun monthEndNetWorthHistory(
     val currentHoldingsValue = currentNetWorth - accounts.sumOf { it.balance }
 
     val accountIds = accounts.map { it.account.id }.toSet()
+    // For snapshots that didn't record the cost of the unpriced holdings they left out.
+    val unpricedCostNow = holdings
+        .filter { it.holding.accountId in accountIds && it.marketValue == null }
+        .sumOf { it.holding.costBasis }
     val ledger = transactions.filter { it.accountId in accountIds }.sortedBy { it.date }
 
     val currentMonth = LocalDate(today.year, today.month, 1)
@@ -80,7 +85,8 @@ fun monthEndNetWorthHistory(
         val nextMonth = month.plus(1, DateTimeUnit.MONTH)
         while (next < ledger.size && ledger[next].date < nextMonth) cash += ledger[next++].amount
         val monthEndMs = nextMonth.atStartOfDayIn(timeZone).toEpochMilliseconds() - 1
-        val holdingsValue = sortedSnapshots.lastOrNull { it.date <= monthEndMs }?.totalValue ?: currentHoldingsValue
+        val holdingsValue = sortedSnapshots.lastOrNull { it.date <= monthEndMs }
+            ?.let { it.totalValue + (it.unpricedCostBasis ?: unpricedCostNow) } ?: currentHoldingsValue
         history += NetWorthPoint(year = month.year, month = month.monthNumber, netWorth = cash + holdingsValue)
         month = nextMonth
     }

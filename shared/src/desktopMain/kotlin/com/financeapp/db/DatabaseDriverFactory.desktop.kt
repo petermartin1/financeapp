@@ -218,6 +218,18 @@ actual class DatabaseDriverFactory(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: what performance and net worth history need to count sales and unpriced
+                // holdings correctly. Null on existing rows, meaning not known.
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS recorded_at BIGINT")
+                exec("ALTER TABLE ${HoldingSnapshots.tableName} ADD COLUMN IF NOT EXISTS wash_adjustment BIGINT")
+                exec("ALTER TABLE ${PortfolioSnapshots.tableName} ADD COLUMN IF NOT EXISTS unpriced_cost_basis BIGINT")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 

@@ -900,6 +900,7 @@ class InvestmentRepositoryImpl(
         var sharesLeft = shares
         var proceedsLeft = proceeds
         val recorded = mutableListOf<LotSale>()
+        val now = Clock.System.now().toEpochMilliseconds()
         for (lot in lots) {
             if (sharesLeft <= SHARE_EPSILON) break
             val lotShares = lot[HoldingLots.shares]
@@ -935,6 +936,7 @@ class InvestmentRepositoryImpl(
                 it[LotSales.lotId] = lot[HoldingLots.id].value
                 it[LotSales.lotNotes] = lot[HoldingLots.notes]
                 it[LotSales.dateUnknown] = sale.dateUnknown
+                it[LotSales.recordedAt] = now
             }[LotSales.id].value.toLong()
             recorded += sale.copy(id = saleId)
 

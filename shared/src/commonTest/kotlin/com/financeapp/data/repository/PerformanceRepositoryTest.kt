@@ -1,5 +1,6 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.time.toStoredMillis
 import kotlinx.datetime.atStartOfDayIn
 
 import kotlinx.datetime.toLocalDateTime
@@ -429,5 +430,110 @@ class PerformanceRepositoryTest {
             Result.failure(UnsupportedOperationException("not used in test"))
         override suspend fun getLastRefreshTime(): Long? = null
         override suspend fun setLastRefreshTime(timestamp: Long) {}
+    }
+
+    // --- Sales leave at what they fetched, not at cost ---
+
+    private fun storedDay(y: Int, m: Int, d: Int) = kotlinx.datetime.LocalDate(y, m, d).toStoredMillis()
+
+    /** A snapshot now; waits a moment so two in a row never share a timestamp. */
+    private suspend fun snapshotNow() {
+        Thread.sleep(5)
+        performanceRepository.createPortfolioSnapshot(SnapshotType.DAILY)
+        Thread.sleep(5)
+    }
+
+    private suspend fun metrics() = requireNotNull(performanceRepository.calculatePerformanceMetrics(TimeRange.ONE_MONTH))
+
+    @Test
+    fun `selling shares that have gone up is not a loss`() = runTest {
+        val id = investmentRepository.addHoldingPurchase(insertInvestmentAccount(), "VTI", null, 1.0, 100_00L, storedDay(2024, 1, 2), null, null)
+        investmentRepository.updatePrice("VTI", 200_00L, Clock.System.now().toEpochMilliseconds())
+        snapshotNow()
+        investmentRepository.sellShares(id, 1.0, 200_00L, storedDay(2026, 1, 2))
+        snapshotNow()
+
+        val m = metrics()
+        assertEquals(0L, m.totalReturn)
+        assertEquals(0.0, m.totalReturnPercent, 1e-9)
+        assertEquals(0.0, m.timeWeightedReturn, 1e-9)
+        assertEquals(0.0, m.volatility, 1e-9)
+    }
+
+    @Test
+    fun `a sale counts at its proceeds, even when shares are bought back before the next snapshot`() = runTest {
+        val account = insertInvestmentAccount()
+        val id = investmentRepository.addHoldingPurchase(account, "VTI", null, 10.0, 1_000_00L, storedDay(2024, 1, 2), null, null)
+        investmentRepository.updatePrice("VTI", 200_00L, Clock.System.now().toEpochMilliseconds())
+        snapshotNow()
+        // Sold for $10 a share less than the snapshot price, then bought back at the snapshot price.
+        investmentRepository.sellShares(id, 10.0, 1_900_00L, storedDay(2026, 1, 2))
+        investmentRepository.addHoldingPurchase(account, "VTI", null, 10.0, 2_000_00L, storedDay(2026, 1, 3), null, null)
+        snapshotNow()
+
+        assertEquals(-100_00L, metrics().totalReturn)
+    }
+
+    @Test
+    fun `selling at a loss and buying straight back is no market movement, wash sale or not`() = runTest {
+        val account = insertInvestmentAccount()
+        val id = investmentRepository.addHoldingPurchase(account, "VTI", null, 10.0, 1_000_00L, storedDay(2024, 1, 2), null, null)
+        investmentRepository.updatePrice("VTI", 80_00L, Clock.System.now().toEpochMilliseconds())
+        snapshotNow()
+        investmentRepository.sellShares(id, 10.0, 800_00L, storedDay(2026, 1, 2))
+        investmentRepository.addHoldingPurchase(account, "VTI", null, 10.0, 800_00L, storedDay(2026, 1, 3), null, null)
+        snapshotNow()
+
+        assertEquals(0L, metrics().totalReturn)
+    }
+
+    @Test
+    fun `shares gone with no sale recorded since the snapshot leave at the current price`() = runTest {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val id = investmentRepository.insertHolding(
+            Holding(accountId = insertInvestmentAccount(), symbol = "VOO", name = null, shares = 4.0, costBasis = 400_00)
+        )
+        insertHoldingSnapshot(id, now - 3 * dayMs, marketValue = 2_000_00, costBasis = 1_000_00, price = 200_00, shares = 10.0)
+        insertHoldingSnapshot(id, now - 2 * dayMs, marketValue = 840_00, costBasis = 400_00, price = 210_00, shares = 4.0)
+
+        assertEquals(100_00L, metrics().totalReturn, "10 shares each up $10")
+    }
+
+    @Test
+    fun `a split between snapshots is no gain or loss`() = runTest {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val id = investmentRepository.insertHolding(
+            Holding(accountId = insertInvestmentAccount(), symbol = "VOO", name = null, shares = 20.0, costBasis = 1_000_00)
+        )
+        insertHoldingSnapshot(id, now - 4 * dayMs, marketValue = 2_000_00, costBasis = 1_000_00, price = 200_00, shares = 10.0)
+        insertHoldingSnapshot(id, now - 3 * dayMs, marketValue = 2_000_00, costBasis = 1_000_00, price = 100_00, shares = 20.0)
+        insertHoldingSnapshot(id, now - 2 * dayMs, marketValue = 2_000_00, costBasis = 1_000_00, price = 400_00, shares = 5.0)
+
+        assertEquals(0L, metrics().totalReturn)
+    }
+
+    @Test
+    fun `older snapshots without holding rows don't show a full sale as a loss`() = runTest {
+        val now = Clock.System.now().toEpochMilliseconds()
+        insertSnapshot(now - 3 * dayMs, value = 200_00, costBasis = 100_00)
+        insertSnapshot(now - 2 * dayMs, value = 0, costBasis = 0)
+
+        assertEquals(0L, metrics().totalReturn)
+    }
+
+    @Test
+    fun `a fully sold holding is never the best or worst performer`() = runTest {
+        val account = insertInvestmentAccount()
+        val now = Clock.System.now().toEpochMilliseconds()
+        investmentRepository.addHoldingPurchase(account, "DOWN", null, 1.0, 100_00L, storedDay(2024, 1, 2), null, null)
+        val sold = investmentRepository.addHoldingPurchase(account, "SOLD", null, 1.0, 100_00L, storedDay(2024, 1, 2), null, null)
+        investmentRepository.updatePrice("DOWN", 90_00L, now)
+        investmentRepository.updatePrice("SOLD", 100_00L, now)
+        investmentRepository.sellShares(sold, 1.0, 100_00L, storedDay(2026, 1, 2))
+
+        val summary = performanceRepository.getPerformanceSummary()
+        assertEquals("DOWN", summary.bestPerformer?.symbol)
+        assertEquals(listOf("DOWN"), summary.topHoldings.map { it.symbol })
+        assertEquals(listOf("DOWN"), performanceRepository.getAllHoldingPerformance().first().map { it.symbol })
     }
 }

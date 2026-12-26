@@ -191,6 +191,9 @@ object LotSales : IntIdTable("LotSale") {
     // The lot's purchase date was unknown when this was sold (TODO 0.44b), so [acquiredDate] and
     // the gain's term may be wrong. Copied from the lot, since the lot may be used up.
     val dateUnknown = bool("purchase_date_unknown").default(false)
+    // When the sale was entered (epoch millis), so performance can tell which snapshots it falls
+    // between: a sale is often entered or imported days after [saleDate]. Null on older sales.
+    val recordedAt = long("recorded_at").nullable()
 
     init {
         index(false, accountId, symbol, saleDate)
@@ -289,6 +292,8 @@ object PortfolioSnapshots : IntIdTable("PortfolioSnapshot") {
     val totalCostBasis = long("total_cost_basis") // in cents
     val totalGainLoss = long("total_gain_loss") // in cents
     val snapshotType = varchar("snapshot_type", 20).default("DAILY") // DAILY, WEEKLY, MONTHLY
+    // Cost of the holdings left out of [totalValue] because they had no price; null on older rows.
+    val unpricedCostBasis = long("unpriced_cost_basis").nullable()
 
     init {
         uniqueIndex(date, snapshotType)
@@ -304,6 +309,8 @@ object HoldingSnapshots : IntIdTable("HoldingSnapshot") {
     val costBasis = long("cost_basis") // in cents
     val marketValue = long("market_value") // in cents
     val price = long("price") // in cents
+    // The wash-sale adjustment included in [costBasis]; null on older rows.
+    val washAdjustment = long("wash_adjustment").nullable()
 }
 
 // Dividend events
