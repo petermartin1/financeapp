@@ -75,10 +75,18 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.first
 import org.koin.core.module.Module
+import org.koin.core.scope.Scope
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 
 expect fun platformModule(): Module
+
+/** Refreshes the lists that name or point at accounts, payees and categories, after one of those changes. */
+private fun Scope.notifyReferencingLists() {
+    get<TemplateRepository>().notifyTemplatesChanged()
+    get<ScheduledTransactionRepository>().notifyScheduledTransactionsChanged()
+    get<SubscriptionRepository>().notifySubscriptionsChanged()
+}
 
 val sharedModule = module {
     single<Database> {
@@ -87,14 +95,33 @@ val sharedModule = module {
 
     single<AppLockRepository> { AppLockRepositoryImpl(get()) }
     single<AccountRepository> {
-        AccountRepositoryImpl(get(), onTransactionsChanged = { get<TransactionRepository>().notifyTransactionsChanged() })
+        AccountRepositoryImpl(
+            get(),
+            onTransactionsChanged = { get<TransactionRepository>().notifyTransactionsChanged() },
+            onAccountDeleted = {
+                get<InvestmentRepository>().notifyHoldingsChanged()
+                get<GoalRepository>().notifyGoalsChanged()
+                notifyReferencingLists()
+            }
+        )
     }
     single<TransactionRepository> { TransactionRepositoryImpl(get()) }
     single<CategoryRepository> {
-        CategoryRepositoryImpl(get(), onTransactionsChanged = { get<TransactionRepository>().notifyTransactionsChanged() })
+        CategoryRepositoryImpl(get(), onTransactionsChanged = {
+            get<TransactionRepository>().notifyTransactionsChanged()
+            get<PayeeRepository>().notifyPayeesChanged() // payee default categories
+            notifyReferencingLists()
+        })
     }
     single<PayeeRepository> {
-        PayeeRepositoryImpl(get(), onTransactionsChanged = { get<TransactionRepository>().notifyTransactionsChanged() })
+        PayeeRepositoryImpl(
+            get(),
+            onTransactionsChanged = {
+                get<TransactionRepository>().notifyTransactionsChanged()
+                notifyReferencingLists()
+            },
+            transactionChanges = get<TransactionRepository>().transactionChanges
+        )
     }
     single<InvestmentRepository> {
         InvestmentRepositoryImpl(get(), onCashChanged = {

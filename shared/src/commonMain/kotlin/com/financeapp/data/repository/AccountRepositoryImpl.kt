@@ -51,7 +51,10 @@ class AccountRepositoryImpl(
     // Called after writes that rewrite transaction rows (delete/merge), so transaction-derived
     // views refresh instead of showing stale names/categories (M18). Wired to
     // TransactionRepository.notifyTransactionsChanged in Koin.
-    private val onTransactionsChanged: () -> Unit = {}
+    private val onTransactionsChanged: () -> Unit = {},
+    // Called after an account is deleted along with (or unlinked from) its holdings, schedules,
+    // templates and goals, so those lists refresh too. Wired in Koin.
+    private val onAccountDeleted: () -> Unit = {}
 ) : AccountRepository {
     // On ioDispatcher like every other DB read here, so a test that injects a test dispatcher
     // controls the init refresh too instead of racing it on a real IO thread (TODO 0.69).
@@ -307,6 +310,7 @@ class AccountRepositoryImpl(
         refreshAccounts()
         notifyBalancesChanged()
         onTransactionsChanged()
+        onAccountDeleted()
     }
 
     override suspend fun getAccountBalance(id: Long): Long = withContext(ioDispatcher) {
