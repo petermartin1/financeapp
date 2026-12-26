@@ -336,7 +336,7 @@ private fun PerformanceSummaryCard(performance: HoldingPerformance) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                MetricItem("Shares", formatShares(performance.quantity), Modifier.weight(1f))
+                MetricItem("Shares", formatHoldingShares(performance.quantity), Modifier.weight(1f))
                 MetricItem("Cost Basis", formatCurrency(performance.costBasis), Modifier.weight(1f))
                 MetricItem("Price", formatCurrency(performance.currentPrice), Modifier.weight(1f))
             }
@@ -598,10 +598,6 @@ private fun LotsSummaryCard(
     }
 }
 
-
-private fun formatShares(shares: Double): String {
-    return String.format(Locale.ROOT, "%,.4f", shares)
-}
 
 /** A dividend's payment date: a calendar date stored as UTC midnight (TODO 0.10). */
 private fun formatDate(timestamp: Long): String {

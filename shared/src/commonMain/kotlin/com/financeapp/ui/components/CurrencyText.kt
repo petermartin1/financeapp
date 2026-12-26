@@ -282,10 +282,7 @@ fun parseDecimalToCents(decimalString: String): Long? {
     if (parts.size > 2) return null
     // Commas are accepted only as thousands separators ("1,234.56"). Anything else, such as a
     // comma decimal separator ("12,50"), is rejected rather than read as 100x the amount.
-    val rawWhole = parts[0]
-    if (',' in rawWhole && !THOUSANDS_GROUPED.matches(rawWhole)) return null
-    if (',' in parts.getOrElse(1) { "" }) return null
-    val whole = rawWhole.replace(",", "")
+    val whole = (stripThousandsSeparators(abs) ?: return null).substringBefore('.')
     val frac = parts.getOrElse(1) { "" }
     // Digits only (so "1.-5" or "1.+5" can't sneak a sign into the fraction), and at least one
     // digit overall (".50" is fine, "." and "-" are not).
@@ -313,6 +310,17 @@ fun parseDecimalToCents(decimalString: String): Long? {
 private val THOUSANDS_GROUPED = Regex("""\d{1,3}(,\d{3})+""")
 
 /**
+ * [number] without its thousands separators ("1,234.56" is "1234.56"); null when a comma is anywhere
+ * else, such as a decimal comma ("12,50"), which must never be read as a larger number.
+ */
+internal fun stripThousandsSeparators(number: String): String? {
+    if (',' !in number) return number
+    val whole = number.substringBefore('.')
+    if (!THOUSANDS_GROUPED.matches(whole) || ',' in number.substring(whole.length)) return null
+    return number.replace(",", "")
+}
+
+/**
  * Parses user-entered money for a confirm action: returns cents only when the text is a valid
  * amount greater than zero, else null. Dialogs gate their confirm button on this so unparseable
  * or zero input can never be posted as $0.00.
@@ -320,6 +328,10 @@ private val THOUSANDS_GROUPED = Regex("""\d{1,3}(,\d{3})+""")
 fun parsePositiveCents(text: String): Long? =
     parseDecimalToCents(text)?.takeIf { it > 0 }
 
-/** Parses a share quantity: a finite number greater than zero (commas allowed), else null. */
+/** Like [parsePositiveCents], but zero is fine too: shares can have cost nothing (a gift, or cost all returned). */
+fun parseNonNegativeCents(text: String): Long? =
+    parseDecimalToCents(text)?.takeIf { it >= 0 }
+
+/** Parses a share quantity: a finite number greater than zero (commas only as thousands separators), else null. */
 fun parsePositiveShares(text: String): Double? =
-    text.replace(",", "").trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+    stripThousandsSeparators(text.trim())?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }

@@ -600,7 +600,7 @@ fun HoldingPerformanceItem(holding: HoldingPerformance) {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${formatShares(holding.quantity)} shares @ ${formatCurrency(holding.currentPrice)}",
+                text = "${formatHoldingShares(holding.quantity)} shares @ ${formatCurrency(holding.currentPrice)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -631,10 +631,6 @@ fun HoldingPerformanceItem(holding: HoldingPerformance) {
     }
 }
 
-
-private fun formatShares(shares: Double): String {
-    return String.format(Locale.ROOT, "%,.4f", shares)
-}
 
 private fun formatRefreshTime(timestamp: Long): String {
     val instant = Instant.fromEpochMilliseconds(timestamp)

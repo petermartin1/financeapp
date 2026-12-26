@@ -35,7 +35,9 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
-import com.financeapp.ui.components.parsePositiveCents
+import com.financeapp.ui.components.ConfirmDeleteDialog
+import com.financeapp.ui.components.formatCentsToDecimal
+import com.financeapp.ui.components.parseNonNegativeCents
 import com.financeapp.ui.components.parsePositiveShares
 import kotlin.math.roundToLong
 
@@ -409,11 +411,11 @@ fun LotEditorDialog(
             }
         },
         confirmButton = {
-            val isValid = parsePositiveShares(shares) != null && parsePositiveCents(costBasis) != null
+            val isValid = parsePositiveShares(shares) != null && parseNonNegativeCents(costBasis) != null
             TextButton(
                 onClick = {
                     val shareValue = parsePositiveShares(shares) ?: return@TextButton
-                    val costValue = parsePositiveCents(costBasis) ?: return@TextButton
+                    val costValue = parseNonNegativeCents(costBasis) ?: return@TextButton
                     onConfirm(
                         date,
                         purpose.ifBlank { null },
@@ -669,8 +671,12 @@ internal fun formatHoldingCurrency(cents: Long): String {
     return "$${String.format(Locale.ROOT, "%,d", wholeDollars)}.${centsPart.toString().padStart(2, '0')}"
 }
 
-internal fun formatHoldingShares(shares: Double): String =
-    String.format(Locale.ROOT, "%,.4f", shares)
+/** At least 4 decimals and up to 8, so a small or fractional holding is never shown as more or less than it is. */
+internal fun formatHoldingShares(shares: Double): String {
+    val decimals = java.math.BigDecimal.valueOf(shares).setScale(8, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros().scale().coerceIn(4, 8)
+    return String.format(Locale.ROOT, "%,.${decimals}f", shares)
+}
 
 internal fun formatLotDate(timestamp: Long): String =
     formatLocalDate(timestamp.toLocalDate())
@@ -687,4 +693,4 @@ internal fun LocalDate.toEpochMillis(): Long = toStoredMillis()
 
 /** Text pre-filled into the lot editor for [lot]: (shares, cost basis in dollars). */
 internal fun lotEditorPrefill(lot: HoldingLot): Pair<String, String> =
-    String.format(Locale.ROOT, "%.4f", lot.shares) to String.format(Locale.ROOT, "%.2f", lot.costBasis / 100.0)
+    java.math.BigDecimal.valueOf(lot.shares).let { if (it.scale() < 4) it.setScale(4) else it }.toPlainString() to formatCentsToDecimal(lot.costBasis)

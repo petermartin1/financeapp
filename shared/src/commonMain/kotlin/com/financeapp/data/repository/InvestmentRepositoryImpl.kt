@@ -1176,7 +1176,7 @@ class InvestmentRepositoryImpl(
             java.math.BigDecimal.valueOf(cents, 2).toPlainString()
 
         fun formatShares(shares: Double): String =
-            java.math.BigDecimal(shares).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            java.math.BigDecimal(shares).setScale(8, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }
 }
 

@@ -21,7 +21,7 @@ import com.financeapp.ui.alerts.AlertsViewModel
 
 /** Parses a dollar amount like "250" or "250.5" into cents; null when blank or not a non-negative amount. */
 internal fun parseThresholdCents(text: String): Long? {
-    val t = text.trim().removePrefix("$").replace(",", "")
+    val t = com.financeapp.ui.components.stripThousandsSeparators(text.trim().removePrefix("$")) ?: return null
     if (t.isEmpty() || !Regex("""\d+(\.\d{0,2})?""").matches(t)) return null
     val (whole, frac) = t.split('.').let { it[0] to (it.getOrNull(1) ?: "") }
     return whole.toLongOrNull()?.let { it * 100 + frac.padEnd(2, '0').toLong() }

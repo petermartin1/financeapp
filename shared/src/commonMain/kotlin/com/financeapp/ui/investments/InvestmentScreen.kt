@@ -41,6 +41,7 @@ import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import com.financeapp.ui.components.parseNonNegativeCents
 import com.financeapp.ui.components.parsePositiveCents
 import com.financeapp.ui.components.parsePositiveShares
 import kotlin.math.abs
@@ -341,7 +342,7 @@ private fun HoldingItem(
             Column {
                 Text(holding.holding.name ?: "")
                 Text(
-                    "${String.format(Locale.ROOT, "%.4f", holding.holding.shares)} shares @ ${holding.currentPrice?.let { formatCurrency(it) } ?: "—"}",
+                    "${formatHoldingShares(holding.holding.shares)} shares @ ${holding.currentPrice?.let { formatCurrency(it) } ?: "—"}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (holding.isManualPrice) ManualPriceLabel()
@@ -981,7 +982,7 @@ private fun AddHoldingDialog(
             TextButton(
                 onClick = {
                     val sharesValue = parsePositiveShares(shares) ?: return@TextButton
-                    val costValue = parsePositiveCents(costBasis) ?: return@TextButton
+                    val costValue = parseNonNegativeCents(costBasis) ?: return@TextButton
                     onConfirm(
                         selectedAccountId,
                         symbol,
@@ -995,7 +996,7 @@ private fun AddHoldingDialog(
                     )
                 },
                 enabled = accounts.isNotEmpty() && symbol.isNotBlank() &&
-                    parsePositiveShares(shares) != null && parsePositiveCents(costBasis) != null
+                    parsePositiveShares(shares) != null && parseNonNegativeCents(costBasis) != null
             ) {
                 Text("Add")
             }

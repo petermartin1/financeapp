@@ -81,7 +81,7 @@ class GoalsViewModel(
     companion object {
         /** "1,234.56" / "$5000" -> positive cents; null when malformed, non-positive, or > 2 decimals. */
         fun parseDollarsToCents(text: String): Long? {
-            val cleaned = text.trim().removePrefix("$").replace(",", "")
+            val cleaned = com.financeapp.ui.components.stripThousandsSeparators(text.trim().removePrefix("$")) ?: return null
             if (!Regex("""^\d+(\.\d{1,2})?$""").matches(cleaned)) return null
             val parts = cleaned.split(".")
             val dollars = parts[0].toLongOrNull() ?: return null
