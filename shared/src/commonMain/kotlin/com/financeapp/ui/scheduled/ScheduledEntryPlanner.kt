@@ -87,42 +87,74 @@ internal const val MATCH_WINDOW_DAYS = 5
 internal const val MATCH_AMOUNT_TOLERANCE = 0.15
 
 /**
- * Drops occurrences that a real transaction already records, so a schedule doesn't double-count a
- * charge that was also imported from the bank (e.g. a schedule created from a detected
- * subscription — H12). A real transaction records an occurrence when it is in the same account,
- * for the same payee, in the same direction with an amount within [MATCH_AMOUNT_TOLERANCE], and
- * dated within [MATCH_WINDOW_DAYS] days. A charge only ever records the occurrence of the schedule it
- * is nearest (ties go to the later one), so a charge that belongs to an occurrence handled in an
- * earlier run can't also suppress the next one (TODO 0.27). Each real transaction records at most one occurrence, and
- * entries posted by schedules themselves never count. Schedules without a payee can't be matched
- * reliably, so they are never skipped.
+ * Pairs due occurrences with the real transactions that already record them, so a schedule doesn't
+ * double-count a charge that was also imported from the bank (e.g. a schedule created from a
+ * detected subscription — H12). Returns the transaction by occurrence import id. [due] must hold
+ * every schedule at once: each transaction records at most one occurrence of one schedule.
+ *
+ * A transaction records an occurrence when it is in the same account, for the same payee, in the
+ * same direction with an amount within [MATCH_AMOUNT_TOLERANCE], and dated within
+ * [MATCH_WINDOW_DAYS] days. It only ever records the occurrence of the schedule it is nearest (ties
+ * go to the later one), so a charge that belongs to an occurrence handled in an earlier run can't
+ * also suppress the next one (TODO 0.27). Equal amounts pair first, then the closest dates. Entries
+ * posted by schedules themselves never count.
+ *
+ * A schedule that pays a loan has no payee, so it needs the exact amount instead; a transfer counts
+ * only if it goes to that loan ([existing] must then include the loan's rows). Other schedules
+ * without a payee can't be matched reliably, so they are never skipped.
  */
+internal fun matchRecordedOccurrences(
+    due: List<Pair<ScheduledTransaction, List<DueOccurrence>>>,
+    existing: List<Transaction>
+): Map<String, Transaction> {
+    class Pairing(val importId: String, val index: Int, val byPayee: Boolean, val amountDiff: Long, val days: Long)
+
+    val indexesByAccount = existing.indices.groupBy { existing[it].accountId }
+    val accountById by lazy { existing.associate { it.id to it.accountId } }
+    fun daysApart(a: LocalDate, b: LocalDate): Long = abs(a.toEpochDays().toLong() - b.toEpochDays().toLong())
+
+    val pairings = due.flatMap { (scheduled, occurrences) ->
+        if (occurrences.isEmpty() || (scheduled.payeeId == null && scheduled.loanAccountId == null)) return@flatMap emptyList()
+        val candidates = indexesByAccount[scheduled.accountId].orEmpty().filter { i ->
+            val txn = existing[i]
+            val diff = abs(abs(txn.amount) - abs(scheduled.amount))
+            (txn.amount < 0) == (scheduled.amount < 0) &&
+                txn.importId?.startsWith(SCHEDULED_IMPORT_ID_PREFIX) != true &&
+                if (scheduled.payeeId != null) {
+                    txn.payeeId == scheduled.payeeId && diff <= abs(scheduled.amount) * MATCH_AMOUNT_TOLERANCE
+                } else {
+                    diff == 0L && (txn.transferId == null || accountById[txn.transferId] == scheduled.loanAccountId)
+                }
+        }
+        val anchorDay = scheduled.dayOfMonth ?: scheduled.nextDate.dayOfMonth
+        occurrences.flatMap { occurrence ->
+            val previous = previousRecurrenceDate(occurrence.date, scheduled.frequency, anchorDay)
+            val next = nextScheduledDate(occurrence.date, scheduled.frequency, anchorDay)
+            candidates.mapNotNull { i ->
+                val date = existing[i].date
+                val days = daysApart(date, occurrence.date)
+                if (days > MATCH_WINDOW_DAYS || days >= daysApart(date, previous) || days > daysApart(date, next)) null
+                else Pairing(occurrence.importId, i, scheduled.payeeId != null, abs(abs(existing[i].amount) - abs(scheduled.amount)), days)
+            }
+        }
+    }.sortedWith(compareBy({ !it.byPayee }, { it.amountDiff != 0L }, { it.days }))
+
+    val matches = LinkedHashMap<String, Transaction>()
+    val claimed = mutableSetOf<Int>()
+    for (p in pairings) {
+        if (p.importId in matches || p.index in claimed) continue
+        matches[p.importId] = existing[p.index]
+        claimed += p.index
+    }
+    return matches
+}
+
+/** [occurrences] of one schedule that no transaction in [existing] records; see [matchRecordedOccurrences]. */
 internal fun occurrencesNotYetRecorded(
     scheduled: ScheduledTransaction,
     occurrences: List<DueOccurrence>,
     existing: List<Transaction>
 ): List<DueOccurrence> {
-    val payeeId = scheduled.payeeId ?: return occurrences
-    val candidates = existing.filter { txn ->
-        txn.accountId == scheduled.accountId &&
-            txn.payeeId == payeeId &&
-            txn.importId?.startsWith(SCHEDULED_IMPORT_ID_PREFIX) != true &&
-            (txn.amount < 0) == (scheduled.amount < 0) &&
-            abs(abs(txn.amount) - abs(scheduled.amount)) <= abs(scheduled.amount) * MATCH_AMOUNT_TOLERANCE
-    }.toMutableList()
-    val anchorDay = scheduled.dayOfMonth ?: scheduled.nextDate.dayOfMonth
-
-    return occurrences.filter { occurrence ->
-        val previous = previousRecurrenceDate(occurrence.date, scheduled.frequency, anchorDay)
-        val next = nextScheduledDate(occurrence.date, scheduled.frequency, anchorDay)
-        fun distance(a: LocalDate, b: LocalDate) = abs(a.toEpochDays() - b.toEpochDays())
-        val match = candidates
-            .filter {
-                val d = distance(it.date, occurrence.date)
-                d <= MATCH_WINDOW_DAYS && d < distance(it.date, previous) && d <= distance(it.date, next)
-            }
-            .minByOrNull { abs(it.date.toEpochDays() - occurrence.date.toEpochDays()) }
-        if (match != null) candidates.remove(match)
-        match == null
-    }
+    val recorded = matchRecordedOccurrences(listOf(scheduled to occurrences), existing)
+    return occurrences.filter { it.importId !in recorded }
 }

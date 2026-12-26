@@ -6,8 +6,10 @@ import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.LoanRateChanges
 import com.financeapp.db.schema.LoanTermsTable
 import com.financeapp.db.schema.ScheduledTransactions
+import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.loans.Amortization
+import com.financeapp.domain.loans.PaymentSplit
 import com.financeapp.domain.model.CategoryType
 import com.financeapp.domain.model.LoanRateChange
 import com.financeapp.domain.model.LoanTerms
@@ -107,7 +109,9 @@ class LoanRepositoryImpl(
         paymentCents: Long,
         interestCents: Long,
         escrowCents: Long,
-        importId: String?
+        importId: String?,
+        /** A row already in the paying account to use as the paying side instead of adding one. */
+        existingRowId: Int? = null
     ) {
         require(paymentCents > 0) { "The payment must be positive" }
         require(interestCents in 0..paymentCents) { "The interest must be between zero and the payment" }
@@ -139,9 +143,13 @@ class LoanRepositoryImpl(
         // Same shape as TransactionRepository.createTransfer: two linked, uncategorized legs. The
         // whole outlay (principal + interest + escrow) moves, so the paying account shows one line.
         val total = paymentCents + escrowCents
-        val outId = insertRow(fromAccountId, -total, "Loan payment to $loanName", null, null, importId)
+        val outId = existingRowId ?: insertRow(fromAccountId, -total, "Loan payment to $loanName", null, null, importId)
         val inId = insertRow(loanAccountId, total, "Loan payment from $fromName", null, outId)
-        Transactions.update({ Transactions.id eq outId }) { it[transferId] = inId }
+        Transactions.update({ Transactions.id eq outId }) {
+            it[transferId] = inId
+            it[categoryId] = null
+            it[updatedAt] = now
+        }
 
         if (interestCents > 0) {
             insertRow(loanAccountId, -interestCents, "Interest", expenseCategoryId(LOAN_INTEREST_CATEGORY_NAME), null, paymentId = inId)
@@ -263,15 +271,8 @@ class LoanRepositoryImpl(
                 .where { LoanTermsTable.accountId eq loanAccountId.toInt() }
                 .singleOrNull() ?: return@transaction null
             val changes = loadRateChanges(loanAccountId.toInt())
-            // What is owed as of the occurrence date: entries dated later (a payment recorded ahead,
-            // say) don't change this month's interest.
-            val sum = Transactions.amount.sum()
-            val balance = Transactions.select(sum)
-                .where { (Transactions.accountId eq loanAccountId.toInt()) and (Transactions.date lessEq date.toStoredMillis()) }
-                .singleOrNull()?.get(sum) ?: 0L
-            val owed = (-balance).coerceAtLeast(0)
             val split = Amortization.splitPayment(
-                owed,
+                owedOn(loanAccountId, date),
                 Amortization.rateOn(date, terms[LoanTermsTable.annualRateMilliPercent], changes),
                 Amortization.paymentOn(date, terms[LoanTermsTable.monthlyPayment], changes)
             )
@@ -282,6 +283,53 @@ class LoanRepositoryImpl(
         }
         if (recorded != null) onChanged()
         recorded
+    }
+
+    override suspend fun recordImportedPayment(loanAccountId: Long, transactionId: Long): RecordedLoanPayment? = withContext(ioDispatcher) {
+        val recorded = transaction(database) {
+            val row = Transactions.selectAll().where { Transactions.id eq transactionId.toInt() }.singleOrNull()
+                ?: return@transaction null
+            val isSplit = SplitItems.selectAll().where { SplitItems.transactionId eq transactionId.toInt() }.any()
+            if (isSplit || row[Transactions.transferId] != null) return@transaction null
+            val terms = LoanTermsTable.selectAll()
+                .where { LoanTermsTable.accountId eq loanAccountId.toInt() }
+                .singleOrNull() ?: return@transaction null
+            val date = row[Transactions.date].toCalendarDate()
+            val owed = owedOn(loanAccountId, date)
+            val escrow = terms[LoanTermsTable.escrowPayment]
+            // The bank's amount is what was paid; the interest comes out of it first.
+            val payment = -row[Transactions.amount] - escrow
+            if (owed <= 0 || payment <= 0) return@transaction null
+            val rate = Amortization.rateOn(date, terms[LoanTermsTable.annualRateMilliPercent], loadRateChanges(loanAccountId.toInt()))
+            val interest = minOf(Amortization.monthlyInterest(owed, rate), payment)
+            insertPayment(
+                loanAccountId, row[Transactions.accountId].value.toLong(), date, payment, interest, escrow,
+                importId = null, existingRowId = transactionId.toInt()
+            )
+            RecordedLoanPayment(PaymentSplit(interest, payment - interest), escrow)
+        }
+        if (recorded != null) onChanged()
+        recorded
+    }
+
+    override suspend fun isPaidOff(loanAccountId: Long): Boolean = withContext(ioDispatcher) {
+        transaction(database) {
+            val sum = Transactions.amount.sum()
+            val balance = Transactions.select(sum).where { Transactions.accountId eq loanAccountId.toInt() }.single()[sum]
+            balance != null && balance >= 0
+        }
+    }
+
+    /**
+     * What is owed as of [date]: entries dated later (a payment recorded ahead, say) don't change
+     * that month's interest. Call inside a transaction.
+     */
+    private fun owedOn(loanAccountId: Long, date: LocalDate): Long {
+        val sum = Transactions.amount.sum()
+        val balance = Transactions.select(sum)
+            .where { (Transactions.accountId eq loanAccountId.toInt()) and (Transactions.date lessEq date.toStoredMillis()) }
+            .singleOrNull()?.get(sum) ?: 0L
+        return (-balance).coerceAtLeast(0)
     }
 
     /** The active schedule paying this loan. Call inside a transaction. */
