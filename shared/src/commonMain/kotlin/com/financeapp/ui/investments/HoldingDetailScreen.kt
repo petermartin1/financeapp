@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.DividendEvent
@@ -22,10 +23,14 @@ import com.financeapp.domain.model.HoldingPerformance
 import com.financeapp.domain.model.LotAnalytics
 import com.financeapp.domain.model.PerformanceChartData
 import com.financeapp.domain.model.TimeRange
-import com.financeapp.ui.components.charts.LineChart
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+
+internal const val HOLDING_CHART_TAG = "holdingChart"
+
+/** Dividends listed before "Show all". */
+private const val RECENT_DIVIDENDS = 5
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +52,7 @@ fun HoldingDetailScreen(
     val lotAnalytics by viewModel.lotAnalytics.collectAsState()
     val isManualPrice by viewModel.isManualPrice.collectAsState()
     var showLotsDialog by remember { mutableStateOf(false) }
+    var showAllDividends by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -154,7 +160,7 @@ fun HoldingDetailScreen(
                             // Chart
                             chartData?.let { data ->
                                 if (data.dataPoints.isNotEmpty()) {
-                                    PerformanceLineChart(data)
+                                    PerformanceValueChart(data, Modifier.fillMaxWidth().testTag(HOLDING_CHART_TAG))
                                 } else {
                                     Text(
                                         text = "No data available for this time range",
@@ -199,10 +205,16 @@ fun HoldingDetailScreen(
 
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                dividends.take(5).forEach { dividend ->
+                                val shown = if (showAllDividends) dividends else dividends.take(RECENT_DIVIDENDS)
+                                shown.forEach { dividend ->
                                     DividendItem(dividend)
-                                    if (dividend != dividends.last()) {
+                                    if (dividend != shown.last()) {
                                         Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                }
+                                if (dividends.size > RECENT_DIVIDENDS) {
+                                    TextButton(onClick = { showAllDividends = !showAllDividends }) {
+                                        Text(if (showAllDividends) "Show fewer" else "Show all ${dividends.size}")
                                     }
                                 }
                             }
@@ -256,7 +268,7 @@ fun HoldingDetailScreen(
             accountId = 0,
             symbol = currentPerformance.symbol,
             name = currentPerformance.name,
-            shares = currentPerformance.quantity / 10000.0,
+            shares = currentPerformance.quantity,
             costBasis = currentPerformance.costBasis
         )
         ManageLotsDialog(
@@ -413,23 +425,6 @@ private fun TimeRangeSelector(
                 label = { Text(range.label) }
             )
         }
-    }
-}
-
-@Composable
-private fun PerformanceLineChart(data: PerformanceChartData) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(200.dp)
-    ) {
-        // Simplified chart - in production, use a proper chart library
-        Text(
-            text = "Chart: ${data.dataPoints.size} data points",
-            modifier = Modifier.align(Alignment.Center),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 

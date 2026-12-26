@@ -1,5 +1,6 @@
 package com.financeapp.ui.investments
 
+import androidx.compose.ui.test.onAllNodesWithTag
 import com.financeapp.ui.UI_WAIT_MS
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasScrollAction
@@ -210,7 +211,30 @@ class HoldingDetailScreenUiTest {
 
         compose.onNodeWithText("6M").performClick()
 
-        waitForText("Chart: 1 data points")
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag("holdingChart").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("data points", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aLongDividendHistoryCanBeShownInFull() {
+        val id = vti()
+        val first = LocalDateTime(2025, 1, 2, 12, 0).toInstant(TimeZone.UTC).toEpochMilliseconds()
+        runBlocking {
+            repeat(7) {
+                env.performance.recordDividend(DividendEvent(holdingId = id, symbol = "VTI", paymentDate = first + it * day, amount = 1_00L, perShare = 25L, shares = 4.0))
+            }
+        }
+        show(id)
+        waitForText("Vanguard Total")
+
+        scrollUntilShown("Show all 7")
+        compose.onNodeWithText("JAN 2, 2025").assertDoesNotExist()
+        // The button can sit just below the window, where a mouse click wouldn't land.
+        compose.onNodeWithText("Show all 7")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+        scrollUntilShown("JAN 2, 2025")
+        scrollUntilShown("Show fewer")
     }
 
     @Test
