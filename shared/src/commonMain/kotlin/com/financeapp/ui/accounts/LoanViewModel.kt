@@ -14,6 +14,7 @@ import com.financeapp.ui.components.formatCurrency
 import com.financeapp.ui.launchReporting
 import com.financeapp.ui.supervisedViewModelScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +45,9 @@ data class LoanUiState(
     /** The schedule paying this loan each month, if any (TODO 2.9). */
     val scheduledPayment: ScheduledLoanPayment? = null,
     val error: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    /** A payment is being, or was just, recorded; "Record payment" is off so a double-click pays once. */
+    val isRecordingPayment: Boolean = false
 ) {
     val interestSavedCents: Long
         get() = if (projection != null && extraProjection != null)
@@ -95,7 +98,7 @@ class LoanViewModel(
         val first = Amortization.nextPaymentDate(today(), terms.paymentDayOfMonth)
         val changes = state.rateChanges.map { it.toRateChange() }
         fun project(extra: Long) =
-            Amortization.project(state.owedCents, terms.annualRateMilliPercent, terms.monthlyPaymentCents, first, extra, changes)
+            Amortization.project(state.owedCents, terms.annualRateMilliPercent, terms.monthlyPaymentCents, first, extra, changes, terms.paymentDayOfMonth)
         return state.copy(
             projection = project(0),
             extraProjection = if (state.extraPrincipalCents > 0) project(state.extraPrincipalCents) else null
@@ -103,8 +106,8 @@ class LoanViewModel(
     }
 
     /**
-     * Validates and saves the terms. The payment may be left blank when [termMonthsText] gives the
-     * months remaining; it is then calculated from the amount owed. [escrowText] is the monthly
+     * Validates and saves the terms. When [termMonthsText] gives the months remaining, the payment is
+     * calculated from them and the amount owed, whatever [paymentText] says. [escrowText] is the monthly
      * tax/insurance escrow on top of the payment (blank = none). Returns false (with [LoanUiState.error]
      * set) if anything is invalid, including a payment that doesn't cover the monthly interest.
      */
@@ -122,12 +125,13 @@ class LoanViewModel(
             ?: return fail("Enter the interest rate as a percentage, e.g. 6.125")
         val day = paymentDayText.trim().toIntOrNull()?.takeIf { it in 1..31 }
             ?: return fail("Enter the payment day of the month (1-31)")
-        val payment = if (paymentText.isNotBlank()) {
+        val payment = if (termMonthsText.isBlank() && paymentText.isNotBlank()) {
             com.financeapp.ui.components.parseDecimalToCents(paymentText)?.takeIf { it > 0 }
                 ?: return fail("Enter the monthly payment, e.g. 1,199.10")
         } else {
             val months = termMonthsText.trim().toIntOrNull()?.takeIf { it in 1..Amortization.MAX_PAYMENTS }
                 ?: return fail("Enter the monthly payment, or the months left to calculate it")
+            if (state.owedCents == 0L) return fail("Nothing is owed, so enter the monthly payment instead of the months left")
             Amortization.paymentFor(state.owedCents, rate, months)
         }
         val escrow = if (escrowText.isBlank()) 0L else
@@ -153,27 +157,35 @@ class LoanViewModel(
     /**
      * Records the next scheduled payment, dated today, from [fromAccountId]: the interest on what is
      * owed now goes to "Loan Interest", any escrow to "Loan Escrow", and the rest reduces the loan.
-     * The final payment is only what is still owed plus its interest (and the escrow).
+     * The final payment is only what is still owed plus its interest (and the escrow). Ignored while
+     * a payment is being recorded and for a moment after, so a double-click never pays twice.
      */
     fun recordNextPayment(fromAccountId: Long) {
         val state = _uiState.value
         val row = state.projection?.rows?.firstOrNull() ?: return
         val escrow = state.terms?.escrowCents ?: 0L
+        if (state.isRecordingPayment) return
+        _uiState.update { it.copy(isRecordingPayment = true) }
         scope.launchReporting("record the loan payment") {
-            loanRepository.recordPayment(
-                loanAccountId = state.accountId,
-                fromAccountId = fromAccountId,
-                date = today(),
-                paymentCents = row.paymentCents,
-                interestCents = row.interestCents,
-                escrowCents = escrow
-            )
-            accountRepository.notifyBalancesChanged()
-            val escrowPart = if (escrow > 0) ", ${formatCurrency(escrow)} escrow" else ""
-            refresh(
-                state.accountId,
-                message = "Recorded ${formatCurrency(row.paymentCents + escrow)}: ${formatCurrency(row.principalCents)} principal, ${formatCurrency(row.interestCents)} interest$escrowPart"
-            )
+            try {
+                loanRepository.recordPayment(
+                    loanAccountId = state.accountId,
+                    fromAccountId = fromAccountId,
+                    date = today(),
+                    paymentCents = row.paymentCents,
+                    interestCents = row.interestCents,
+                    escrowCents = escrow
+                )
+                accountRepository.notifyBalancesChanged()
+                val escrowPart = if (escrow > 0) ", ${formatCurrency(escrow)} escrow" else ""
+                refresh(
+                    state.accountId,
+                    message = "Recorded ${formatCurrency(row.paymentCents + escrow)}: ${formatCurrency(row.principalCents)} principal, ${formatCurrency(row.interestCents)} interest$escrowPart"
+                )
+                delay(DOUBLE_CLICK_MS)
+            } finally {
+                _uiState.update { it.copy(isRecordingPayment = false) }
+            }
         }
     }
 
@@ -236,6 +248,11 @@ class LoanViewModel(
 
     fun cleanup() {
         scope.cancel()
+    }
+
+    private companion object {
+        /** Saving can finish between the two clicks of a double-click, so recording stays off this long after. */
+        const val DOUBLE_CLICK_MS = 1_000L
     }
 }
 

@@ -92,12 +92,12 @@ private fun LoanTermsForm(
     var escrow by remember { mutableStateOf(initialEscrow) }
     OutlinedTextField(rate, { rate = it }, label = { Text("Interest rate (%)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(
-        payment, { payment = it },
+        payment, { payment = it; months = "" },
         label = { Text("Monthly payment (principal + interest)") },
         prefix = { Text("$") }, singleLine = true, modifier = Modifier.fillMaxWidth()
     )
     OutlinedTextField(
-        months, { months = it },
+        months, { months = it; payment = "" }, // one or the other, so it's clear which is used
         label = { Text("Or months left (calculates the payment)") },
         singleLine = true, modifier = Modifier.fillMaxWidth()
     )
@@ -170,7 +170,7 @@ private fun LoanProjectionSection(state: LoanUiState, viewModel: LoanViewModel) 
                 }
             }
         }
-        Button(onClick = { fromId?.let(viewModel::recordNextPayment) }, enabled = fromId != null) {
+        Button(onClick = { fromId?.let(viewModel::recordNextPayment) }, enabled = fromId != null && !state.isRecordingPayment) {
             Text("Record payment")
         }
         val scheduled = state.scheduledPayment
