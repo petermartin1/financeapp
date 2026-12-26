@@ -441,4 +441,37 @@ class ExportRepositoryFormatTest {
         assertTrue(stmt.trimStart().startsWith("<TRNUID>"), stmt.take(120))
         assertTrue(stmt.substringBefore("<STMTRS>").contains("<CODE>0</CODE>"))
     }
+
+    @Test
+    fun `each OFX statement has its date range and ledger balance`() {
+        val checking = account()
+        val card = account("Visa", AccountType.CREDIT_CARD)
+        txn(checking, 1_000_00, date = LocalDate(2026, 1, 5), cleared = true)
+        txn(checking, -250_50, date = LocalDate(2026, 2, 7))
+        txn(card, -20_00)
+
+        val content = ofx(ExportOptions(format = ExportFormat.OFX, includeCleared = false)).first
+        val today = kotlin.time.Clock.System.now().toString().take(10).replace("-", "")
+
+        // The balance is the account's, even when some rows are left out of the file.
+        assertTrue(content.contains("<BANKTRANLIST>\n<DTSTART>20260207</DTSTART>\n<DTEND>20260207</DTEND>\n<STMTTRN>"), content)
+        assertTrue(content.contains("</BANKTRANLIST>\n<LEDGERBAL>\n<BALAMT>749.50</BALAMT>\n<DTASOF>$today</DTASOF>\n</LEDGERBAL>\n</STMTRS>"), content)
+        assertTrue(content.contains("</BANKTRANLIST>\n<LEDGERBAL>\n<BALAMT>-20.00</BALAMT>\n<DTASOF>$today</DTASOF>\n</LEDGERBAL>\n</CCSTMTRS>"), content)
+    }
+
+    @Test
+    fun `subcategories are exported with their parents`() {
+        val auto = category("Auto")
+        val insurance = runBlocking {
+            categories.insertCategory(TestDataFactory.createTestCategory(name = "Insurance", type = CategoryType.EXPENSE, parentId = auto))
+        }
+        txn(account("Checking"), -100, categoryId = insurance)
+        runBlocking {
+            BudgetRepositoryImpl(database, dispatcher).insertOrUpdateBudget(Budget(categoryId = insurance, amount = 5, year = 2026, month = 1))
+        }
+
+        assertEquals(listOf("2026-03-15,Checking,,Auto > Insurance,-1.00,,N,N,"), csvRows())
+        assertTrue(export.exportCategories().first.contains("\nAuto > Insurance,EXPENSE,"))
+        assertTrue(export.exportBudgets().first.contains("\nAuto > Insurance,0.05,2026,1,Monthly"))
+    }
 }
