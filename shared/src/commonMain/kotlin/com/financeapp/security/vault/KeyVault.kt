@@ -43,13 +43,13 @@ class KeyVault(
         generateRecovery: Boolean = true
     ): SetupResult = writeVault(existingKey, password, generateRecovery)
 
-    suspend fun unlock(password: CharArray): String? {
+    suspend fun unlock(password: CharArray): String? = decryptWithPassword(password)?.also { unlockedDek = it }
+
+    private suspend fun decryptWithPassword(password: CharArray): String? {
         val vault = store.read() ?: return null
         val kek = deriveKek(password, vault)
         return try {
-            val dek = AesGcm.decrypt(kek, vault.wrappedDek.password.toGcmBox()).decodeToString()
-            unlockedDek = dek
-            dek
+            AesGcm.decrypt(kek, vault.wrappedDek.password.toGcmBox()).decodeToString()
         } catch (e: AEADBadTagException) {
             null
         } finally {
@@ -57,14 +57,14 @@ class KeyVault(
         }
     }
 
-    suspend fun unlockWithRecovery(code: String): String? {
+    suspend fun unlockWithRecovery(code: String): String? = decryptWithRecovery(code)?.also { unlockedDek = it }
+
+    private suspend fun decryptWithRecovery(code: String): String? {
         val vault = store.read() ?: return null
         val recoveryBox = vault.wrappedDek.recovery ?: return null
         val key = RecoveryKey.decode(code) ?: return null
         return try {
-            val dek = AesGcm.decrypt(key, recoveryBox.toGcmBox()).decodeToString()
-            unlockedDek = dek
-            dek
+            AesGcm.decrypt(key, recoveryBox.toGcmBox()).decodeToString()
         } catch (e: AEADBadTagException) {
             null
         } finally {
@@ -73,13 +73,14 @@ class KeyVault(
     }
 
     suspend fun changePassword(old: CharArray, new: CharArray): Boolean {
-        val dek = unlock(old) ?: return false
+        val dek = decryptWithPassword(old) ?: return false
         writeVault(dek, new, regenerateRecovery = false, existingVault = store.read())
         return true
     }
 
     suspend fun resetPasswordWithRecovery(code: String, new: CharArray): Boolean {
-        val dek = unlockWithRecovery(code) ?: return false
+        // The key is only held as unlocked once the new vault is on disk (writeVault).
+        val dek = decryptWithRecovery(code) ?: return false
         writeVault(dek, new, regenerateRecovery = false, existingVault = store.read())
         return true
     }

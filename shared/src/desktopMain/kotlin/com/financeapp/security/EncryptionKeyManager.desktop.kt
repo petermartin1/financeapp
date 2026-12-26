@@ -252,16 +252,22 @@ actual class EncryptionKeyManager internal constructor(
         }
     }
 
-    /** Returns the existing keystore key without creating one, or null if absent. */
-    fun peekExistingKey(): String? = when {
+    /**
+     * Returns the existing key without creating one, or null if absent: the keystore's, else the
+     * plaintext key file very old versions wrote.
+     */
+    fun peekExistingKey(): String? = peekKeystoreKey() ?: readLegacyPlaintextKey()
+
+    private fun peekKeystoreKey(): String? = when {
         isMacOS() -> getFromKeychain()
         isWindows() -> getFromDpapi()
         secretService.isAvailable() -> secretService.lookup(LINUX_KEY_ATTRIBUTE)
         else -> null
     }
 
-    /** Removes the keystore key after a successful migration to the password vault. */
+    /** Removes the keystore key, and any plaintext key file, after a successful migration to the password vault. */
     fun deleteKey() {
+        if (readLegacyPlaintextKey() != null) secureDeleteFile(keyFile)
         try {
             when {
                 isMacOS() -> runner.run(

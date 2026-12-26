@@ -189,7 +189,11 @@ class VaultViewModel(
             _error.value = "Too many attempts. Try again later."
             return false
         }
-        return if (withContext(workDispatcher) { keyVault.unlock(password) } != null) {
+        // Null means it failed for a reason other than the password (shown, and not counted as an attempt).
+        val unlocked = reportingFailure("Couldn't unlock") {
+            withContext(workDispatcher) { keyVault.unlock(password) } != null
+        } ?: return false
+        return if (unlocked) {
             appLock.resetFailedAttempts()
             _error.value = null
             noteActivity()
