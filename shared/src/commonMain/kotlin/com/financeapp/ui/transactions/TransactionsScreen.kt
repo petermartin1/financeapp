@@ -59,6 +59,9 @@ fun TransactionsScreen(
     var transactionToEdit by remember { mutableStateOf<TransactionWithDetails?>(null) }
     var editTagIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     val searchFocusRequester = remember { FocusRequester() }
+    // The shortcuts below need the keyboard, so the register takes it when it opens.
+    val registerFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { registerFocusRequester.requestFocus() }
     val coroutineScope = rememberCoroutineScope()
 
     // Bulk selection state
@@ -182,7 +185,7 @@ fun TransactionsScreen(
                 }
             )
         },
-        modifier = modifier.then(keyboardModifier).focusable()
+        modifier = modifier.focusRequester(registerFocusRequester).then(keyboardModifier).focusable()
     ) { padding ->
         Column(
             modifier = Modifier

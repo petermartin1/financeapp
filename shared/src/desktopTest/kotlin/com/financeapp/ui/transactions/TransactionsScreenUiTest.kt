@@ -1,5 +1,6 @@
 package com.financeapp.ui.transactions
 
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.pressKey
@@ -520,5 +521,15 @@ class TransactionsScreenUiTest {
         compose.onNodeWithText("Categorize").requestFocus()
         compose.onNodeWithText("Categorize").performKeyInput { pressKey(Key.Backspace) }
         waitForText("Delete Transactions")
+    }
+
+    @Test
+    fun keyboardShortcutsWorkAsSoonAsTheRegisterOpens() {
+        seedThree()
+        show()
+        waitForText("Coffee machine")
+        compose.onRoot().performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        assertEquals(1, backs)
     }
 }

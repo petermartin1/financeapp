@@ -1,5 +1,6 @@
 package com.financeapp.ui.scheduled
 
+import com.financeapp.ui.transactions.CategoryMenuItems
 import com.financeapp.ui.components.formatCurrency
 import com.financeapp.ui.forecast.ForecastPanel
 import com.financeapp.ui.forecast.ForecastViewModel
@@ -300,10 +301,10 @@ private fun AddScheduledDialog(
     val datesValid = startDate != null &&
         (!hasEndDate || (endDate != null && endDate >= startDate))
 
-    // Only categories of the matching kind, so an expense can't be filed under an income category.
-    val availableCategories = categories.filter {
-        it.type == if (isExpense) CategoryType.EXPENSE else CategoryType.INCOME
-    }
+    // Categories of the matching kind, so an expense can't be filed under an income category, plus
+    // transfers such as Credit Card Payment, which go either way.
+    val likelyType = if (isExpense) CategoryType.EXPENSE else CategoryType.INCOME
+    val availableCategories = categories.filter { it.type == likelyType || it.type == CategoryType.TRANSFER }
     val payeeSuggestions = remember(payeeText, payees) {
         if (payeeText.isBlank()) emptyList()
         else payees.filter {
@@ -416,14 +417,9 @@ private fun AddScheduledDialog(
                                 categoryExpanded = false
                             }
                         )
-                        availableCategories.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category.name) },
-                                onClick = {
-                                    selectedCategoryId = category.id
-                                    categoryExpanded = false
-                                }
-                            )
+                        CategoryMenuItems(availableCategories, likelyType) { category ->
+                            selectedCategoryId = category.id
+                            categoryExpanded = false
                         }
                     }
                 }

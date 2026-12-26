@@ -314,4 +314,22 @@ class ScheduledScreenUiTest {
         compose.onNodeWithText("Start date (YYYY-MM-DD)").performTextReplacement("2031-02-30")
         compose.onNodeWithText("Add").assertIsNotEnabled()
     }
+
+    @Test
+    fun `a transfer category such as Credit Card Payment can be scheduled`() {
+        val payment = runBlocking {
+            Category(name = "Credit Card Payment", type = CategoryType.TRANSFER)
+                .let { it.copy(id = CategoryRepositoryImpl(database, dispatcher).insertCategory(it)) }
+        }
+        show(categoryList = listOf(utilities, salary, payment))
+        compose.onNodeWithContentDescription("Add").performClick()
+
+        compose.onNodeWithText("Amount").performTextInput("120")
+        compose.onNodeWithText("Category").performClick()
+        compose.onNodeWithText("Credit Card Payment").performClick()
+        compose.onNodeWithText("Add").performClick()
+
+        compose.waitUntil(UI_WAIT_MS) { saved().isNotEmpty() }
+        assertEquals(payment.id, saved().single().scheduled.categoryId)
+    }
 }
