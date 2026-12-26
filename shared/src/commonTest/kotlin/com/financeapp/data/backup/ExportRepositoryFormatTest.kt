@@ -441,4 +441,18 @@ class ExportRepositoryFormatTest {
         assertTrue(stmt.trimStart().startsWith("<TRNUID>"), stmt.take(120))
         assertTrue(stmt.substringBefore("<STMTRS>").contains("<CODE>0</CODE>"))
     }
+
+    @Test
+    fun `a row without a payee is named by the bank's text, else its memo`() {
+        val checking = account()
+        runBlocking {
+            transactions.insertTransaction(
+                TestDataFactory.createTestTransaction(accountId = checking, amount = -1, importedName = "CHECK 101", memo = "rent")
+            )
+        }
+        txn(checking, -2, memo = "to the plumber")
+        val content = ofx().first
+        assertTrue(content.contains("<NAME>CHECK 101</NAME>"), content)
+        assertTrue(content.contains("<NAME>to the plumber</NAME>"), content)
+    }
 }
