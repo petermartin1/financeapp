@@ -43,4 +43,34 @@ class CategoryModelStoreTest {
         val store = CategoryModelStore(trainingData = { emptyList() })
         assertTrue(store.model().isEmpty)
     }
+
+    @Test
+    fun `invalidating during a training run isn't undone when that run finishes`() = runTest {
+        var calls = 0
+        lateinit var store: CategoryModelStore
+        store = CategoryModelStore(trainingData = {
+            if (++calls == 1) store.invalidate() // a correction lands after the data was read
+            samples()
+        })
+
+        store.model()
+        store.model()
+
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `a change to the transactions forces a retrain`() = runTest {
+        var calls = 0
+        var version = 1L
+        val store = CategoryModelStore(trainingData = { calls++; samples() }, dataVersion = { version })
+
+        store.model()
+        store.model()
+        assertEquals(1, calls)
+
+        version++
+        store.model()
+        assertEquals(2, calls)
+    }
 }
