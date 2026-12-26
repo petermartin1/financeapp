@@ -81,10 +81,7 @@ class LoanRepositoryImpl(
                     it[escrowPayment] = terms.escrowCents
                 }
             }
-            // Keep a schedule paying this loan in step, so forecasts show the new total payment.
-            ScheduledTransactions.update({ ScheduledTransactions.loanAccountId eq terms.accountId.toInt() }) {
-                it[amount] = -terms.totalMonthlyPaymentCents
-            }
+            syncLoanSchedule(terms.accountId.toInt())
         }
         onChanged()
     }
@@ -175,7 +172,7 @@ class LoanRepositoryImpl(
         require(change.annualRateMilliPercent in 0..100_000) { "The interest rate must be between 0% and 100%" }
         require(change.monthlyPaymentCents == null || change.monthlyPaymentCents > 0) { "The new payment must be positive" }
         val millis = change.effectiveDate.toStoredMillis()
-        transaction(database) {
+        val id = transaction(database) {
             val clash = LoanRateChanges.selectAll()
                 .where { (LoanRateChanges.accountId eq change.accountId.toInt()) and (LoanRateChanges.effectiveDate eq millis) }
                 .count() > 0
@@ -185,12 +182,20 @@ class LoanRepositoryImpl(
                 it[effectiveDate] = millis
                 it[annualRateMilliPercent] = change.annualRateMilliPercent
                 it[monthlyPayment] = change.monthlyPaymentCents
-            }.value.toLong()
+            }.value.toLong().also { syncLoanSchedule(change.accountId.toInt()) }
         }
+        onChanged()
+        id
     }
 
     override suspend fun deleteRateChange(id: Long): Unit = withContext(ioDispatcher) {
-        transaction(database) { LoanRateChanges.deleteWhere { LoanRateChanges.id eq id.toInt() } }
+        transaction(database) {
+            val loanId = LoanRateChanges.select(LoanRateChanges.accountId).where { LoanRateChanges.id eq id.toInt() }
+                .singleOrNull()?.get(LoanRateChanges.accountId)?.value
+            LoanRateChanges.deleteWhere { LoanRateChanges.id eq id.toInt() }
+            loanId?.let(::syncLoanSchedule)
+        }
+        onChanged()
     }
 
     override suspend fun schedulePayment(loanAccountId: Long, fromAccountId: Long, firstDate: LocalDate): Long =
@@ -212,7 +217,7 @@ class LoanRepositoryImpl(
                     it[isActive] = true
                     it[dayOfMonth] = terms[LoanTermsTable.paymentDay]
                     it[ScheduledTransactions.loanAccountId] = loanAccountId.toInt()
-                }.value.toLong()
+                }.value.toLong().also { syncLoanSchedule(loanAccountId.toInt()) }
             }
             onChanged()
             id
@@ -257,15 +262,7 @@ class LoanRepositoryImpl(
             val terms = LoanTermsTable.selectAll()
                 .where { LoanTermsTable.accountId eq loanAccountId.toInt() }
                 .singleOrNull() ?: return@transaction null
-            val changes = LoanRateChanges.selectAll()
-                .where { LoanRateChanges.accountId eq loanAccountId.toInt() }
-                .map {
-                    com.financeapp.domain.loans.RateChange(
-                        it[LoanRateChanges.effectiveDate].toCalendarDate(),
-                        it[LoanRateChanges.annualRateMilliPercent],
-                        it[LoanRateChanges.monthlyPayment]
-                    )
-                }
+            val changes = loadRateChanges(loanAccountId.toInt())
             // What is owed as of the occurrence date: entries dated later (a payment recorded ahead,
             // say) don't change this month's interest.
             val sum = Transactions.amount.sum()

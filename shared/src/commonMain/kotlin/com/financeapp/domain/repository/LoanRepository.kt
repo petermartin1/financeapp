@@ -11,8 +11,9 @@ interface LoanRepository {
     suspend fun getTerms(accountId: Long): LoanTerms?
 
     /**
-     * Creates or replaces the loan account's terms. A schedule paying this loan has its amount
-     * updated to the new total payment (principal + interest + escrow).
+     * Creates or replaces the loan account's terms. A schedule paying this loan follows them: its
+     * amount is the total payment (principal + interest + escrow) in effect on its next date, and a
+     * new payment day moves that date within its month. Rate changes update it the same way.
      */
     suspend fun saveTerms(terms: LoanTerms)
 

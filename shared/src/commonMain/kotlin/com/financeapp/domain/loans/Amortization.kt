@@ -71,8 +71,8 @@ object Amortization {
     }
 
     /**
-     * Projects the payments from [firstPaymentDate] (then the same day each month, clamped to short
-     * months) until [owedCents] is repaid, adding [extraPrincipalCents] to each payment. The last
+     * Projects the payments from [firstPaymentDate] (then on [paymentDayOfMonth] each month, clamped
+     * to short months) until [owedCents] is repaid, adding [extraPrincipalCents] to each payment. The last
      * payment is only what is still owed. Returns null when the payment doesn't cover the interest
      * (the loan would never be paid off).
      */
@@ -82,7 +82,8 @@ object Amortization {
         paymentCents: Long,
         firstPaymentDate: LocalDate,
         extraPrincipalCents: Long = 0,
-        rateChanges: List<RateChange> = emptyList()
+        rateChanges: List<RateChange> = emptyList(),
+        paymentDayOfMonth: Int = firstPaymentDate.dayOfMonth
     ): PayoffProjection? {
         val rows = mutableListOf<AmortizationRow>()
         var owed = owedCents
@@ -91,6 +92,7 @@ object Amortization {
         while (owed > 0) {
             if (rows.size >= MAX_PAYMENTS) return null
             val date = firstPaymentDate.plus(rows.size, DateTimeUnit.MONTH)
+                .let { if (rows.isEmpty()) it else dayInMonth(it.year, it.monthNumber, paymentDayOfMonth) }
             val perMonth = paymentOn(date, paymentCents, changes) + extra
             val interest = monthlyInterest(owed, rateOn(date, annualRateMilliPercent, changes))
             if (perMonth <= interest) return null
@@ -144,7 +146,8 @@ object Amortization {
         return dayInMonth(next.year, next.monthNumber, paymentDayOfMonth)
     }
 
-    private fun dayInMonth(year: Int, month: Int, day: Int): LocalDate {
+    /** [day] of the month, or the month's last day when it is shorter. */
+    internal fun dayInMonth(year: Int, month: Int, day: Int): LocalDate {
         val lastDay = LocalDate(year, month, 1).plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).dayOfMonth
         return LocalDate(year, month, day.coerceIn(1, lastDay))
     }

@@ -108,6 +108,9 @@ class ScheduledTransactionRepositoryImpl(
             ScheduledTransactions.update({ ScheduledTransactions.id eq id.toInt() }) {
                 it[nextDate] = nextDateMillis
             }
+            // A loan payment may reach a rate change on its new date.
+            ScheduledTransactions.select(ScheduledTransactions.loanAccountId).where { ScheduledTransactions.id eq id.toInt() }
+                .singleOrNull()?.get(ScheduledTransactions.loanAccountId)?.let { syncLoanSchedule(it.value) }
         }
         notifyScheduledTransactionsChanged()
     }
