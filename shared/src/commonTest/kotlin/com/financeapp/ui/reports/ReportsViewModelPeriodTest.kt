@@ -178,13 +178,57 @@ class ReportsViewModelPeriodTest {
     fun `deposits are not spending`() = runTest(dispatcher, timeout = 10.seconds) {
         checking = accounts.insertAccount(TestDataFactory.createTestAccount())
         val food = expense("Food")
-        spend(+50_00, LocalDate(2026, 6, 1), food) // a refund recorded as a positive amount
+        spend(+50_00, LocalDate(2026, 6, 1), null)
         spend(-20_00, LocalDate(2026, 6, 2), food)
 
         newViewModel(LocalDate(2026, 6, 10))
         settle()
 
         assertEquals(20_00L, viewModel!!.uiState.value.spendingReport.totalSpent)
+    }
+
+    @Test
+    fun `refunds reduce their category's spending, and the total equals the income vs expenses total`() = runTest(dispatcher, timeout = 10.seconds) {
+        checking = accounts.insertAccount(TestDataFactory.createTestAccount())
+        val clothing = expense("Clothing")
+        val shoes = categories.insertCategory(TestDataFactory.createTestCategory(name = "Shoes", parentId = clothing))
+        val travel = expense("Travel")
+        val food = expense("Food")
+        spend(-200_00, LocalDate(2026, 6, 1), clothing)
+        spend(+150_00, LocalDate(2026, 6, 3), shoes) // rolls up into Clothing
+        spend(+30_00, LocalDate(2026, 6, 4), travel) // last month's trip refunded: more back than spent
+        spend(-150_00, LocalDate(2026, 6, 5), food)
+
+        val vm = newViewModel(LocalDate(2026, 6, 10))
+        settle()
+
+        val report = vm.uiState.value.spendingReport
+        assertEquals(listOf("Food" to 150_00L, "Clothing" to 50_00L, "Travel" to -30_00L), report.categorySpending.map { it.categoryName to it.amount })
+        assertEquals(listOf(75f, 25f, 0f), report.categorySpending.map { it.percentage }, "shares are of the money spent, without the credit")
+        assertEquals(170_00L, report.totalSpent)
+        assertEquals(2, report.detailLinesByCategory.getValue(clothing).size, "the refund is listed in the drill-down")
+
+        vm.setReportType(ReportType.INCOME_VS_EXPENSES)
+        settle()
+        assertEquals(170_00L, vm.uiState.value.incomeExpenseReport.totalExpenses)
+    }
+
+    @Test
+    fun `the net worth report follows holdings and prices`() = runTest(dispatcher, timeout = 10.seconds) {
+        val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+        val investments = InvestmentRepositoryImpl(database, dispatcher)
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { LocalDate(2026, 6, 10) }).also { viewModel = it }
+        vm.setReportType(ReportType.NET_WORTH)
+        settle()
+        assertEquals(0L, vm.uiState.value.netWorthReport.currentNetWorth)
+
+        investments.insertHolding(Holding(accountId = brokerage, symbol = "VTI", name = null, shares = 10.0, costBasis = 1_000_000))
+        settle()
+        assertEquals(1_000_000L, vm.uiState.value.netWorthReport.currentNetWorth)
+
+        investments.updatePrice("VTI", 110_000, date = 1L)
+        settle()
+        assertEquals(1_100_000L, vm.uiState.value.netWorthReport.currentNetWorth)
     }
 
     @Test

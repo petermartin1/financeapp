@@ -35,6 +35,7 @@ import com.financeapp.domain.repository.PerformanceRepository
 import com.financeapp.domain.reporting.computeNetWorth
 import com.financeapp.domain.reporting.monthEndNetWorthHistory
 import com.financeapp.domain.reporting.incomeExpenseByMonth
+import com.financeapp.domain.reporting.isExpenseLine
 import com.financeapp.domain.reporting.incomeExpenseDetailByMonth
 import com.financeapp.ui.launchReporting
 import com.financeapp.ui.error.AppErrorBus
@@ -87,16 +88,22 @@ class ReportsViewModel(
         scope.launch {
             categoryRepository.getAllCategories().drop(1).collect { loadReport() }
         }
-        // A sale recorded elsewhere changes the open capital-gains report (TODO 3.2); a sale that
-        // deposits its proceeds is also caught by transactionChanges above.
+        // A sale recorded elsewhere changes the open capital-gains report (TODO 3.2), and holdings and
+        // prices change net worth; a sale that deposits its proceeds is also caught by transactionChanges above.
         investmentRepository?.let { investments ->
             scope.launch {
                 investments.observeChanges().drop(1).collect {
-                    if (_uiState.value.selectedType == ReportType.CAPITAL_GAINS) loadReport()
+                    if (_uiState.value.selectedType in INVESTMENT_REPORTS) loadReport()
                 }
             }
         }
     }
+
+    /** The month today falls in, which is still unfinished. */
+    val currentMonth: YearMonth get() = today().let { YearMonth(it.year, it.month) }
+
+    /** Rebuilds the open report; the screen calls it when opened, to catch changes nothing above reports (e.g. a closed account). */
+    fun refresh() = loadReport()
 
     fun setReportType(type: ReportType) {
         // An export result belongs to the tab it was made on.
@@ -256,16 +263,12 @@ class ReportsViewModel(
         val splitsByTransactionId =
             transactionRepository.getSplitsByTransactionIds(transactions.map { it.transaction.id })
 
-        // Spending = negative, non-transfer outflows. Exclude income- and transfer-typed
-        // categories (a refund/charge-back tagged with an income category is not spending),
-        // consistent with the dashboard's getSpendingByCategory. Uncategorized outflows are
-        // still shown as "Uncategorized".
+        // Spending = the lines Income vs Expenses counts as expenses, so the two totals agree:
+        // everything in an expense category, with refunds reducing it, plus uncategorized outflows.
+        // Income- and transfer-typed categories are left out.
+        val categoryTypes = categories.associate { it.id to it.type }
         val spendingLines = expandSpendingDetailLines(transactions, splitsByTransactionId)
-            .filter { it.lineAmountCents < 0 }
-            .filter { line ->
-                val type = line.categoryId?.let { categoriesById[it]?.type }
-                type == null || type == CategoryType.EXPENSE
-            }
+            .filter { isExpenseLine(it.categoryId, it.lineAmountCents, categoryTypes) }
 
         // The pie below is aggregated from these same lines, so a slice always sums to its
         // drill-down list. Subcategory lines roll up under their top-level category (M21); each
@@ -275,12 +278,15 @@ class ReportsViewModel(
             .groupBy { line -> line.categoryId?.let { rootCategoryId(it, parentIdOf) } ?: 0L }
             .mapValues { (_, lines) -> lines.sortedByDescending { it.source.transaction.date } }
 
-        val totalSpent = spendingLines.sumOf { kotlin.math.abs(it.lineAmountCents) }
+        val spentByCategory = detailLinesByCategory.mapValues { (_, lines) -> -lines.sumOf { it.lineAmountCents } }
+        val totalSpent = spentByCategory.values.sum()
+        // A category refunded more than it spent is a credit: a negative amount that lowers the total
+        // but has no share. Shares are of the money spent in the other categories, so they add up to 100%.
+        val spentBeforeCredits = spentByCategory.values.filter { it > 0 }.sum()
 
-        val categorySpending = detailLinesByCategory.map { (categoryKey, lines) ->
-            val amount = lines.sumOf { kotlin.math.abs(it.lineAmountCents) }
+        val categorySpending = spentByCategory.map { (categoryKey, amount) ->
             val categoryName = if (categoryKey == 0L) "Uncategorized" else categoryNames[categoryKey] ?: "Uncategorized"
-            val percentage = if (totalSpent > 0) (amount.toFloat() / totalSpent) * 100 else 0f
+            val percentage = if (amount > 0) (amount.toFloat() / spentBeforeCredits) * 100 else 0f
             CategorySpending(
                 categoryId = categoryKey,
                 categoryName = categoryName,
@@ -587,6 +593,11 @@ class ReportsViewModel(
 
     fun cleanup() {
         scope.cancel()
+    }
+
+    private companion object {
+        /** Reports that depend on holdings, sales or prices. */
+        val INVESTMENT_REPORTS = setOf(ReportType.CAPITAL_GAINS, ReportType.NET_WORTH)
     }
 
     /**

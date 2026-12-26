@@ -7,7 +7,9 @@ import kotlinx.datetime.YearMonth
 data class CategorySpending(
     val categoryId: Long,
     val categoryName: String,
-    val amount: Long,  // in cents (positive)
+    /** Money spent in cents, less refunds; negative when more was refunded than spent in the period. */
+    val amount: Long,
+    /** Share of the money spent (0-100); 0 for a net refund. */
     val percentage: Float
 )
 
@@ -95,6 +97,15 @@ data class CategoryComparisonReport(
     val series: List<CategoryComparisonSeries> = emptyList()
 ) {
     val isEmpty: Boolean get() = series.isEmpty() || months.isEmpty()
+
+    /**
+     * [series]' average over the finished months, those before [currentMonth], so a month that has
+     * barely started doesn't pull it down. With no finished month it averages what there is.
+     */
+    fun monthlyAverageCents(series: CategoryComparisonSeries, currentMonth: YearMonth): Long {
+        val finished = months.count { it < currentMonth }.takeIf { it > 0 } ?: months.size
+        return series.monthlyCents.take(finished).sum() / finished
+    }
 }
 
 /**

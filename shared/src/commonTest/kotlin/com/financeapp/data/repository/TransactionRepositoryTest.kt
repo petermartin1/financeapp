@@ -932,4 +932,21 @@ class TransactionRepositoryTest {
         repository.updateTransaction(repository.getTransactionById(id)!!.copy(memo = "edited"))
         assertEquals("edited", repository.getTransactionById(id)!!.memo)
     }
+
+    @Test
+    fun `getSpendingByCategory subtracts refunds and leaves out categories with nothing spent`() = runTest {
+        val categoryRepository = CategoryRepositoryImpl(database, testDispatcher)
+        suspend fun category(name: String) =
+            categoryRepository.insertCategory(TestDataFactory.createTestCategory(name = name, type = CategoryType.EXPENSE))
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        suspend fun add(amount: Long, categoryId: Long) = repository.insertTransaction(
+            TestDataFactory.createTestTransaction(accountId = testAccountId, categoryId = categoryId, amount = amount, date = today)
+        )
+        val food = category("Food"); val clothing = category("Clothing"); val travel = category("Travel")
+        add(-10_000, food); add(2_500, food)
+        add(-20_000, clothing); add(20_000, clothing) // fully refunded
+        add(3_000, travel) // only a refund
+
+        assertEquals(mapOf("Food" to 7_500L), repository.getSpendingByCategory())
+    }
 }

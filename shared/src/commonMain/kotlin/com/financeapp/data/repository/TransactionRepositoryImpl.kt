@@ -583,13 +583,15 @@ class TransactionRepositoryImpl(
 
             val splitsByTransactionId = splitsByTransactionIds(transactions.map { it.id })
 
-            // Keep only expense-category outflows (negative). Uncategorized and income/transfer-typed
+            // Expense-category lines only, refunds subtracted as in budgets and reports. A category
+            // refunded in full (or more) has no spending to show. Uncategorized and income/transfer-typed
             // lines are excluded here, matching the dashboard's long-standing behavior.
             expandSpendingLines(transactions, splitsByTransactionId)
-                .filter { it.amount < 0 && it.categoryId != null && expenseCategories.containsKey(it.categoryId) }
+                .filter { it.categoryId != null && expenseCategories.containsKey(it.categoryId) }
                 // Group by label and add, so even two identical labels never drop an amount.
                 .groupBy { expenseCategories.getValue(it.categoryId!!) }
-                .mapValues { (_, lines) -> kotlin.math.abs(lines.sumOf { it.amount }) }
+                .mapValues { (_, lines) -> -lines.sumOf { it.amount } }
+                .filterValues { it > 0 }
         }
     }
 
