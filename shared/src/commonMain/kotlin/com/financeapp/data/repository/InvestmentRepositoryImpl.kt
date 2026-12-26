@@ -24,6 +24,7 @@ import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.HeldLot
 import com.financeapp.domain.model.SecurityPrice
 import com.financeapp.domain.model.formatSplitRatio
+import com.financeapp.domain.model.parseSplitRatio
 import com.financeapp.domain.repository.InvestmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -438,10 +439,46 @@ class InvestmentRepositoryImpl(
     override suspend fun getAllSales(): List<LotSale> = withContext(ioDispatcher) {
         transaction(database) {
             val sheltered = taxAdvantagedAccountIds()
+            val splits = recordedSplits()
             LotSales.selectAll()
                 .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
-                .map { it.toSaleDomain().let { sale -> sale.copy(taxAdvantaged = sale.accountId in sheltered) } }
+                .map {
+                    it.toSaleDomain().let { sale ->
+                        sale.copy(
+                            taxAdvantaged = sale.accountId in sheltered,
+                            splitFactor = splits[normalizeSymbol(sale.symbol)].orEmpty()
+                                .filter { split -> split.dateFor(sale.accountId) > sale.saleDate }
+                                .fold(1.0) { factor, split -> factor * split.ratio }
+                        )
+                    }
+                }
         }
+    }
+
+    /** One stock split, with the date each account that imported it gave (brokers can differ by a few days). */
+    private class RecordedSplit(val ratio: Double, val dates: MutableMap<Long, Long>) {
+        fun dateFor(accountId: Long): Long = dates[accountId] ?: dates.values.min()
+    }
+
+    /** Every imported split by symbol, from the "Split SYMBOL 2-for-1" register rows. Call inside a transaction. */
+    private fun recordedSplits(): Map<String, List<RecordedSplit>> {
+        val splits = mutableMapOf<String, MutableList<RecordedSplit>>()
+        Transactions.select(Transactions.accountId, Transactions.date, Transactions.memo)
+            .where { Transactions.transactionType eq "SPLIT" }
+            .orderBy(Transactions.date to SortOrder.ASC, Transactions.id to SortOrder.ASC)
+            .forEach { row ->
+                val words = row[Transactions.memo]?.removePrefix("Split ") ?: return@forEach
+                val ratio = parseSplitRatio(words.substringAfterLast(' ')) ?: return@forEach
+                val account = row[Transactions.accountId].value.toLong()
+                val date = row[Transactions.date]
+                val ofSymbol = splits.getOrPut(normalizeSymbol(words.substringBeforeLast(' '))) { mutableListOf() }
+                // The same split imported into another account.
+                val same = ofSymbol.lastOrNull {
+                    it.ratio == ratio && account !in it.dates && date - it.dates.values.min() <= SAME_SPLIT_WINDOW_MS
+                }
+                if (same != null) same.dates[account] = date else ofSymbol += RecordedSplit(ratio, mutableMapOf(account to date))
+            }
+        return splits
     }
 
     /** Ids of the accounts marked tax-advantaged (IRA/401k, TODO 3.6). Call inside a transaction. */
@@ -1102,6 +1139,8 @@ class InvestmentRepositoryImpl(
     private companion object {
         // Shares are Doubles; treat anything within this of zero as nothing left.
         const val SHARE_EPSILON = 1e-6
+        /** Accounts' rows for one split are dated within this of each other. */
+        const val SAME_SPLIT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000L
         const val IMPORTED_NOTE = "Imported from brokerage statement"
         // Import id of the deposit for cash paid in lieu of a fractional share on a split (TODO 3.7).
         const val CASH_IN_LIEU_SUFFIX = ":cash-in-lieu"

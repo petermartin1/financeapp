@@ -61,7 +61,12 @@ data class LotSale(
      * The sale was made in a tax-advantaged account (IRA/401k, TODO 3.6), so it isn't taxable. Read
      * from the account when loaded, not stored on the sale.
      */
-    val taxAdvantaged: Boolean = false
+    val taxAdvantaged: Boolean = false,
+    /**
+     * Today's shares per share sold: 2.0 when the stock has split 2-for-1 since the sale. Read from
+     * the recorded splits when loaded, not stored on the sale.
+     */
+    val splitFactor: Double = 1.0
 ) {
     /** Realized gain (negative for a loss), in cents. */
     val gainLoss: Long get() = proceeds - costBasis
@@ -217,6 +222,15 @@ fun formatSplitRatio(ratio: Double): String {
         if (whole >= 1 && kotlin.math.abs(new - whole) < 1e-6 * old) return "${whole.toLong()}-for-$old"
     }
     return java.math.BigDecimal(ratio).setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "-for-1"
+}
+
+/** Reads back what [formatSplitRatio] wrote ("3-for-2" is 1.5); null for anything else. */
+fun parseSplitRatio(text: String): Double? {
+    val parts = text.split("-for-")
+    if (parts.size != 2) return null
+    val new = parts[0].toDoubleOrNull() ?: return null
+    val old = parts[1].toDoubleOrNull() ?: return null
+    return (new / old).takeIf { it > 0.0 && it.isFinite() }
 }
 
 /**

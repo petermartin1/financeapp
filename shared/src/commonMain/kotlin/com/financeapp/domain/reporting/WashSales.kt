@@ -22,6 +22,9 @@ private const val SHARE_EPSILON = 1e-9
 /** "Substantially identical" is taken to mean the same symbol, ignoring case and spaces. */
 private fun symbolKey(symbol: String): String = symbol.trim().uppercase()
 
+/** The shares sold, in today's shares: a sale from before a split counts as that many more (or fewer). */
+private val LotSale.sharesToday: Double get() = shares * splitFactor
+
 /** The purchase a sale row's shares came from: its lot, or the row itself when it has no lot link. */
 private fun purchaseKey(sale: LotSale): Long = sale.lotId ?: -sale.id
 
@@ -104,6 +107,9 @@ private fun splitCents(total: Long, weights: List<Double>): List<Long> {
  * shares are sold their adjustment comes with them; a sale that draws on both adjusted and plain
  * shares of a lot becomes one row for each.
  *
+ * Matching is done in today's shares, since a split changes the held lots but not the recorded sales
+ * ([LotSale.splitFactor]). Rows and their replacements are given in the shares of the sale.
+ *
  * [heldLots] are the lots still held; together with the lots named by [sales] they are every
  * purchase. Sales with no lot link (recorded before TODO 3.5) are each their own purchase.
  */
@@ -171,7 +177,7 @@ private fun replayWashSales(
         // Adjusted shares (oldest adjustment first), then the plain rest.
         data class Part(val shares: Double, val adjustment: Long, val holdingStart: LocalDate, val startUnknown: Boolean)
         val parts = mutableListOf<Part>()
-        var left = sale.shares
+        var left = sale.sharesToday
         while (left > SHARE_EPSILON && purchase.tranches.isNotEmpty()) {
             val tranche = purchase.tranches.first()
             val whole = tranche.shares <= left + SHARE_EPSILON
@@ -187,7 +193,7 @@ private fun replayWashSales(
             left -= take
         }
         if (left > SHARE_EPSILON || parts.isEmpty()) parts += Part(left.coerceAtLeast(0.0), 0, bought, sale.dateUnknown)
-        purchase.processedSold += sale.shares
+        purchase.processedSold += sale.sharesToday
         // Not taxable: no gain or loss to report and no loss to disallow (TODO 3.6).
         if (sale.taxAdvantaged) continue
 
@@ -209,7 +215,7 @@ private fun replayWashSales(
                 acquired = part.holdingStart,
                 sold = sold,
                 term = gainTerm(part.holdingStart, sold),
-                shares = part.shares,
+                shares = part.shares / sale.splitFactor,
                 proceeds = proceeds[i],
                 costBasis = basis,
                 purchased = bought,
@@ -250,7 +256,8 @@ private fun washReplacements(
         // the same account bought the same day is taken to be that rest.
         .filterNot { own.legacy && it.accountId == sale.accountId && it.acquired == own.acquired }
         .sortedWith(compareBy({ it.acquired }, { it.key }))
-    val heldDays = holdingStart.daysUntil(sold)
+    // Never negative: an unknown purchase date can be a placeholder later than the sale.
+    val heldDays = holdingStart.daysUntil(sold).coerceAtLeast(0)
     val replacements = mutableListOf<WashSaleReplacement>()
     var matched = 0.0
     var disallowedSoFar = 0L
@@ -269,7 +276,7 @@ private fun washReplacements(
         } else {
             candidate.tranches.addLast(Tranche(take, part, candidate.acquired.minus(heldDays, DateTimeUnit.DAY), startUnknown))
         }
-        replacements += WashSaleReplacement(candidate.accountId, candidate.acquired, take, part, permanent = candidate.taxAdvantaged)
+        replacements += WashSaleReplacement(candidate.accountId, candidate.acquired, take / sale.splitFactor, part, permanent = candidate.taxAdvantaged)
         if (complete) break
     }
     return replacements
@@ -287,8 +294,8 @@ private fun buildPurchases(sales: List<LotSale>, heldLots: List<HeldLot>): Map<L
             accountId = held?.accountId ?: first!!.accountId,
             symbol = symbolKey(held?.symbol ?: first!!.symbol),
             acquired = (held?.acquiredDate ?: first!!.acquiredDate).toCalendarDate(),
-            shares = (held?.shares ?: 0.0) + sold.sumOf { it.shares },
-            sales = sold.map { it.saleDate.toCalendarDate() to it.shares },
+            shares = (held?.shares ?: 0.0) + sold.sumOf { it.sharesToday },
+            sales = sold.map { it.saleDate.toCalendarDate() to it.sharesToday },
             legacy = key < 0,
             // A held lot's own flag is current; a used-up one's comes from its sales.
             dateUnknown = held?.dateUnknown ?: sold.any { it.dateUnknown },
