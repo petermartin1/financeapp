@@ -25,14 +25,8 @@ class PayeeMatchingRepositoryImpl(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : PayeeMatchingRepository {
 
-    override suspend fun getAliasByName(aliasName: String): PayeeAlias? = withContext(ioDispatcher) {
-        transaction(database) {
-            PayeeAliases
-                .selectAll().where { PayeeAliases.aliasName eq payeeMatcher.normalize(aliasName) }
-                .singleOrNull()
-                ?.toDomain()
-        }
-    }
+    override suspend fun getAliasByName(aliasName: String): PayeeAlias? =
+        getAliasesByNames(listOf(aliasName))[payeeMatcher.normalize(aliasName)]
 
     override suspend fun getAliasesByNames(aliasNames: List<String>): Map<String, PayeeAlias> = withContext(ioDispatcher) {
         if (aliasNames.isEmpty()) {
@@ -40,12 +34,13 @@ class PayeeMatchingRepositoryImpl(
         }
 
         transaction(database) {
-            val normalizedNames = aliasNames.map { payeeMatcher.normalize(it) }
-            PayeeAliases
-                .selectAll().where { PayeeAliases.aliasName inList normalizedNames }
-                .associate { row ->
-                    row[PayeeAliases.aliasName] to row.toDomain()
-                }
+            // Each name's alias key, with the key an alias saved by an older version would have.
+            val legacyKeys = aliasNames.associate { payeeMatcher.normalize(it) to payeeMatcher.legacyNormalize(it) }
+                .filterKeys { it.isNotBlank() }
+            val stored = PayeeAliases
+                .selectAll().where { PayeeAliases.aliasName inList (legacyKeys.keys + legacyKeys.values.filterNotNull()) }
+                .associate { row -> row[PayeeAliases.aliasName] to row.toDomain() }
+            legacyKeys.mapNotNull { (key, legacyKey) -> (stored[key] ?: stored[legacyKey])?.let { key to it } }.toMap()
         }
     }
 
@@ -60,7 +55,7 @@ class PayeeMatchingRepositoryImpl(
     override suspend fun batchInsertAliases(aliases: List<PayeeAlias>): List<Long> = withContext(ioDispatcher) {
         transaction(database) {
             // Get normalized names for all input aliases
-            val normalizedInputs = aliases.associate { payeeMatcher.normalize(it.aliasName) to it }
+            val normalizedInputs = aliases.associate { payeeMatcher.normalize(it.aliasName) to it }.filterKeys { it.isNotBlank() }
 
             // Find which normalized names already exist
             val existingNames = PayeeAliases

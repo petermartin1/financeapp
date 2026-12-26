@@ -178,7 +178,7 @@ class PayeeManagementViewModel(
         }
 
         val aliasPayeeIds = allPayees
-            .filter { payeeMatcher.normalize(it.name) in aliasNames }
+            .filter { payeeMatcher.normalize(it.name) in aliasNames || payeeMatcher.legacyNormalize(it.name) in aliasNames }
             .map { it.id }
 
         return (aliasPayeeIds + selectedPayeeId).toSet()
