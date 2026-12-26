@@ -123,7 +123,7 @@ class AlertsCalculatorTest {
             budget("Groceries", 400_00, 400_00),          // exactly on budget: fine
             budget("Fuel", 100_00, 120_00, carryover = 50_00) // rollover covers it
         ))
-        assertEquals(listOf(Alert.BudgetOverspent("Dining", spent = 250_00, available = 200_00)), alerts)
+        assertEquals(listOf(Alert.BudgetOverspent(1, "Dining", spent = 250_00, available = 200_00)), alerts)
     }
 
     @Test
@@ -155,7 +155,7 @@ class AlertsCalculatorTest {
                 charge(7, -17_99, LocalDate(2027, 3, 1), id = 3)
             )
         )
-        assertEquals(listOf(Alert.SubscriptionPriceIncrease("StreamCo", 15_49, 17_99, LocalDate(2027, 3, 1))), alerts)
+        assertEquals(listOf(Alert.SubscriptionPriceIncrease(1, "StreamCo", 15_49, 17_99, LocalDate(2027, 3, 1))), alerts)
     }
 
     @Test
@@ -195,5 +195,68 @@ class AlertsCalculatorTest {
                 }
             }
         )
+    }
+
+    @Test
+    fun `an upcoming bill already paid is not due, and the following one is`() {
+        val paidEarly = listOf(charge(7, -80_00, LocalDate(2027, 3, 9), id = 1))
+        val rent = bill(1, -80_00, LocalDate(2027, 3, 11), payeeId = 7)
+        assertEquals(emptyList(), compute(scheduled = listOf(rent), transactions = paidEarly))
+
+        val next = computeAlerts(today, emptyList(), listOf(rent), emptyList(), emptyList(), paidEarly, AlertSettings(billWindowDays = 40))
+        assertEquals(LocalDate(2027, 4, 11), (next.single() as Alert.BillDue).dueDate)
+    }
+
+    @Test
+    fun `one imported charge settles only one of two equal bills`() {
+        val alerts = compute(
+            scheduled = listOf(bill(1, -15_00, LocalDate(2027, 3, 9), payeeId = 7), bill(2, -15_00, LocalDate(2027, 3, 9), payeeId = 7)),
+            transactions = listOf(charge(7, -15_00, LocalDate(2027, 3, 9), id = 1))
+        )
+        assertEquals(1, alerts.size)
+    }
+
+    @Test
+    fun `other shopping at a subscription's store is not a price increase`() {
+        val prime = listOf(charge(7, -14_99, LocalDate(2027, 2, 1), id = 1), charge(7, -14_99, LocalDate(2027, 3, 1), id = 2))
+        val s = listOf(sub(7).copy(medianAmountCents = 14_99))
+        // A bigger order, and one close to the usual amount but off the monthly rhythm.
+        assertEquals(emptyList(), compute(subscriptions = s, transactions = prime + charge(7, -82_00, LocalDate(2027, 3, 5), id = 3)))
+        assertEquals(emptyList(), compute(subscriptions = s, transactions = prime + charge(7, -18_00, LocalDate(2027, 3, 5), id = 3)))
+    }
+
+    @Test
+    fun `a real price increase is still found among other shopping`() {
+        val alerts = compute(
+            subscriptions = listOf(sub(7).copy(medianAmountCents = 14_99)),
+            transactions = listOf(
+                charge(7, -14_99, LocalDate(2027, 2, 1), id = 1),
+                charge(7, -82_00, LocalDate(2027, 2, 20), id = 2),
+                charge(7, -16_99, LocalDate(2027, 3, 1), id = 3),
+                charge(7, -40_00, LocalDate(2027, 3, 6), id = 4)
+            )
+        ).map { it as Alert.SubscriptionPriceIncrease }
+        assertEquals(listOf(14_99L to 16_99L), alerts.map { it.previousAmount to it.newAmount })
+    }
+
+    private fun budgetFor(categoryId: Long, name: String) =
+        BudgetWithSpending(Budget(categoryId = categoryId, amount = 100_00, year = 2027, month = 3), name, 150_00, -50_00, 150)
+
+    @Test
+    fun `dismissing one budget's alert doesn't hide another category of the same name`() {
+        val budgets = listOf(budgetFor(1, "Other"), budgetFor(2, "Other"))
+        val first = compute(budgets = budgets).first()
+        val settings = AlertSettings(hiddenUntil = mapOf(alertKey(first, today) to AlertSettings.DISMISSED))
+        assertEquals(1, computeAlerts(today, emptyList(), emptyList(), budgets, emptyList(), emptyList(), settings).size)
+    }
+
+    @Test
+    fun `renaming a category or subscription keeps its alert dismissed`() {
+        val charges = listOf(charge(7, -15_49, LocalDate(2027, 2, 1), id = 1), charge(7, -17_99, LocalDate(2027, 3, 1), id = 2))
+        fun keys(suffix: String) =
+            compute(budgets = listOf(budgetFor(1, "Food" + suffix)), subscriptions = listOf(sub(7, name = "Tv" + suffix)), transactions = charges)
+                .map { alertKey(it, today) }
+        assertEquals(2, keys("").size)
+        assertEquals(keys(""), keys(" renamed"))
     }
 }

@@ -441,8 +441,8 @@ object AlertOptions : org.jetbrains.exposed.v1.core.Table("AlertOption") {
     override val primaryKey = PrimaryKey(id)
 }
 
-// Dashboard alerts the user dismissed or snoozed (TODO 4.7), keyed by alertKey(), which embeds
-// payee, subscription and category names, so it lives here and not in the preferences file.
+// Dashboard alerts the user dismissed or snoozed (TODO 4.7), keyed by alertKey(). Keys from
+// earlier versions embed subscription and category names, so it lives here and not in the preferences file.
 // hidden_until is the epoch day the alert comes back on; Long.MAX_VALUE means never.
 object HiddenAlerts : org.jetbrains.exposed.v1.core.Table("HiddenAlert") {
     val alertKey = varchar("alert_key", 1024)
