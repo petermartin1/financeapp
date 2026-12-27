@@ -2,6 +2,7 @@ package com.financeapp.randomized
 
 import com.financeapp.data.fileimport.ImportSummary
 import com.financeapp.data.repository.LoanRepositoryImpl
+import com.financeapp.db.schema.AppliedShareEvents
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.ImportedInvestmentTransaction
@@ -14,7 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
-import kotlin.test.Ignore
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -80,6 +82,14 @@ class RandomFindingsTest {
         assertTrue("30 shares" in again.notApplied.single(), again.notApplied.single())
     }
 
+    /** A split recorded after a later-dated sale, as versions before 7.16 was fixed allowed. */
+    private fun lateSplit(broker: Long, on: LocalDate) = transaction(db) {
+        AppliedShareEvents.insert {
+            it[accountId] = broker.toInt(); it[symbol] = "AAA"; it[kind] = "SPLIT"; it[ratio] = 2.0
+            it[date] = on.toStoredMillis(); it[recordedAt] = System.currentTimeMillis(); it[transactionId] = 0
+        }
+    }
+
     @Test
     fun `a sale entered before an earlier-dated split was imported is not undone`() = runBlocking<Unit> {
         val broker = account("Broker")
@@ -87,12 +97,12 @@ class RandomFindingsTest {
         val holding = stack.investmentRepository.getHoldingsByAccount(broker).first().single()
         val sale = stack.investmentRepository.sellShares(holding.id, 4.0, 500, LocalDate(2026, 3, 20).toStoredMillis()).single()
         Thread.sleep(5) // imported later than the sale was entered
-        import(broker, row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+        lateSplit(broker, LocalDate(2026, 3, 9))
 
         val refused = assertFailsWith<IllegalArgumentException> { stack.investmentRepository.undoSale(sale.id) }
 
         assertTrue("split" in refused.message.orEmpty(), refused.message)
-        assertEquals(12.0, shares(broker))
+        assertEquals(6.0, shares(broker))
     }
 
     @Test
@@ -102,7 +112,7 @@ class RandomFindingsTest {
         val holding = investments.insertHolding(Holding(accountId = broker, symbol = "AAA", name = null, shares = 10.0, costBasis = 1_000))
         val sale = investments.sellShares(holding, 4.0, 500, LocalDate(2026, 3, 20).toStoredMillis()).single()
         Thread.sleep(5)
-        import(broker, row("T1", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+        lateSplit(broker, LocalDate(2026, 3, 9))
         val lot = investments.getLots(holding).first().single()
         investments.updateHoldingLot(lot.copy(acquiredDate = LocalDate(2026, 3, 12).toStoredMillis(), dateUnknown = false))
 
@@ -356,7 +366,6 @@ class RandomFindingsTest {
         assertEquals(15.0, shares(broker))
     }
 
-    @Ignore("BUG 7.16: the later sale's shares are treated as pre-split ones")
     @Test
     fun `a split dated before a sale already recorded is not applied as if the sale were not there`() = runBlocking<Unit> {
         val broker = account("Broker")
@@ -366,5 +375,48 @@ class RandomFindingsTest {
 
         // The 4 shares sold on the 12th were post-split ones: 10 became 20, and 16 are left.
         assertTrue(shares(broker) == 16.0 || late.notApplied.size == 1, "holds ${shares(broker)} shares, and nothing was reported")
+    }
+
+    @Test
+    fun `undoing the later sale lets the split in, and then the sale`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val buy = row("T1", 2, InvestmentAction.BUY, 10.0, 1_000)
+        val split = row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)
+        val sameDaySale = row("T3", 9, InvestmentAction.SELL, 4.0, 500) // sold on the split's day: post-split shares
+        import(broker, buy, sameDaySale).getOrThrow()
+        val refused = import(broker, split).getOrThrow().notApplied.single()
+        assertTrue("2026-03-09" in refused && "Undo" in refused, refused)
+        assertEquals(6.0, shares(broker))
+
+        undoOnlySale()
+        assertEquals(2, import(broker, buy, split, sameDaySale).getOrThrow().imported)
+
+        assertEquals(16.0, shares(broker))
+    }
+
+    @Test
+    fun `a split dated before shares already moved out is refused`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 12, InvestmentAction.SHARES_OUT, 4.0, 0)).getOrThrow()
+
+        val refused = import(broker, row("T3", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow().notApplied.single()
+
+        assertTrue("moved out" in refused, refused)
+        assertEquals(6.0, shares(broker))
+    }
+
+    @Test
+    fun `a split is still applied when only another security or account was sold since`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val other = account("Other")
+        import(other, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 12, InvestmentAction.SELL, 4.0, 500)).getOrThrow()
+        import(
+            broker, row("T3", 2, InvestmentAction.BUY, 10.0, 1_000), row("T4", 4, InvestmentAction.SELL, 1.0, 100),
+            row("T5", 2, InvestmentAction.BUY, 5.0, 500).copy(symbol = "BBB"), row("T6", 12, InvestmentAction.SELL, 5.0, 500).copy(symbol = "BBB")
+        ).getOrThrow()
+
+        import(broker, row("T7", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+
+        assertEquals(18.0, shares(broker))
     }
 }

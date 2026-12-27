@@ -30,12 +30,10 @@ import kotlin.random.Random
 import kotlin.time.Instant
 
 /**
- * Problems these sequences have found that are still open (TODO.md, 7.11 and 7.16). Steps steer around them, or every
+ * Problems these sequences have found that are still open (TODO.md, 7.11). Steps steer around them, or every
  * run would stop there and hide anything new. Delete an entry when its problem is fixed.
  */
 internal enum class KnownIssue {
-    /** A split is applied though a later-dated sale is already recorded, so a second import can apply one refused before (7.16). */
-    SPLIT_AFTER_LATER_SALE,
     /** Undoing a sale after renaming the holding puts the shares in a new holding under the old symbol (7.11). */
     UNDO_AFTER_RENAME
 }
@@ -732,7 +730,6 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
 
         splitsIn += applied.filter { it.action == InvestmentAction.SPLIT }.map { a.id to it }
 
-        if (KnownIssue.SPLIT_AFTER_LATER_SALE in avoid && summary.notApplied.any { it.startsWith("Split") }) return true
         val again = importOnce("BROKER") { stack.importRepository.importInvestmentTransactions(file, a.id) }
         if (again.imported != 0 || db.ledgerSnapshot() != after) fail("BROKER_IMPORTED_TWICE", "importing the same brokerage file again applied ${again.imported} rows")
         return true

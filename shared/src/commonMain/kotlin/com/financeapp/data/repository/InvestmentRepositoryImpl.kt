@@ -775,6 +775,15 @@ class InvestmentRepositoryImpl(
      */
     private fun Transaction.applySplit(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
         val ratio = row.splitRatio?.takeIf { it > 0.0 && it.isFinite() } ?: return "$what: the file gives no split ratio."
+        // Shares that left on or after the split's date were counted after it, but were taken from pre-split lots (TODO 7.16).
+        movedOutSince(accountId, symbol, date)?.let {
+            return "$what: $symbol shares moved out on ${it.toCalendarDate()} are already recorded, and they were counted after this split. " +
+                "Change the lots' shares by hand instead."
+        }
+        soldSince(accountId, symbol, date)?.let {
+            return "$what: a sale of $symbol on ${it.toCalendarDate()} is already recorded, and its shares were counted after this split. " +
+                "Undo every $symbol sale since the split in Manage Lots, import this file again, then import or enter those sales again."
+        }
         val hid = heldHoldingId(accountId, symbol)
         val lots = hid?.let { lotsOn(it, date, strictlyBefore = true) }.orEmpty()
         if (hid == null || lots.isEmpty()) {
@@ -805,6 +814,19 @@ class InvestmentRepositoryImpl(
         return null
     }
 
+    /** The first recorded sale of [symbol] on or after [date], or null. */
+    private fun soldSince(accountId: Int, symbol: String, date: Long): Long? = LotSales.select(LotSales.saleDate)
+        .where { (LotSales.accountId eq accountId) and (LotSales.symbol eq symbol) and (LotSales.saleDate greaterEq date) }
+        .minOfOrNull { it[LotSales.saleDate] }
+
+    /** The first time on or after [date] that [symbol] shares were moved out of the account, or null. */
+    private fun movedOutSince(accountId: Int, symbol: String, date: Long): Long? = AppliedShareEvents.select(AppliedShareEvents.date)
+        .where {
+            (AppliedShareEvents.accountId eq accountId) and (AppliedShareEvents.symbol eq symbol) and
+                (AppliedShareEvents.kind eq "SHRSOUT") and (AppliedShareEvents.date greaterEq date)
+        }
+        .minOfOrNull { it[AppliedShareEvents.date] }
+
     /**
      * A return of capital (TODO 3.7): the cash is credited (not as income) and lowers the cost of
      * the lots held before the payment date, split by shares to the cent. Refused when it would
@@ -815,13 +837,7 @@ class InvestmentRepositoryImpl(
         val hid = heldHoldingId(accountId, symbol)
         val lots = hid?.let { lotsOn(it, date, strictlyBefore = true) }.orEmpty()
         val shares = lots.sumOf { it[HoldingLots.shares] }
-        val goneSince = LotSales.selectAll().where {
-            (LotSales.accountId eq accountId) and (LotSales.symbol eq symbol) and (LotSales.saleDate greaterEq date)
-        }.any() || AppliedShareEvents.selectAll().where {
-            (AppliedShareEvents.accountId eq accountId) and (AppliedShareEvents.symbol eq symbol) and
-                (AppliedShareEvents.kind eq "SHRSOUT") and (AppliedShareEvents.date greaterEq date)
-        }.any()
-        if (goneSince) {
+        if (soldSince(accountId, symbol, date) != null || movedOutSince(accountId, symbol, date) != null) {
             return "$what: $symbol shares sold or moved out since then are already recorded, and part of this belongs to them. " +
                 "Lower the cost of the lots by hand."
         }
