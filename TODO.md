@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 7.6 random-sequence tests (planned for 2026-12-27)
+1. 7.7 to 7.10, found by the random-sequence tests (7.6), once Peter has decided on them
 2. 5.7 check the category guesses against real data
 3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
 4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
@@ -107,13 +107,23 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 ## 7. Quality, polish and docs
 
-- [ ] **7.6 High — Random-sequence tests.** Reviews keep finding bugs where features combine. Generate
-      random sequences (adds, edits, deletes, transfers, splits, imports, loan payments, buys and sells)
-      on made-up data and check after each step: balances equal the sum of their transactions, both
-      sides of a transfer match, split lines add up, importing a file twice adds nothing, and shares
-      held match the purchase lots. Print the seed so a failure can be replayed. Keep a short run in the normal suite
-      (about 10 seconds at most) and a longer opt-in one. Show Peter what it finds, with how serious
-      each is, before fixing anything. Planned for 2026-12-27.
+- [ ] **7.6 High — Random-sequence tests.** Built 2026-12-27 (`RandomSequenceTest` and its helpers in
+      `shared/src/desktopTest/.../randomized/`); stays open until Peter has decided on the findings below.
+      The normal suite runs 20 fixed sequences of 60 steps. New ones:
+      `./gradlew :shared:desktopTest --rerun -PrandomRuns=500 --tests '*RandomSequenceTest'`; replay one with
+      `-PrandomSeed=<seed>`. Open findings are steered around through `KnownIssue`, and each reachable one has a
+      skipped test in `RandomFindingsTest`.
+- [ ] **7.7 High — Deleting one row of a multi-row import line blocks later imports.** A reinvested dividend
+      (income row deleted) or a QIF split with a transfer (first part deleted): any later file that lists the
+      line again fails with a database error, and none of its new rows come in.
+- [ ] **7.8 High — Deleting an imported trade's cash row, then importing the file again, applies the trade twice.**
+      The shares stay when the row is deleted, and the next import adds them again.
+- [ ] **7.9 Medium — A refused brokerage sale is applied by a second import of the same file** when a later
+      split in the file has raised the share count. It takes post-split shares for a pre-split sale.
+- [ ] **7.10 Medium — Undoing a sale entered before an earlier-dated split was imported** gives back the
+      pre-split number of shares.
+- [ ] **7.11 Low — Undoing a sale after the holding's symbol changed** puts the shares in a new holding under the
+      old symbol. No screen changes a symbol today, so this can't be reached yet.
 
 ---
 

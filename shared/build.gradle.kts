@@ -91,4 +91,8 @@ tasks.withType<Test>().configureEach {
     maxParallelForks = (Runtime.getRuntime().availableProcessors() / 3).coerceIn(1, 4)
     // TODO 7.1: the large-ledger timing test is opt-in (-Pperf), so the normal suite stays fast.
     systemProperty("financeapp.perf", if (project.hasProperty("perf")) "true" else "false")
+    // TODO 7.6: more random sequences (-PrandomRuns=500), or one again (-PrandomSeed=1234).
+    for (name in listOf("randomRuns", "randomSeed")) {
+        project.findProperty(name)?.let { systemProperty("financeapp.$name", it) }
+    }
 }
