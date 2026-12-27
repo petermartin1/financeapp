@@ -295,7 +295,7 @@ class QifParser {
             val oldId = if (oldKey == key) null else ImportFitId.generate("QIFINV", date, keyAmount, oldName, oldMemo, oldOccurrence)
             converted.forEachIndexed { i, row ->
                 val suffix = if (i == 0) "" else TRANSFER_SUFFIX
-                rows += row.copy(fitId = fitId + suffix, legacyFitId = oldId?.plus(suffix))
+                rows += row.copy(fitId = fitId + suffix, legacyFitId = oldId?.plus(suffix), isCleared = isClearedMark(record.cleared))
             }
         }
         return rows to unreadable
@@ -313,6 +313,7 @@ class QifParser {
         var payee: String? = null
         var memo: String? = null
         var transferAccount: String? = null
+        var cleared: String? = null
         var hasFields = false
 
         fun read(line: String) {
@@ -329,7 +330,8 @@ class QifParser {
                 'P' -> payee = value.ifEmpty { null }
                 'M' -> memo = value.ifEmpty { null }
                 'L' -> transferAccount = value.removePrefix("[").substringBefore("]").substringBefore("/").trim().ifEmpty { null }
-                else -> Unit // O (commission, already in T), C (cleared), $ (the transfer amount, = T)
+                'C' -> cleared = value.ifEmpty { null }
+                else -> Unit // O (commission, already in T), $ (the transfer amount, = T)
             }
         }
 
@@ -446,9 +448,7 @@ class QifParser {
             val a = amountU ?: amountT ?: return null
             val payeeGiven = !payee.isNullOrBlank()
             val name = payee?.ifBlank { null } ?: memo?.ifBlank { null } ?: "Unknown"
-            // Quicken marks a cleared row "*" or "c", and a reconciled one "X" or "R".
-            val mark = cleared?.lowercase()
-            val isReconciled = mark == "x" || mark == "r"
+            val isReconciled = isReconciledMark(cleared)
 
             val type = if (a >= 0) TransactionType.CREDIT else TransactionType.DEBIT
 
@@ -462,7 +462,7 @@ class QifParser {
                 splits = splits.toList(),
                 category = category?.ifEmpty { null },
                 payeeGiven = payeeGiven,
-                isCleared = isReconciled || mark == "*" || mark == "c",
+                isCleared = isClearedMark(cleared),
                 isReconciled = isReconciled,
                 // Blank lines used to count as text; the id is still derived from them.
                 idName = payee ?: memo ?: "Unknown",
@@ -471,3 +471,8 @@ class QifParser {
         }
     }
 }
+
+/** Quicken marks a cleared row "*" or "c", and a reconciled one "X" or "R". */
+private fun isReconciledMark(mark: String?): Boolean = mark?.lowercase() in setOf("x", "r")
+
+private fun isClearedMark(mark: String?): Boolean = isReconciledMark(mark) || mark?.lowercase() in setOf("*", "c")

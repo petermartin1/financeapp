@@ -62,6 +62,18 @@ class QifParserInvestmentTest {
     }
 
     @Test
+    fun `the cleared mark of each brokerage row is kept`() { // TODO 5.9
+        val rows = parseOne(brokerage(
+            record("D01/05'24", "NBuy", "YApple Inc", "Q10", "T1,501.00", "Cx"),
+            record("D01/06'24", "NBuy", "YApple Inc", "Q10", "T1,501.00", "C*"),
+            record("D01/07'24", "NBuyX", "YApple Inc", "Q10", "T1,501.00", "L[Checking]"),
+            record("D01/08'24", "NBuyX", "YApple Inc", "Q10", "T1,501.00", "L[Checking]", "CR")
+        )).investmentTransactions
+
+        assertEquals(listOf(true, true, false, false, true, true), rows.map { it.isCleared })
+    }
+
+    @Test
     fun `share transfers, splits and return of capital are read`() {
         val rows = parseOne(brokerage(
             record("D04/01'24", "NShrsIn", "YApple Inc", "Q3", "T286.00"),

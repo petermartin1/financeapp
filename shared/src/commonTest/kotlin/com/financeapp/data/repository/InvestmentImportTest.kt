@@ -57,6 +57,22 @@ class InvestmentImportTest {
         }
     }
 
+    private fun clearedIds() = transaction(database) {
+        Transactions.selectAll().filter { it[Transactions.isCleared] }.map { it[Transactions.importId] }.toSet()
+    }
+
+    @Test
+    fun `imported brokerage rows are cleared unless the file says otherwise`() = runTest { // TODO 5.9
+        repository.importInvestmentTransactions(account, listOf(
+            row("B1", InvestmentAction.BUY, 100_00L, shares = 10.0),
+            row("R1", InvestmentAction.REINVEST, 5_00L, date = LocalDate(2024, 2, 1), shares = 1.0, incomeType = "DIV"),
+            row("B2", InvestmentAction.BUY, 100_00L, date = LocalDate(2024, 2, 2), shares = 1.0).copy(isCleared = false)
+        ))
+        repository.addHoldingPurchase(account, "MSFT", null, 1.0, 100L, LocalDate(2024, 2, 3).toStoredMillis(), null, null, paidFromCash = true)
+
+        assertEquals(setOf<String?>("B1", "R1", "R1:reinvest-buy"), clearedIds())
+    }
+
     private fun incomeCategory(name: String) = transaction(database) {
         Categories.insertAndGetId { it[Categories.name] = name; it[Categories.type] = "INCOME" }.value.toLong()
     }

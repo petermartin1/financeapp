@@ -79,6 +79,7 @@ class ImportScheduledMatchTest {
         assertEquals(posted, row.id, "the schedule-posted entry is kept, not replaced by a new row")
         assertEquals(-4_000_00, row.amount)
         assertEquals("BANK1", row.importId, "the bank's fitId is recorded so a re-import is a duplicate")
+        assertEquals(true, stack.transactionRepository.getTransactionById(posted)!!.isCleared, "the bank has it, so it is cleared")
         assertEquals(rent, row.categoryId, "the user's category from the schedule is kept")
         assertEquals(1, summary.matchedScheduled)
         assertEquals(

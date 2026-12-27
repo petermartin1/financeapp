@@ -388,7 +388,8 @@ class OfxParser {
                 checkNumber = checkNum,
                 type = type,
                 sic = sic,
-                payeeGiven = payee != null
+                payeeGiven = payee != null,
+                isCleared = true // STMTTRN lists posted transactions only (TODO 5.9)
             )
         }
 

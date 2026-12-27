@@ -22,11 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 5.7 check the category guesses against real data
-2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
-3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
-4. 5.1 drag and drop onto the attachment dialog (no new dependency)
-5. 5.9 decide whether OFX and brokerage rows should import as cleared
+1. 7.16 a split imported after a later sale *(test ready)*
+2. 5.7 check the category guesses against real data
+3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
+4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
+5. 5.1 drag and drop onto the attachment dialog (no new dependency)
 
 ---
 
@@ -36,7 +36,7 @@ Paths are under `shared/src/commonMain/kotlin/com/financeapp/` unless noted. Lin
 commit 7769afd. Fix each one with a failing regression test first.
 
 Nothing open (0.73 and 0.74 closed on 2026-12-18). The 2026-12-26 whole-app review (112 findings, nits
-included) is fixed; what it left open is in 5.9.
+included) is fixed.
 
 ## 1. Bugs and small fixes
 
@@ -91,8 +91,6 @@ Nothing open.
       with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
       preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
       and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
-- [ ] **5.9 Low — Import follow-ups (2026-12-26 review).** OFX and brokerage rows always import as
-      uncleared.
 - [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new payees (precision
       1.00 with and without an MCC, on 94 sample merchants). Local merchants with no telling word ("UWAJIMAYA")
       get no guess, by design. Not yet checked against real data: `CategoryGuessCheckTest` does it from a
@@ -107,6 +105,10 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 - [ ] **7.11 Low — Undoing a sale after the holding's symbol changed** puts the shares in a new holding under the
       old symbol. No screen changes a symbol today, so this can't be reached yet.
+- [ ] **7.16 High — Importing a split dated before a sale that is already recorded gives a wrong share count**
+      *(test ready)*. Buy 10, sell 4 on the 12th, then import a 2-for-1 split dated the 9th: the holding shows 12
+      shares, not 16, with no warning. Happens when statements are imported out of order or a sale is entered by
+      hand first. Shares moved out are likely the same. Found by `RandomSequenceTest`.
 
 ---
 

@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -353,5 +354,17 @@ class RandomFindingsTest {
         import(broker, february).getOrThrow()
 
         assertEquals(15.0, shares(broker))
+    }
+
+    @Ignore("BUG 7.16: the later sale's shares are treated as pre-split ones")
+    @Test
+    fun `a split dated before a sale already recorded is not applied as if the sale were not there`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 12, InvestmentAction.SELL, 4.0, 500)).getOrThrow()
+
+        val late = import(broker, row("T3", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+
+        // The 4 shares sold on the 12th were post-split ones: 10 became 20, and 16 are left.
+        assertTrue(shares(broker) == 16.0 || late.notApplied.size == 1, "holds ${shares(broker)} shares, and nothing was reported")
     }
 }

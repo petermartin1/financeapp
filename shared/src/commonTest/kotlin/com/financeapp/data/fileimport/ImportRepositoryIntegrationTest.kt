@@ -108,6 +108,9 @@ class ImportRepositoryIntegrationTest {
         assertEquals(listOf("F1", "F2"), rows.map { it.importId })
         assertEquals(listOf("BIG PURCHASE", "INTEREST"), rows.map { it.payeeName })
         assertTrue(rows.all { it.accountId == acct })
+        // The bank has posted them, so they are cleared, but not reconciled (TODO 5.9).
+        val stored = rows.map { stack.transactionRepository.getTransactionById(it.id)!! }
+        assertEquals(listOf(true to false, true to false), stored.map { it.isCleared to it.isReconciled })
     }
 
     @Test

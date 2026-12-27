@@ -21,7 +21,7 @@ data class ImportedTransaction(
     val category: String? = null,
     /** The file names a payee (QIF `P`, OFX NAME); otherwise [name] is the memo or a placeholder. */
     val payeeGiven: Boolean = false,
-    /** The file's cleared and reconciled marks (QIF `C`); a reconciled row is also cleared. */
+    /** The file's cleared and reconciled marks (QIF `C`; OFX rows are all cleared); a reconciled row is also cleared. */
     val isCleared: Boolean = false,
     val isReconciled: Boolean = false,
     /** Ids older versions gave this row because they misread the file; only for finding duplicates. */

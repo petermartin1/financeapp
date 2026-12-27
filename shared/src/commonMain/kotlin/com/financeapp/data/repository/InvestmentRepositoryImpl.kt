@@ -570,6 +570,9 @@ class InvestmentRepositoryImpl(
                 val problem = applyImportedRow(account, row)
                 if (problem == null) {
                     imported++
+                    if (row.isCleared) Transactions.update({
+                        (Transactions.accountId eq account) and (Transactions.importId inList row.storedIds)
+                    }) { it[isCleared] = true }
                     DeletedTradeRows.deleteWhere { (DeletedTradeRows.accountId eq account) and (DeletedTradeRows.importId inList row.storedIds) }
                 } else notApplied += problem
             }
