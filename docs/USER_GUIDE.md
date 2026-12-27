@@ -104,7 +104,7 @@ The **Dashboard** shows net worth with a 12-month trend, accounts, recent transa
 
 **Scheduled** holds recurring bills and income (daily, weekly, every 2 weeks, monthly or yearly, with an optional end date). **Enter Due** posts everything that has come due. When you import a bank file, a transaction that matches a scheduled one is merged with it instead of being entered twice, and the import summary lists each merge.
 
-The **Forecast** tab projects each account's balance over the next 30, 60 or 90 days from your scheduled transactions and confirmed subscriptions.
+The **Forecast** tab projects each account's balance over the next 30, 60 or 90 days from your scheduled transactions and confirmed subscriptions. A scheduled loan payment follows the loan's rate changes, so a new payment shows from the date it starts.
 
 ## 11. Reports
 

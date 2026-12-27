@@ -26,7 +26,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
 3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
 4. 5.1 drag and drop onto the attachment dialog (no new dependency)
-5. 1.11 rate changes inside the forecast window
+5. 5.9 decide whether OFX and brokerage rows should import as cleared
 
 ---
 
@@ -36,12 +36,11 @@ Paths are under `shared/src/commonMain/kotlin/com/financeapp/` unless noted. Lin
 commit 7769afd. Fix each one with a failing regression test first.
 
 Nothing open (0.73 and 0.74 closed on 2026-12-18). The 2026-12-26 whole-app review (112 findings, nits
-included) is fixed; what it left open is in 1.11 and 5.9.
+included) is fixed; what it left open is in 5.9.
 
 ## 1. Bugs and small fixes
 
-- [ ] **1.11 Low — Loan forecast follow-up (2026-12-26 review).** The forecast uses one amount per loan
-      schedule, so a rate change inside the forecast window shows only once the schedule reaches it.
+Nothing open.
 
 ## 2. Reports and planning
 

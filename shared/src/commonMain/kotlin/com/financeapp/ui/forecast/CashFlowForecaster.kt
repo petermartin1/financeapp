@@ -50,7 +50,8 @@ data class CashFlowForecast(
  * its current ledger balance and applying:
  * - every occurrence of each active scheduled transaction up to its end date, except those already
  *   entered or recorded by an import (same matching as "Enter due"), even a few days early.
- *   Remaining ones due before today are counted today and flagged overdue;
+ *   Remaining ones due before today are counted today and flagged overdue. A schedule paying a loan
+ *   uses the payment in effect on each date, from [loanPaymentOn] by loan account (TODO 1.11);
  * - each active, confirmed subscription that isn't already covered by an active schedule (its linked
  *   one, or one for the same payee, account and similar amount), as an outflow of its median amount
  *   on the account its last charge of about that amount came from. A stale expected date
@@ -66,7 +67,8 @@ fun forecastCashFlow(
     accounts: List<AccountWithBalance>,
     scheduled: List<ScheduledTransactionWithDetails>,
     subscriptions: List<DetectedSubscription>,
-    transactions: List<Transaction>
+    transactions: List<Transaction>,
+    loanPaymentOn: Map<Long, (LocalDate) -> Long> = emptyMap()
 ): CashFlowForecast {
     val endDate = today.plus(horizonDays, DateTimeUnit.DAY)
     val events = mutableListOf<ForecastEvent>()
@@ -76,8 +78,11 @@ fun forecastCashFlow(
     for (item in active) {
         val s = item.scheduled
         val description = item.payeeName ?: s.memo ?: "Scheduled transaction"
+        val loanPayment = s.loanAccountId?.let(loanPaymentOn::get)
         for (date in unsettled[s.id].orEmpty()) {
-            events += ForecastEvent(maxOf(date, today), s.accountId, s.amount, description, ForecastSource.SCHEDULED, isOverdue = date < today)
+            // The schedule holds the payment due on its next date; a later rate change can raise or lower it.
+            val amount = if (loanPayment == null) s.amount else s.amount - (loanPayment(date) - loanPayment(s.nextDate))
+            events += ForecastEvent(maxOf(date, today), s.accountId, amount, description, ForecastSource.SCHEDULED, isOverdue = date < today)
         }
     }
 

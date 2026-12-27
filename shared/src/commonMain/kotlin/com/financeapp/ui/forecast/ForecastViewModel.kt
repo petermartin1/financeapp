@@ -1,6 +1,8 @@
 package com.financeapp.ui.forecast
 
+import com.financeapp.domain.loans.Amortization
 import com.financeapp.domain.repository.AccountRepository
+import com.financeapp.domain.repository.LoanRepository
 import com.financeapp.domain.repository.ScheduledTransactionRepository
 import com.financeapp.domain.repository.SubscriptionRepository
 import com.financeapp.domain.repository.TransactionRepository
@@ -37,6 +39,7 @@ class ForecastViewModel(
     scheduledTransactionRepository: ScheduledTransactionRepository,
     subscriptionRepository: SubscriptionRepository,
     transactionRepository: TransactionRepository,
+    loanRepository: LoanRepository? = null,
     /** The user's local date; injectable so tests can pin "today". */
     private val today: () -> LocalDate = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
 ) {
@@ -55,9 +58,15 @@ class ForecastViewModel(
                 transactionRepository.getAllTransactionsWithDetails().map { list -> list.map { it.transaction } },
                 combine(horizon, currentDayFlow(today)) { days, day -> days to day }
             ) { accounts, scheduled, subscriptions, transactions, (days, day) ->
+                // Read here, not as a flow: changing a loan's terms or rates also notifies the schedules.
+                val loans = scheduled.mapNotNull { it.scheduled.loanAccountId }.distinct().mapNotNull { loanId ->
+                    val terms = loanRepository?.getTerms(loanId) ?: return@mapNotNull null
+                    val changes = loanRepository.getRateChanges(loanId).map { it.toRateChange() }
+                    loanId to { date: LocalDate -> Amortization.paymentOn(date, terms.monthlyPaymentCents, changes) }
+                }.toMap()
                 ForecastUiState(
                     horizonDays = days,
-                    forecast = forecastCashFlow(day, days, accounts, scheduled, subscriptions, transactions),
+                    forecast = forecastCashFlow(day, days, accounts, scheduled, subscriptions, transactions, loans),
                     isLoading = false
                 )
             }.collect { _uiState.value = it }
