@@ -22,11 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 5.7 check the category guesses against real data
-2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
-3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
-4. 5.1 drag and drop onto the attachment dialog (no new dependency)
-5. 1.11 rate changes inside the forecast window
+1. 7.6 random-sequence tests (planned for 2026-12-27)
+2. 5.7 check the category guesses against real data
+3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
+4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
+5. 5.1 drag and drop onto the attachment dialog (no new dependency)
 
 ---
 
@@ -107,7 +107,13 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 ## 7. Quality, polish and docs
 
-Nothing open.
+- [ ] **7.6 High — Random-sequence tests.** Reviews keep finding bugs where features combine. Generate
+      random sequences (adds, edits, deletes, transfers, splits, imports, loan payments, buys and sells)
+      on made-up data and check after each step: balances equal the sum of their transactions, both
+      sides of a transfer match, split lines add up, importing a file twice adds nothing, and shares
+      held match the purchase lots. Print the seed so a failure can be replayed. Keep a short run in the normal suite
+      (about 10 seconds at most) and a longer opt-in one. Show Peter what it finds, with how serious
+      each is, before fixing anything. Planned for 2026-12-27.
 
 ---
 
