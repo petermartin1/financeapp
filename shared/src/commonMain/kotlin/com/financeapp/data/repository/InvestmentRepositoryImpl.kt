@@ -4,6 +4,7 @@ import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.LotDateUnknownMigration
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.schema.AppliedShareEvents
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.DeletedTradeRows
 import com.financeapp.db.schema.DividendEvents
@@ -26,7 +27,6 @@ import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.HeldLot
 import com.financeapp.domain.model.SecurityPrice
 import com.financeapp.domain.model.formatSplitRatio
-import com.financeapp.domain.model.parseSplitRatio
 import com.financeapp.domain.repository.InvestmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -334,27 +334,26 @@ class InvestmentRepositoryImpl(
             // A split or return of capital since the sale changed what its shares are and cost
             // (TODO 3.7); putting the sold shares back as they were would get both wrong.
             val saleDate = row[LotSales.saleDate]
-            val laterAdjustment = Transactions.selectAll()
+            val laterAdjustment = AppliedShareEvents.selectAll()
                 .where {
-                    (Transactions.accountId eq accountId) and (Transactions.date greater saleDate) and
-                        (((Transactions.transactionType eq "SPLIT") and (Transactions.memo like "Split $symbol %")) or
-                            ((Transactions.transactionType eq "RETOFCAP") and (Transactions.memo eq "Return of capital $symbol")))
+                    (AppliedShareEvents.accountId eq accountId) and (AppliedShareEvents.symbol eq symbol) and
+                        (AppliedShareEvents.kind inList listOf("SPLIT", "RETOFCAP")) and (AppliedShareEvents.date greater saleDate)
                 }
                 .limit(1).singleOrNull()
             require(laterAdjustment == null) {
-                val kind = if (laterAdjustment!![Transactions.transactionType] == "SPLIT") "split" else "return of capital"
+                val kind = if (laterAdjustment!![AppliedShareEvents.kind] == "SPLIT") "split" else "return of capital"
                 "$symbol has had a $kind since this sale, so its shares can't be put back as they were. " +
                     "Adjust the lots by hand instead."
             }
             // A split dated by the sale but entered after it changed the lots, not the shares already sold (TODO 7.10).
             val recordedAt = rows.mapNotNull { it[LotSales.recordedAt] }.minOrNull()
-            val splitEnteredSince = if (recordedAt == null) emptyList() else Transactions.select(Transactions.date)
+            val splitEnteredSince = if (recordedAt == null) emptyList() else AppliedShareEvents.select(AppliedShareEvents.date)
                 .where {
-                    (Transactions.accountId eq accountId) and (Transactions.transactionType eq "SPLIT") and
-                        (Transactions.memo like "Split $symbol %") and (Transactions.date lessEq saleDate) and
-                        (Transactions.createdAt greater recordedAt)
+                    (AppliedShareEvents.accountId eq accountId) and (AppliedShareEvents.symbol eq symbol) and
+                        (AppliedShareEvents.kind eq "SPLIT") and (AppliedShareEvents.date lessEq saleDate) and
+                        (AppliedShareEvents.recordedAt greater recordedAt)
                 }
-                .map { it[Transactions.date] }
+                .map { it[AppliedShareEvents.date] }
             require(splitEnteredSince.isEmpty()) {
                 "The $symbol split on ${splitEnteredSince.first().toCalendarDate()} was entered after this sale, so its shares can't be put " +
                     "back as they were. Adjust the lots by hand instead."
@@ -482,18 +481,16 @@ class InvestmentRepositoryImpl(
         fun dateFor(accountId: Long): Long = dates[accountId] ?: dates.values.min()
     }
 
-    /** Every imported split by symbol, from the "Split SYMBOL 2-for-1" register rows. Call inside a transaction. */
+    /** Every imported split by symbol. Call inside a transaction. */
     private fun recordedSplits(): Map<String, List<RecordedSplit>> {
         val splits = mutableMapOf<String, MutableList<RecordedSplit>>()
-        Transactions.select(Transactions.accountId, Transactions.date, Transactions.memo)
-            .where { Transactions.transactionType eq "SPLIT" }
-            .orderBy(Transactions.date to SortOrder.ASC, Transactions.id to SortOrder.ASC)
+        AppliedShareEvents.selectAll().where { AppliedShareEvents.kind eq "SPLIT" }
+            .orderBy(AppliedShareEvents.date to SortOrder.ASC, AppliedShareEvents.id to SortOrder.ASC)
             .forEach { row ->
-                val words = row[Transactions.memo]?.removePrefix("Split ") ?: return@forEach
-                val ratio = parseSplitRatio(words.substringAfterLast(' ')) ?: return@forEach
-                val account = row[Transactions.accountId].value.toLong()
-                val date = row[Transactions.date]
-                val ofSymbol = splits.getOrPut(normalizeSymbol(words.substringBeforeLast(' '))) { mutableListOf() }
+                val ratio = row[AppliedShareEvents.ratio] ?: return@forEach
+                val account = row[AppliedShareEvents.accountId].value.toLong()
+                val date = row[AppliedShareEvents.date]
+                val ofSymbol = splits.getOrPut(normalizeSymbol(row[AppliedShareEvents.symbol])) { mutableListOf() }
                 // The same split imported into another account.
                 val same = ofSymbol.lastOrNull {
                     it.ratio == ratio && account !in it.dates && date - it.dates.values.min() <= SAME_SPLIT_WINDOW_MS
@@ -544,6 +541,7 @@ class InvestmentRepositoryImpl(
     ): InvestmentImportResult = withContext(ioDispatcher) {
         val account = accountId.toInt()
         val result = transaction(database) {
+            forgetDeletedHoldings(account)
             val ids = rows.flatMap { it.storedIds }.distinct().chunked(1000)
             val existing = ids.flatMap { chunk ->
                 Transactions.select(Transactions.importId)
@@ -557,6 +555,13 @@ class InvestmentRepositoryImpl(
             }.map { it.fitId }.toSet()
             val taken = alreadyIn.toMutableSet()
             val fresh = rows.filter { taken.add(it.fitId) }
+            // A split applied again (its row and holding were deleted) replaces the one recorded before.
+            val replaced = fresh.flatMap { it.storedIds }.filter { it in deleted }.chunked(1000).flatMap { chunk ->
+                DeletedTradeRows.select(DeletedTradeRows.transactionId)
+                    .where { (DeletedTradeRows.accountId eq account) and (DeletedTradeRows.importId inList chunk) }
+                    .map { it[DeletedTradeRows.transactionId] }
+            }
+            AppliedShareEvents.deleteWhere { (AppliedShareEvents.accountId eq account) and (AppliedShareEvents.transactionId inList replaced) }
             val notApplied = mutableListOf<String>()
             var imported = 0
             // Date order, and within a day: shares coming in, then splits and returns of capital,
@@ -587,6 +592,43 @@ class InvestmentRepositoryImpl(
         get() = listOf(fitId, fitId + REINVEST_BUY_SUFFIX, fitId + CASH_IN_LIEU_SUFFIX)
 
     /**
+     * A holding deleted along with its register rows leaves nothing of those trades, so statements may
+     * build it again, one at a time: forgets the deleted rows and share events of symbols no longer
+     * here. A deleted sale's row is remembered while the sale itself is still recorded. Call inside a
+     * DB transaction, before anything is imported.
+     */
+    private fun forgetDeletedHoldings(accountId: Int) {
+        val held = Holdings.select(Holdings.symbol).where { Holdings.accountId eq accountId }.map { it[Holdings.symbol] }.toSet()
+        val sold = LotSales.select(LotSales.symbol).where { LotSales.accountId eq accountId }.map { it[LotSales.symbol] }.toSet()
+        val soldCash = LotSales.select(LotSales.cashTransactionId).where { LotSales.accountId eq accountId }
+            .mapNotNull { it[LotSales.cashTransactionId] }.toSet()
+        val rows = DeletedTradeRows.selectAll().where { DeletedTradeRows.accountId eq accountId }.filter {
+            val symbol = it[DeletedTradeRows.symbol]
+            symbol != null && symbol !in held && !(symbol in sold && it[DeletedTradeRows.transactionId] in soldCash)
+        }.map { it[DeletedTradeRows.id].value }
+        rows.chunked(1000).forEach { chunk -> DeletedTradeRows.deleteWhere { DeletedTradeRows.id inList chunk } }
+
+        val events = AppliedShareEvents.selectAll().where { AppliedShareEvents.accountId eq accountId }.filter { event ->
+            event[AppliedShareEvents.symbol] !in held &&
+                Transactions.selectAll().where { Transactions.id eq event[AppliedShareEvents.transactionId] }.empty()
+        }.map { it[AppliedShareEvents.id].value }
+        AppliedShareEvents.deleteWhere { AppliedShareEvents.id inList events }
+    }
+
+    /** Records in [AppliedShareEvents] what the register row [transactionId] did to the lots (TODO 7.13). */
+    private fun recordShareEvent(accountId: Int, symbol: String, kind: String, date: Long, transactionId: Int, ratio: Double? = null) {
+        AppliedShareEvents.insert {
+            it[AppliedShareEvents.accountId] = accountId
+            it[AppliedShareEvents.symbol] = symbol
+            it[AppliedShareEvents.kind] = kind
+            it[AppliedShareEvents.ratio] = ratio
+            it[AppliedShareEvents.date] = date
+            it[recordedAt] = Clock.System.now().toEpochMilliseconds()
+            it[AppliedShareEvents.transactionId] = transactionId
+        }
+    }
+
+    /**
      * True when what an imported trade did is still in the account though its cash row was deleted:
      * its holding is there, or for a sale the recorded sale. If the holding was deleted too, the
      * file may build it again (TODO 7.8). Call inside a DB transaction.
@@ -600,13 +642,13 @@ class InvestmentRepositoryImpl(
 
     /** Splits of [symbol] already recorded in the account and dated after [date], oldest first, as date and ratio. */
     private fun splitsAfter(accountId: Int, symbol: String, date: Long): List<Pair<Long, Double?>> =
-        Transactions.select(Transactions.date, Transactions.memo)
+        AppliedShareEvents.selectAll()
             .where {
-                (Transactions.accountId eq accountId) and (Transactions.transactionType eq "SPLIT") and
-                    (Transactions.memo like "Split $symbol %") and (Transactions.date greater date)
+                (AppliedShareEvents.accountId eq accountId) and (AppliedShareEvents.symbol eq symbol) and
+                    (AppliedShareEvents.kind eq "SPLIT") and (AppliedShareEvents.date greater date)
             }
-            .orderBy(Transactions.date)
-            .map { it[Transactions.date] to parseSplitRatio(it[Transactions.memo].orEmpty().substringAfterLast(' ')) }
+            .orderBy(AppliedShareEvents.date)
+            .map { it[AppliedShareEvents.date] to it[AppliedShareEvents.ratio] }
 
     /**
      * [row]'s share count in the shares the holding's lots are kept in: a file from before a split
@@ -689,7 +731,8 @@ class InvestmentRepositoryImpl(
                         "Enter the earlier purchases, then import again."
                 }
                 removeSharesFifo(hid, row.shares, date)
-                insertCashRow(accountId, 0L, date, "Shares out $symbol", "SHRSOUT", transferCategoryId(), row.fitId)
+                val rowId = insertCashRow(accountId, 0L, date, "Shares out $symbol", "SHRSOUT", transferCategoryId(), row.fitId)
+                recordShareEvent(accountId, symbol, "SHRSOUT", date, rowId)
             }
             // Moves within the account between sub-accounts: no change to its cash or holdings.
             InvestmentAction.JOURNAL -> insertCashRow(accountId, 0L, date, row.memo ?: "Journal", "JOURNAL", transferCategoryId(), row.fitId)
@@ -746,7 +789,8 @@ class InvestmentRepositoryImpl(
         }
         recalculateHoldingTotals(hid)
         // The split's own row has no cash effect; it lists the split in the register and marks it imported.
-        insertCashRow(accountId, 0L, date, "Split $symbol ${formatSplitRatio(ratio)}", "SPLIT", transferCategoryId(), row.fitId)
+        val splitRowId = insertCashRow(accountId, 0L, date, "Split $symbol ${formatSplitRatio(ratio)}", "SPLIT", transferCategoryId(), row.fitId)
+        recordShareEvent(accountId, symbol, "SPLIT", date, splitRowId, ratio)
         if (row.amount > 0L) {
             // A sale of the fraction, with its own deposit, so undoing that sale leaves the split in place.
             val sales = recordSale(hid, accountId, symbol, fraction, row.amount, date, lotId = null)
@@ -761,12 +805,23 @@ class InvestmentRepositoryImpl(
     /**
      * A return of capital (TODO 3.7): the cash is credited (not as income) and lowers the cost of
      * the lots held before the payment date, split by shares to the cent. Refused when it would
-     * take any lot's cost below zero (the excess would be a gain, which is left to the user).
+     * take any lot's cost below zero (the excess would be a gain, which is left to the user), and
+     * when shares sold or moved out since are already recorded: part of it belongs to them (TODO 7.14).
      */
     private fun Transaction.applyReturnOfCapital(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
         val hid = heldHoldingId(accountId, symbol)
         val lots = hid?.let { lotsOn(it, date, strictlyBefore = true) }.orEmpty()
         val shares = lots.sumOf { it[HoldingLots.shares] }
+        val goneSince = LotSales.selectAll().where {
+            (LotSales.accountId eq accountId) and (LotSales.symbol eq symbol) and (LotSales.saleDate greaterEq date)
+        }.any() || AppliedShareEvents.selectAll().where {
+            (AppliedShareEvents.accountId eq accountId) and (AppliedShareEvents.symbol eq symbol) and
+                (AppliedShareEvents.kind eq "SHRSOUT") and (AppliedShareEvents.date greaterEq date)
+        }.any()
+        if (goneSince) {
+            return "$what: $symbol shares sold or moved out since then are already recorded, and part of this belongs to them. " +
+                "Lower the cost of the lots by hand."
+        }
         if (hid == null || lots.isEmpty() || shares <= SHARE_EPSILON) {
             return "$what: no $symbol was held before the payment. Enter the purchases, then import again."
         }
@@ -787,7 +842,8 @@ class InvestmentRepositoryImpl(
             HoldingLots.update({ HoldingLots.id eq lot[HoldingLots.id] }) { it[HoldingLots.costBasis] = lot[HoldingLots.costBasis] - cut }
         }
         recalculateHoldingTotals(hid)
-        insertCashRow(accountId, row.amount, date, "Return of capital $symbol", "RETOFCAP", transferCategoryId(), row.fitId)
+        val rowId = insertCashRow(accountId, row.amount, date, "Return of capital $symbol", "RETOFCAP", transferCategoryId(), row.fitId)
+        recordShareEvent(accountId, symbol, "RETOFCAP", date, rowId)
         return null
     }
 

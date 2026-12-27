@@ -3,6 +3,7 @@ package com.financeapp.data.repository
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
+import com.financeapp.db.tradeMemoSymbol
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.DeletedTradeRows
 import com.financeapp.db.schema.LotSales
@@ -556,6 +557,7 @@ class TransactionRepositoryImpl(
                 it[accountId] = row[Transactions.accountId]
                 it[importId] = tradeImportId
                 it[transactionId] = id.toInt()
+                it[symbol] = tradeMemoSymbol(row[Transactions.transactionType], row[Transactions.memo])
             }
         }
         TransactionTags.deleteWhere { TransactionTags.transactionId eq id.toInt() }

@@ -75,6 +75,15 @@ class UserModelSignal(
     }
 }
 
+/**
+ * Categories a merchant's name may pick over its MCC's category though they are under another parent:
+ * insurers all share one MCC, and tax software is sold as software (TODO 5.7).
+ */
+private val RELATED_ELSEWHERE = mapOf(
+    "Insurance" to setOf("Auto Insurance", "Home Insurance", "Health Insurance"),
+    "Electronics" to setOf("Tax Preparation")
+)
+
 /** Bundled OFX SIC-code → category. Suggests (never auto-applies) via a fixed prior. */
 class SicLexiconSignal(
     private val coldStart: ColdStartKnowledge,
@@ -100,7 +109,8 @@ class SicLexiconSignal(
 
     /**
      * An MCC is coarse (5814 is coffee shops and fast food alike), so a keyword in the name may pick
-     * a sibling: it is used only when both land under the same parent category in the user's tree.
+     * a sibling: it is used only when both land under the same parent category in the user's tree,
+     * or for the few MCCs whose more exact category is kept elsewhere ([RELATED_ELSEWHERE]).
      */
     private fun refinedByKeyword(sicCategory: String, merchantName: String): String? {
         val resolver = resolver ?: return null
@@ -109,7 +119,7 @@ class SicLexiconSignal(
         val keywordId = resolver.resolve(keyword) ?: return null
         if (keywordId == sicId) return null
         val family = { id: Long -> resolver.parentIdOf(id) ?: id }
-        return keyword.takeIf { family(keywordId) == family(sicId) }
+        return keyword.takeIf { family(keywordId) == family(sicId) || keyword in RELATED_ELSEWHERE[sicCategory].orEmpty() }
     }
 }
 

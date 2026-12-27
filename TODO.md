@@ -94,13 +94,11 @@ Nothing open.
       and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
 - [ ] **5.9 Low — Import follow-ups (2026-12-26 review).** OFX and brokerage rows always import as
       uncleared.
-- [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new
-      payees (precision 1.00 without an MCC, 0.97 with one, on 94 sample merchants). Left: a few MCCs
-      are too generic for the bundled table (6300 is only "Insurance", so GEICO isn't Auto Insurance;
-      5734 "software" makes TurboTax Electronics), and a brand keyword only refines an MCC within the
-      same parent category. Local merchants with no telling word ("UWAJIMAYA") get no guess, by design.
-      Not yet checked against real data: `CategoryGuessCheckTest` does it from a Transactions CSV export (see its
-      KDoc). If guesses look wrong, add the bank strings to the benchmark.
+- [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new payees (precision
+      1.00 with and without an MCC, on 94 sample merchants). Local merchants with no telling word ("UWAJIMAYA")
+      get no guess, by design. Not yet checked against real data: `CategoryGuessCheckTest` does it from a
+      Transactions CSV export (steps in `docs/COMMANDS.md`; Peter runs it). If guesses look wrong, add the bank
+      strings to the benchmark.
 
 ## 6. Security
 
@@ -110,10 +108,6 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 - [ ] **7.11 Low — Undoing a sale after the holding's symbol changed** puts the shares in a new holding under the
       old symbol. No screen changes a symbol today, so this can't be reached yet.
-- [ ] **7.13 Low — Deleting or re-dating a split's own register row makes the app forget or misplace the split.** The shares stay split, but
-      undoing an older sale and importing older trades no longer notice it. Found by `RandomSequenceTest`.
-- [ ] **7.14 Low — A refused return of capital can be applied by a second import of the same file**, once a later sale
-      has used up the lot whose cost was too small. Found by `RandomSequenceTest`.
 
 ---
 

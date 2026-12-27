@@ -280,6 +280,42 @@ class DatabaseDriverFactoryTest {
     }
 
     @Test
+    fun `an older database gets its splits and returns of capital recorded apart from their rows, once`() { // TODO 7.13
+        val events = com.financeapp.db.schema.AppliedShareEvents
+        val deleted = com.financeapp.db.schema.DeletedTradeRows.tableName
+        val db = open()
+        transaction(db) {
+            val account = Accounts.insert {
+                it[Accounts.name] = "Broker"; it[Accounts.type] = "INVESTMENT"; it[Accounts.createdAt] = 0L; it[Accounts.updatedAt] = 0L
+            }[Accounts.id].value
+            fun row(rowType: String, text: String?, at: Long) = Transactions.insert {
+                it[Transactions.accountId] = account; it[Transactions.date] = at; it[Transactions.amount] = 0L
+                it[Transactions.memo] = text; it[Transactions.transactionType] = rowType
+                it[Transactions.createdAt] = at + 1; it[Transactions.updatedAt] = at + 1
+            }
+            row("SPLIT", "Split AAA 3-for-2", 100L)
+            row("RETOFCAP", "Return of capital BBB", 200L)
+            row("SHRSOUT", "Shares out CCC", 300L)
+            row("SPLIT", "my own note", 400L) // changed by the user: nothing to read
+            row("BUY", "Buy AAA", 500L)
+            exec("DROP TABLE ${events.tableName}")
+            exec("ALTER TABLE $deleted DROP COLUMN symbol")
+            exec("DELETE FROM ${SchemaMigrations.tableName} WHERE \"name\" = '${AppliedShareEventsMigration.NAME}'")
+        }
+
+        fun recorded(from: Database) = transaction(from) {
+            events.selectAll().map { listOf(it[events.kind], it[events.symbol], it[events.ratio], it[events.date], it[events.recordedAt]) }
+        }
+        val expected = listOf(
+            listOf("SPLIT", "AAA", 1.5, 100L, 101L), listOf("RETOFCAP", "BBB", null, 200L, 201L), listOf("SHRSOUT", "CCC", null, 300L, 301L)
+        )
+        val reopened = open()
+        assertTrue("symbol" in reopened.columnNames(deleted))
+        assertEquals(expected, recorded(reopened))
+        assertEquals(expected, recorded(open()))
+    }
+
+    @Test
     fun `an older database gets the annual budgets table`() { // TODO 4.6
         val db = open()
         transaction(db) { exec("DROP TABLE ${AnnualBudgets.tableName}") }

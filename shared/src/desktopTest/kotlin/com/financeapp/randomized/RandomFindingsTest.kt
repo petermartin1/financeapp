@@ -249,4 +249,109 @@ class RandomFindingsTest {
         assertEquals(2, stack.importRepository.importQifFile(file, checking).getOrThrow().duplicates)
         assertEquals(-20_000L, stack.accountRepository.getAccountBalance(checking))
     }
+
+    private suspend fun edit(importId: String, change: (com.financeapp.domain.model.Transaction) -> com.financeapp.domain.model.Transaction) {
+        val id = db.ledgerSnapshot().txns.values.single { it.importId == importId }.id
+        stack.transactionRepository.updateTransaction(change(stack.transactionRepository.getTransactionById(id)!!))
+    }
+
+    private suspend fun undoOnlySale() = stack.investmentRepository.undoSale(stack.investmentRepository.getAllSales().single().id)
+
+    @Test
+    fun `deleting a split's row does not make the app forget the split`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(
+            broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 4, InvestmentAction.SELL, 4.0, 500),
+            row("T3", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)
+        ).getOrThrow()
+        deleteRow("T3")
+
+        assertFailsWith<IllegalArgumentException> { undoOnlySale() }
+        assertEquals(2.0, stack.investmentRepository.getAllSales().single().splitFactor)
+        import(broker, row("T4", 3, InvestmentAction.BUY, 10.0, 1_000)).getOrThrow()
+        assertEquals(12.0 + 20.0, shares(broker))
+        assertEquals(1, import(broker, row("T5", 5, InvestmentAction.SELL, 1.0, 100)).getOrThrow().notApplied.size)
+    }
+
+    @Test
+    fun `changing the date of a split's row does not move the split`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+        edit("T2") { it.copy(date = LocalDate(2026, 3, 1), memo = "my note") }
+
+        import(broker, row("T3", 4, InvestmentAction.BUY, 10.0, 1_000)).getOrThrow()
+
+        assertEquals(40.0, shares(broker))
+    }
+
+    @Test
+    fun `deleting a return of capital's row does not let an earlier sale be undone`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(
+            broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 4, InvestmentAction.SELL, 4.0, 500),
+            row("T3", 9, InvestmentAction.RETURN_OF_CAPITAL, 0.0, 60)
+        ).getOrThrow()
+        deleteRow("T3")
+
+        assertFailsWith<IllegalArgumentException> { undoOnlySale() }
+    }
+
+    @Test
+    fun `a holding and split that were both deleted can be built again from separate files`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val buy = row("T1", 2, InvestmentAction.BUY, 10.0, 1_000)
+        val split = row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)
+        import(broker, buy, split).getOrThrow()
+        stack.investmentRepository.deleteHolding(stack.investmentRepository.getHoldingsByAccount(broker).first().single().id)
+        deleteRow("T1"); deleteRow("T2")
+
+        import(broker, buy).getOrThrow()
+        assertEquals(10.0, shares(broker))
+        import(broker, buy, split).getOrThrow()
+        assertEquals(20.0, shares(broker))
+    }
+
+    @Test
+    fun `a refused return of capital stays refused when the file is imported again`() = runBlocking<Unit> {
+        for (after in listOf(InvestmentAction.SELL, InvestmentAction.SHARES_OUT)) {
+            val broker = account("Broker $after")
+            val file = arrayOf(
+                row("T1", 2, InvestmentAction.BUY, 10.0, 10), row("T2", 3, InvestmentAction.BUY, 10.0, 5_000),
+                row("T3", 5, InvestmentAction.RETURN_OF_CAPITAL, 0.0, 100), row("T4", 9, after, 10.0, 900)
+            )
+            assertEquals(1, import(broker, *file).getOrThrow().notApplied.size)
+            val before = db.ledgerSnapshot()
+
+            val again = import(broker, *file).getOrThrow()
+
+            assertEquals(0, again.imported, "$after")
+            assertTrue("by hand" in again.notApplied.single(), again.notApplied.single())
+            assertEquals(before, db.ledgerSnapshot())
+        }
+    }
+
+    @Test
+    fun `an account with a recorded split can be deleted`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+
+        stack.accountRepository.deleteAccount(broker)
+
+        assertTrue(db.ledgerSnapshot().txns.isEmpty())
+    }
+
+    @Test
+    fun `a holding deleted along with its rows can be built again one statement at a time`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val january = row("T1", 2, InvestmentAction.BUY, 10.0, 1_000)
+        val february = row("T2", 9, InvestmentAction.BUY, 5.0, 500)
+        import(broker, january, february).getOrThrow()
+        stack.investmentRepository.deleteHolding(stack.investmentRepository.getHoldingsByAccount(broker).first().single().id)
+        deleteRow("T1"); deleteRow("T2")
+
+        import(broker, january).getOrThrow()
+        import(broker, february).getOrThrow()
+
+        assertEquals(15.0, shares(broker))
+    }
 }

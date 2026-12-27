@@ -90,6 +90,7 @@ actual class DatabaseDriverFactory internal constructor(
                 AlertOptions,
                 CsvLayouts,
                 DeletedTradeRows, // TODO 7.8
+                AppliedShareEvents, // TODO 7.13
                 SchemaMigrations
             )
         }
@@ -243,6 +244,15 @@ actual class DatabaseDriverFactory internal constructor(
             }
         }
 
+        transaction(db) {
+            try {
+                // Migration: which security a deleted trade row was for (TODO 7.8).
+                exec("ALTER TABLE ${DeletedTradeRows.tableName} ADD COLUMN IF NOT EXISTS symbol VARCHAR(255)")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
         // One-time data migration: calendar dates from local midnight to UTC midnight (TODO 0.10).
         CalendarDateMigration.run(db)
 
@@ -257,6 +267,9 @@ actual class DatabaseDriverFactory internal constructor(
         // One-time: flag lots made from legacy holdings (and their sales) as purchase date
         // unknown (TODO 0.44b).
         LotDateUnknownMigration.run(db)
+
+        // One-time: record the splits and returns of capital already applied (TODO 7.13).
+        AppliedShareEventsMigration.run(db)
 
         // One-time: link the interest and escrow rows of earlier loan payments to their payment.
         LoanPaymentLinkMigration.run(db)

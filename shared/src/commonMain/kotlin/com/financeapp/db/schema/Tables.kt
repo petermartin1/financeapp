@@ -175,9 +175,27 @@ object DeletedTradeRows : IntIdTable("DeletedTradeRow") {
     val accountId = reference("account_id", Accounts)
     val importId = varchar("import_id", 255)
     val transactionId = integer("transaction_id") // the deleted row's id (LotSales.cashTransactionId)
+    val symbol = varchar("symbol", 255).nullable() // read from the row's memo; null when the user had changed it
 
     init {
         index(false, accountId, importId)
+    }
+}
+
+// Splits, returns of capital and share transfers out that were applied to an account's lots (TODO 7.13).
+// The register row for one can be edited or deleted without changing the lots, so what depends on it
+// (undoing a sale, importing older trades, wash sales) reads this instead.
+object AppliedShareEvents : IntIdTable("AppliedShareEvent") {
+    val accountId = reference("account_id", Accounts)
+    val symbol = varchar("symbol", 255)
+    val kind = varchar("kind", 20) // the register row's type: SPLIT, RETOFCAP or SHRSOUT
+    val ratio = double("ratio").nullable() // SPLIT only: new shares per old share
+    val date = long("event_date")
+    val recordedAt = long("recorded_at")
+    val transactionId = integer("transaction_id") // the register row, which may be gone
+
+    init {
+        index(false, accountId, symbol)
     }
 }
 

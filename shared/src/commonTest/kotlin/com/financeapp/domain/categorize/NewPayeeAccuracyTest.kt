@@ -213,7 +213,7 @@ class NewPayeeAccuracyTest {
         // real, local merchants is lower; precision is the number to protect.
         const val NO_MCC_MIN_PRECISION = 0.95
         const val NO_MCC_MIN_COVERAGE = 0.90
-        const val MCC_MIN_PRECISION = 0.95
+        const val MCC_MIN_PRECISION = 0.99
         const val MCC_MIN_COVERAGE = 0.95
     }
 }

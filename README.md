@@ -56,7 +56,7 @@ Quicken moved to a cloud subscription. Mint shut down. Most modern alternatives 
 - **Reconciliation**, **scheduled/recurring transactions**, **backup & export** (CSV/OFX)
 - **Customizable dashboard**, **dark mode**, **keyboard shortcuts**
 
-New here? Read the [User Guide](docs/USER_GUIDE.md).
+New here? Read the [User Guide](docs/USER_GUIDE.md). Handy terminal commands are in [Commands](docs/COMMANDS.md).
 
 See [`TODO.md`](TODO.md) for what's planned (capital-gains and tax reports, loan/mortgage tracking, cash-flow forecasting, multi-currency).
 
