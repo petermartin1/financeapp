@@ -99,7 +99,8 @@ Nothing open.
       are too generic for the bundled table (6300 is only "Insurance", so GEICO isn't Auto Insurance;
       5734 "software" makes TurboTax Electronics), and a brand keyword only refines an MCC within the
       same parent category. Local merchants with no telling word ("UWAJIMAYA") get no guess, by design.
-      Not yet checked against real data; if guesses look wrong, add the bank strings to the benchmark.
+      Not yet checked against real data: `CategoryGuessCheckTest` does it from a Transactions CSV export (see its
+      KDoc). If guesses look wrong, add the bank strings to the benchmark.
 
 ## 6. Security
 
