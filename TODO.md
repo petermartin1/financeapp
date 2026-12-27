@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 7.12 importing an older Buy after a split is recorded
+1. 7.15 a bank line matched to two loan payments fails the import *(test ready)*
 2. 5.7 check the category guesses against real data
 3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
 4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
@@ -109,13 +109,13 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 - [ ] **7.11 Low — Undoing a sale after the holding's symbol changed** puts the shares in a new holding under the
       old symbol. No screen changes a symbol today, so this can't be reached yet.
-- [ ] **7.12 High — Importing a Buy dated before a split that is already recorded adds the pre-split share count.**
-      Buy 10, split 2-for-1, then import an older Buy of 10: the holding shows 30 shares, not 40. Reinvestments
-      and shares moved in take the same path. Sales dated before a recorded split are refused.
-- [ ] **7.13 Low — Deleting a split's own register row makes the app forget the split.** The shares stay split, but
-      undoing an older sale and importing an older one no longer notice it. Found by `RandomSequenceTest`.
+- [ ] **7.13 Low — Deleting or re-dating a split's own register row makes the app forget or misplace the split.** The shares stay split, but
+      undoing an older sale and importing older trades no longer notice it. Found by `RandomSequenceTest`.
 - [ ] **7.14 Low — A refused return of capital can be applied by a second import of the same file**, once a later sale
       has used up the lot whose cost was too small. Found by `RandomSequenceTest`.
+- [ ] **7.15 Med — A bank line that fits both a scheduled loan payment and a hand-entered one fails the whole import**
+      *(test ready)*. QIF only: same loan, same amount, within 5 days. `claimRecordedTransferSides` doesn't skip lines
+      already matched to a scheduled entry, so one import id is written twice. Found by `RandomSequenceTest`.
 
 ---
 

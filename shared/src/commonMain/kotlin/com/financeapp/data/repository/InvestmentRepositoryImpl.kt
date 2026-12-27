@@ -598,22 +598,31 @@ class InvestmentRepositoryImpl(
                 LotSales.selectAll().where { (LotSales.accountId eq accountId) and (LotSales.symbol eq symbol) }.any())
     }
 
-    /**
-     * Why shares can't leave [symbol] on [date], if a later split is already recorded: the lots are
-     * now in post-split shares and the file's count isn't (TODO 7.9). Null when there is none.
-     */
-    private fun splitAlreadyApplied(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
-        val later = Transactions.select(Transactions.date, Transactions.memo)
+    /** Splits of [symbol] already recorded in the account and dated after [date], oldest first, as date and ratio. */
+    private fun splitsAfter(accountId: Int, symbol: String, date: Long): List<Pair<Long, Double?>> =
+        Transactions.select(Transactions.date, Transactions.memo)
             .where {
                 (Transactions.accountId eq accountId) and (Transactions.transactionType eq "SPLIT") and
                     (Transactions.memo like "Split $symbol %") and (Transactions.date greater date)
             }
             .orderBy(Transactions.date)
             .map { it[Transactions.date] to parseSplitRatio(it[Transactions.memo].orEmpty().substringAfterLast(' ')) }
-        if (later.isEmpty()) return null
-        val sharesNow = later.fold(row.shares) { shares, (_, ratio) -> shares * (ratio ?: 1.0) }
-        return "$what: the split on ${later.first().first.toCalendarDate()} has already been applied. " +
-            "Enter this by hand as ${formatShares(sharesNow)} shares, its count after the split."
+
+    /**
+     * [row]'s share count in the shares the holding's lots are kept in: a file from before a split
+     * that is already recorded counts pre-split shares (TODO 7.12). The cost doesn't change.
+     */
+    private fun sharesAfterSplits(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long): Double =
+        splitsAfter(accountId, symbol, date).fold(row.shares) { shares, (_, ratio) -> shares * (ratio ?: 1.0) }
+
+    /**
+     * Why shares can't leave [symbol] on [date], if a later split is already recorded: the lots are
+     * now in post-split shares and the file's count isn't (TODO 7.9). Null when there is none.
+     */
+    private fun splitAlreadyApplied(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
+        val split = splitsAfter(accountId, symbol, date).firstOrNull() ?: return null
+        return "$what: the split on ${split.first.toCalendarDate()} has already been applied. " +
+            "Enter this by hand as ${formatShares(sharesAfterSplits(accountId, symbol, row, date))} shares, its count after the split."
     }
 
     /** Applies one statement row; returns why it couldn't be applied (having written nothing), or null. */
@@ -625,7 +634,7 @@ class InvestmentRepositoryImpl(
         when (row.action) {
             InvestmentAction.BUY -> {
                 if (symbol == null || row.shares <= 0.0) return noSecurity
-                recordPurchase(accountId, symbol, row.securityName, row.shares, row.amount, date, null, IMPORTED_NOTE)
+                recordPurchase(accountId, symbol, row.securityName, sharesAfterSplits(accountId, symbol, row, date), row.amount, date, null, IMPORTED_NOTE)
                 insertBuyDebit(accountId, symbol, row.amount, date, row.fitId)
             }
             InvestmentAction.SELL -> {
@@ -649,7 +658,7 @@ class InvestmentRepositoryImpl(
             InvestmentAction.REINVEST -> {
                 if (symbol == null || row.shares <= 0.0) return noSecurity
                 insertIncome(accountId, row, symbol, date, reinvested = true)
-                recordPurchase(accountId, symbol, row.securityName, row.shares, row.amount, date, "Dividend reinvestment", IMPORTED_NOTE)
+                recordPurchase(accountId, symbol, row.securityName, sharesAfterSplits(accountId, symbol, row, date), row.amount, date, "Dividend reinvestment", IMPORTED_NOTE)
                 // Its own import id: the FITID is already the income row's.
                 insertBuyDebit(accountId, symbol, row.amount, date, row.fitId + REINVEST_BUY_SUFFIX)
             }
@@ -666,7 +675,7 @@ class InvestmentRepositoryImpl(
                 if (symbol == null || row.shares <= 0.0) return noSecurity
                 if (row.amount < 0L) return "$what: the file gives a negative cost basis."
                 val acquired = (row.acquiredDate ?: row.date).toStoredMillis()
-                recordPurchase(accountId, symbol, row.securityName, row.shares, row.amount, acquired, null, IMPORTED_NOTE)
+                recordPurchase(accountId, symbol, row.securityName, sharesAfterSplits(accountId, symbol, row, date), row.amount, acquired, null, IMPORTED_NOTE)
                 insertCashRow(accountId, 0L, date, "Shares in $symbol", "SHRSIN", transferCategoryId(), row.fitId)
             }
             InvestmentAction.SHARES_OUT -> {

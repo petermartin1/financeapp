@@ -1,6 +1,8 @@
 package com.financeapp.randomized
 
 import com.financeapp.data.fileimport.ImportSummary
+import com.financeapp.data.repository.LoanRepositoryImpl
+import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.model.InvestmentAction
@@ -12,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -185,5 +188,50 @@ class RandomFindingsTest {
         stack.accountRepository.deleteAccount(broker)
 
         assertEquals(null, stack.accountRepository.getAccountById(broker))
+    }
+
+    @Test
+    fun `shares from before a recorded split are imported at their count after it`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+
+        import(broker, row("T3", 4, InvestmentAction.BUY, 10.0, 1_000)).getOrThrow()
+        assertEquals(40.0, shares(broker))
+        import(broker, row("T4", 5, InvestmentAction.REINVEST, 1.0, 100), row("T5", 6, InvestmentAction.SHARES_IN, 3.0, 300)).getOrThrow()
+        assertEquals(48.0, shares(broker))
+
+        // On the split's own date and after, the file already counts split shares.
+        import(broker, row("T6", 9, InvestmentAction.BUY, 5.0, 500), row("T7", 12, InvestmentAction.BUY, 5.0, 500)).getOrThrow()
+        assertEquals(58.0, shares(broker))
+        assertEquals(3_400L, stack.investmentRepository.getHoldingsByAccount(broker).first().single().costBasis)
+    }
+
+    @Test
+    fun `shares from before several splits are converted through each later one`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(
+            broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 5, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0),
+            row("T3", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 1.5)
+        ).getOrThrow()
+        assertEquals(30.0, shares(broker))
+
+        import(broker, row("T4", 3, InvestmentAction.BUY, 10.0, 1_000), row("T5", 7, InvestmentAction.BUY, 10.0, 1_000)).getOrThrow()
+
+        assertEquals(30.0 + 30.0 + 15.0, shares(broker))
+    }
+
+    @Ignore("BUG 7.15: the line is matched to both payments and the import fails")
+    @Test
+    fun `a bank line matching both a scheduled and a hand-entered loan payment imports once`() = runBlocking<Unit> {
+        val checking = account("Checking")
+        val loan = stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Mortgage", type = AccountType.LOAN))
+        val loans = LoanRepositoryImpl(db, Dispatchers.Unconfined)
+        loans.recordPayment(loan, checking, LocalDate(2026, 3, 14), 10_000, 0, importId = "SCHEDULED_1")
+        loans.recordPayment(loan, checking, LocalDate(2026, 3, 15), 10_000, 0)
+
+        val result = stack.importRepository.importQifFile("!Type:Bank\nD3/14/2026\nT-100.00\nPTransfer\nL[Mortgage]\n^\n", checking)
+
+        assertEquals(null, result.exceptionOrNull()?.message)
+        assertEquals(-20_000L, stack.accountRepository.getAccountBalance(checking))
     }
 }
