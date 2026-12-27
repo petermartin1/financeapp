@@ -208,10 +208,11 @@ private fun LocalDate.daysTo(other: LocalDate): Long = abs(other.toEpochDays().t
  * import id yet (created by the other account's import, or entered by hand) that is linked to the
  * account the row names, with the same amount, dated within [MATCH_WINDOW_DAYS] days. Closest
  * dates pair first. Each such side takes its row's import id, so the row isn't written again and
- * a re-import is a duplicate. Returns row index -> claimed side. Call inside a DB transaction.
+ * a re-import is a duplicate. Rows in [taken] are already matched to another entry and claim nothing
+ * (TODO 7.15). Returns row index -> claimed side. Call inside a DB transaction.
  */
-internal fun claimRecordedTransferSides(accountId: Long, planned: List<PlannedRow>, nowMillis: Long): Map<Int, Long> {
-    val transferRows = planned.withIndex().filter { it.value.transferTo != null }
+internal fun claimRecordedTransferSides(accountId: Long, planned: List<PlannedRow>, taken: Set<Int>, nowMillis: Long): Map<Int, Long> {
+    val transferRows = planned.withIndex().filter { it.value.transferTo != null && it.index !in taken }
     if (transferRows.isEmpty()) return emptyMap()
     data class Side(val id: Long, val amount: Long, val date: LocalDate, val counterpartId: Long)
     val sides = Transactions.selectAll().where {

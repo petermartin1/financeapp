@@ -420,7 +420,7 @@ class ImportRepository(
                 }
                 // A transfer side already recorded here (created by the other account's import, or
                 // entered by hand) is this row: it takes the row's import id instead of a second copy.
-                val claims = claimRecordedTransferSides(accountId, planned, nowMillis)
+                val claims = claimRecordedTransferSides(accountId, planned, scheduleMatches.keys, nowMillis)
                 val insertedTransfers = mutableListOf<InsertedTransfer>()
                 val insertedOrigins = mutableSetOf<Int>()
                 for ((index, importedTxn) in rowsToWrite.withIndex()) {

@@ -22,11 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 7.15 a bank line matched to two loan payments fails the import *(test ready)*
-2. 5.7 check the category guesses against real data
-3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
-4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
-5. 5.1 drag and drop onto the attachment dialog (no new dependency)
+1. 5.7 check the category guesses against real data
+2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
+3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
+4. 5.1 drag and drop onto the attachment dialog (no new dependency)
+5. 1.11 rate changes inside the forecast window
 
 ---
 
@@ -113,9 +113,6 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
       undoing an older sale and importing older trades no longer notice it. Found by `RandomSequenceTest`.
 - [ ] **7.14 Low — A refused return of capital can be applied by a second import of the same file**, once a later sale
       has used up the lot whose cost was too small. Found by `RandomSequenceTest`.
-- [ ] **7.15 Med — A bank line that fits both a scheduled loan payment and a hand-entered one fails the whole import**
-      *(test ready)*. QIF only: same loan, same amount, within 5 days. `claimRecordedTransferSides` doesn't skip lines
-      already matched to a scheduled entry, so one import id is written twice. Found by `RandomSequenceTest`.
 
 ---
 

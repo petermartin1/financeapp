@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -220,7 +219,6 @@ class RandomFindingsTest {
         assertEquals(30.0 + 30.0 + 15.0, shares(broker))
     }
 
-    @Ignore("BUG 7.15: the line is matched to both payments and the import fails")
     @Test
     fun `a bank line matching both a scheduled and a hand-entered loan payment imports once`() = runBlocking<Unit> {
         val checking = account("Checking")
@@ -232,6 +230,23 @@ class RandomFindingsTest {
         val result = stack.importRepository.importQifFile("!Type:Bank\nD3/14/2026\nT-100.00\nPTransfer\nL[Mortgage]\n^\n", checking)
 
         assertEquals(null, result.exceptionOrNull()?.message)
+        assertEquals(-20_000L, stack.accountRepository.getAccountBalance(checking))
+    }
+
+    @Test
+    fun `two bank lines pair one each with a scheduled and a hand-entered loan payment`() = runBlocking<Unit> {
+        val checking = account("Checking")
+        val loan = stack.accountRepository.insertAccount(TestDataFactory.createTestAccount(name = "Mortgage", type = AccountType.LOAN))
+        val loans = LoanRepositoryImpl(db, Dispatchers.Unconfined)
+        loans.recordPayment(loan, checking, LocalDate(2026, 3, 14), 10_000, 0, importId = "SCHEDULED_1")
+        loans.recordPayment(loan, checking, LocalDate(2026, 3, 15), 10_000, 0)
+        val file = "!Type:Bank\nD3/14/2026\nT-100.00\nPTransfer\nL[Mortgage]\n^\nD3/15/2026\nT-100.00\nPTransfer\nL[Mortgage]\n^\n"
+
+        val first = stack.importRepository.importQifFile(file, checking)
+        assertEquals(null, first.exceptionOrNull()?.message)
+        assertEquals(-20_000L, stack.accountRepository.getAccountBalance(checking))
+
+        assertEquals(2, stack.importRepository.importQifFile(file, checking).getOrThrow().duplicates)
         assertEquals(-20_000L, stack.accountRepository.getAccountBalance(checking))
     }
 }
