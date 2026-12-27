@@ -20,7 +20,7 @@ class AppNavigationRailUiTest {
     val compose = createComposeRule()
 
     private val allLabels = listOf("Dashboard", "Accounts", "Budget", "Reports", "Scheduled", "Subscriptions", "Goals", "Templates",
-        "Categories", "Payees", "Tags", "Investments", "Import", "Connections", "Backup", "Settings")
+        "Categories", "Payees", "Tags", "Investments", "Import", "Backup", "Settings")
 
     @Test
     fun `every destination navigates to its own route`() {
@@ -36,7 +36,7 @@ class AppNavigationRailUiTest {
 
         assertEquals(
             listOf("dashboard", "accounts", "budget", "reports", "scheduled", "subscriptions", "goals", "templates",
-                "categories", "payees", "tags", "investments", "import", "connections", "backup", "settings"),
+                "categories", "payees", "tags", "investments", "import", "backup", "settings"),
             routes
         )
     }
@@ -88,6 +88,6 @@ class AppNavigationRailUiTest {
     @Test
     fun `groups split the destinations into rail sections`() {
         assertEquals(listOf("dashboard", "accounts"), AppDestinations.getByGroup(NavigationGroup.MAIN).map { it.route })
-        assertEquals(listOf("import", "connections", "backup", "settings"), AppDestinations.getByGroup(NavigationGroup.SETTINGS).map { it.route })
+        assertEquals(listOf("import", "backup", "settings"), AppDestinations.getByGroup(NavigationGroup.SETTINGS).map { it.route })
     }
 }

@@ -30,7 +30,7 @@ enum class NavigationGroup {
     MAIN,      // Dashboard, Accounts, Transactions
     TOOLS,     // Budget, Reports, Scheduled, Templates
     DATA,      // Categories, Payees, Tags, Investments
-    SETTINGS   // Import, Connections, Backup, Settings
+    SETTINGS   // Import, Backup, Settings
 }
 
 /**
@@ -128,13 +128,6 @@ object AppDestinations {
         group = NavigationGroup.SETTINGS
     )
 
-    val Connections = NavigationDestination(
-        route = "connections",
-        label = "Connections",
-        icon = Icons.Default.Link,
-        group = NavigationGroup.SETTINGS
-    )
-
     val Backup = NavigationDestination(
         route = "backup",
         label = "Backup",
@@ -166,7 +159,6 @@ object AppDestinations {
         Tags,
         Investments,
         Import,
-        Connections,
         Backup,
         Settings
     )

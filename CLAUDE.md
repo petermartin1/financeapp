@@ -53,6 +53,6 @@ under a recovery key. The vault lives at `~/.financeapp/vault.json`; the OS keys
 holds the DB key. The master password is required on every launch and the DB is opened only after
 unlock. Core code: `com.financeapp.security.vault.KeyVault` (and the `security.vault` package);
 the unlock gate is `VaultViewModel` driving `App.kt`. `EncryptionKeyManager` is retained only for
-the one-time migration of an existing keystore key into the vault, and `SecureCredentialStore`
-still uses the OS keystore for OFX/bank logins. See `SECURITY.md` for the full design, threat
+the one-time migration of an existing keystore key into the vault. The app keeps no bank logins
+(`BankLoginCleanup` deletes those saved by older versions). See `SECURITY.md` for the full design, threat
 model, and limitations.

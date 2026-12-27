@@ -246,15 +246,14 @@ class EmptyAndLoadingStatesUiTest {
                     EmptyBudgetsState(onAddClick = { clicked += "budget" }, modifier = m)
                     EmptyTagsState(onAddClick = { clicked += "tag" }, modifier = m)
                     EmptyScheduledTransactionsState(onAddClick = { clicked += "scheduled" }, modifier = m)
-                    EmptyConnectionsState(onAddClick = { clicked += "connection" }, modifier = m)
                     EmptyFilteredResultsState(onClearFilter = { clicked += "filter" }, modifier = m)
                     EmptyDataState(title = "Loading data", message = "Hang on", modifier = m)
                 }
             }
         }
-        listOf("Add Account", "Add Category", "Add Payee", "Add Budget", "Add Tag", "Add Scheduled Transaction", "Add Connection", "Clear filters")
+        listOf("Add Account", "Add Category", "Add Payee", "Add Budget", "Add Tag", "Add Scheduled Transaction", "Clear filters")
             .forEach { compose.onNodeWithText(it).performScrollTo().performClick() }
-        assertEquals(listOf("account", "category", "payee", "budget", "tag", "scheduled", "connection", "filter"), clicked)
+        assertEquals(listOf("account", "category", "payee", "budget", "tag", "scheduled", "filter"), clicked)
         compose.onNodeWithText("Hang on").assertExists()
     }
 

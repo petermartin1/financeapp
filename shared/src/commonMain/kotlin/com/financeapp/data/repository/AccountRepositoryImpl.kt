@@ -4,7 +4,6 @@ import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.AlertThresholds
 import com.financeapp.db.schema.Categories
-import com.financeapp.db.schema.ConnectedAccounts
 import com.financeapp.db.schema.CsvLayouts
 import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.DividendEvents
@@ -290,9 +289,6 @@ class AccountRepositoryImpl(
             // Delete reconciliation sessions for this account
             ReconciliationSessions.deleteWhere { ReconciliationSessions.accountId eq id.toInt() }
 
-            // Delete connected accounts for this account
-            ConnectedAccounts.deleteWhere { ConnectedAccounts.localAccountId eq id.toInt() }
-
             // Unlink savings goals pointing at this account (never silently delete a goal —
             // the Goals screen shows them as "needs an account" for relinking).
             SavingsGoals.update({ SavingsGoals.accountId eq id.toInt() }) {
@@ -331,8 +327,7 @@ class AccountRepositoryImpl(
                     .map { it[LotSales.saleGroupId] ?: it[LotSales.id].value }.distinct().size,
                 scheduledTransactions = ScheduledTransactions.selectAll()
                     .where { (ScheduledTransactions.accountId eq account) or (ScheduledTransactions.loanAccountId eq account) }
-                    .count().toInt(),
-                bankLinks = ConnectedAccounts.selectAll().where { ConnectedAccounts.localAccountId eq account }.count().toInt()
+                    .count().toInt()
             )
         }
     }

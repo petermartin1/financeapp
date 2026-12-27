@@ -4,6 +4,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import com.financeapp.db.schema.*
+import com.financeapp.security.BankLoginCleanup
 import java.io.File
 import java.util.Properties
 import java.io.FileInputStream
@@ -15,10 +16,13 @@ import javax.crypto.spec.PBEKeySpec
 /** Where the app keeps its database, key-derivation config and vault: `~/.financeapp`. */
 fun defaultDataDir(): File = File(System.getProperty("user.home"), ".financeapp")
 
-actual class DatabaseDriverFactory(
+actual class DatabaseDriverFactory internal constructor(
     private val encryptionKey: String,
-    dataDir: File
+    dataDir: File,
+    private val bankLogins: BankLoginCleanup
 ) {
+    constructor(encryptionKey: String, dataDir: File) : this(encryptionKey, dataDir, BankLoginCleanup(dataDir))
+
     actual constructor(encryptionKey: String) : this(encryptionKey, defaultDataDir())
 
     private val databasePath = File(dataDir, "finance")
@@ -67,8 +71,6 @@ actual class DatabaseDriverFactory(
                 ManualPriceSymbols, // TODO 0.44a; created on existing databases too
                 ScheduledTransactions,
                 TransactionTemplates,
-                BankConnections,
-                ConnectedAccounts,
                 ReconciliationSessions,
                 PortfolioSnapshots,
                 HoldingSnapshots,
@@ -260,6 +262,9 @@ actual class DatabaseDriverFactory(
 
         // One-time: the built-in Credit Card Payment category becomes a transfer category.
         CreditCardPaymentMigration.run(db)
+
+        // The Connections screen is gone: delete its saved bank logins and its tables.
+        BankConnectionsRemoval.run(db, bankLogins)
 
         // Create indexes for better performance
         // Note: Exposed automatically creates indexes for foreign key columns

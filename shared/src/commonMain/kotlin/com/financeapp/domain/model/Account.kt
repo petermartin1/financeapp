@@ -44,6 +44,5 @@ data class AccountDeletionSummary(
     val holdings: Int = 0,
     val purchaseLots: Int = 0,
     val recordedSales: Int = 0,
-    val scheduledTransactions: Int = 0,
-    val bankLinks: Int = 0
+    val scheduledTransactions: Int = 0
 )

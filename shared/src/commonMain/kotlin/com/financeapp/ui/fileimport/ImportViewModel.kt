@@ -549,7 +549,7 @@ class ImportViewModel(
 
     /**
      * Keeps [importedName] as the payee's name, for a skipped name. When a payee of that name
-     * exists its rows go to it, with its default category, as in an unattended bank sync.
+     * exists its rows go to it, with its default category.
      */
     private fun ownNameMapping(importedName: String): PayeeMapping {
         val key = payeeNameKey(clipPayeeName(importedName))

@@ -257,26 +257,6 @@ object TransactionTemplates : IntIdTable("TransactionTemplate") {
     val updatedAt = long("updated_at")
 }
 
-// Bank connections for OFX Direct Connect
-// Note: Passwords are stored securely in platform-specific keychain/encrypted storage, not in database
-object BankConnections : IntIdTable("BankConnection") {
-    val bankName = varchar("bank_name", 255)
-    val userId = varchar("user_id", 255)
-    val lastSynced = long("last_synced").nullable()
-    val createdAt = long("created_at")
-}
-
-object ConnectedAccounts : IntIdTable("ConnectedAccount") {
-    val connectionId = reference("connection_id", BankConnections)
-    val localAccountId = reference("local_account_id", Accounts)
-    val remoteAccountId = varchar("remote_account_id", 255)
-    val accountType = varchar("account_type", 50)
-
-    init {
-        uniqueIndex(connectionId, remoteAccountId)
-    }
-}
-
 // Reconciliation sessions
 object ReconciliationSessions : IntIdTable("ReconciliationSession") {
     val accountId = reference("account_id", Accounts)

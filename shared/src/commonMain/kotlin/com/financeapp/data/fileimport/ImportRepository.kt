@@ -11,8 +11,6 @@ import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.Transactions
-import com.financeapp.domain.categorize.CategoryPredictionService
-import com.financeapp.domain.categorize.PredictionInput
 import com.financeapp.domain.matching.PayeeMatcher
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.Category
@@ -67,7 +65,6 @@ class ImportRepository(
     private val csvParser: CsvParser = CsvParser(),
     private val qifParser: QifParser = QifParser(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val categoryPredictionService: CategoryPredictionService? = null,
     private val investmentRepository: InvestmentRepository? = null
 ) {
 
@@ -183,107 +180,10 @@ class ImportRepository(
         importTransactions(importResult.transactions, accountId, skippedRows = importResult.skippedTransactions)
     }
 
-    /**
-     * Imports a statement with no user in the loop (bank sync). Payees resolve the way a reviewed
-     * file import does: a remembered alias picks its payee and preferred category, then the payee's
-     * default category, then a confident prediction; unknown names become new payees. All writes
-     * happen in one DB transaction via [importWithMappings]. (TODO 0.17) A brokerage-only statement
-     * (INVSTMTRS) goes through [importInvestmentTransactions] instead (TODO 3.7). A brokerage
-     * statement next to the bank one is another account, so its rows are reported, not imported.
-     */
-    suspend fun importOfxFileUnattended(
-        content: String,
-        accountId: Long
-    ): Result<ImportSummary> = withContext(ioDispatcher) {
-        // A brokerage connection's statement is applied as trades, income and cash rows, the same
-        // way a reviewed brokerage file is, not just its cash rows (TODO 3.7).
-        val investment = ofxParser.parseInvestmentStatements(content).getOrElse { return@withContext Result.failure(it) }
-        if (investment.isNotEmpty() && !ofxParser.hasBankStatements(content)) {
-            val statement = investment.singleOrNull() ?: return@withContext Result.failure(
-                ImportError.ParseError("This statement has ${investment.size} brokerage accounts. Import one account at a time.")
-            )
-            currencyMismatch(statement.account.currency, accountId)?.let { return@withContext Result.failure(it) }
-            val skipped = statement.skippedTransactions
-            return@withContext importInvestmentTransactions(statement.transactions, accountId).map {
-                it.copy(totalInFile = it.totalInFile + skipped, errors = it.errors + skipped)
-            }
-        }
-        val parsed = ofxParser.parse(content).getOrElse { return@withContext Result.failure(it) }
-        currencyMismatch(parsed.account.currency, accountId)?.let { return@withContext Result.failure(it) }
-        val mappings = unattendedMappings(parsed.transactions).getOrElse { return@withContext Result.failure(it) }
-        val leftOut = investment.filter { it.transactions.isNotEmpty() }
-        importWithMappings(parsed.transactions, accountId, mappings, skippedRows = parsed.skippedTransactions).map { summary ->
-            val rows = leftOut.sumOf { it.transactions.size }
-            summary.copy(
-                totalInFile = summary.totalInFile + rows,
-                errors = summary.errors + rows,
-                notApplied = summary.notApplied + leftOut.map {
-                    "${it.transactions.size} rows of the brokerage account ending ${it.account.accountId.takeLast(4)} weren't imported. " +
-                        "Import them into that account."
-                }
-            )
-        }
-    }
-
     /** Refuses a statement whose currency differs from the target account's (TODO 5.2). */
     private suspend fun currencyMismatch(fileCurrency: String, accountId: Long): ImportError.CurrencyMismatch? {
         val account = accountRepository.getAccountById(accountId) ?: return null
         return currencyMismatchMessage(fileCurrency, account.name, account.currency)?.let { ImportError.CurrencyMismatch(it) }
-    }
-
-    private suspend fun unattendedMappings(
-        transactions: List<ImportedTransaction>
-    ): Result<Map<String, PayeeMapping>> = runCatching {
-        if (transactions.none { !it.isCheck }) return@runCatching emptyMap()
-        val resolution = analyzeImportPayees(transactions).getOrThrow()
-        val payeesById = payeeRepository.getAllPayees().first().associateBy { it.id }
-        // The predictor must never break a sync, so any failure just means no predicted category.
-        val predictor = categoryPredictionService?.let { service ->
-            runCatching {
-                val categories = transaction(database) { loadCategoriesForSplits() }
-                service.newBatch(categories)
-            }.getOrNull()
-        }
-        val repByName = transactions.filterNot { it.isCheck }.associateBy { it.name }
-        fun confidentPrediction(name: String): Long? {
-            val rep = repByName[name] ?: return null
-            val prediction = runCatching {
-                predictor?.predict(PredictionInput(rep.name, rep.sic, rep.amount))
-            }.getOrNull()
-            val fill = categoryPredictionService?.fillFor(prediction, allowSuggestions = false) ?: return null
-            return fill.categoryId.takeIf { fill.applyCategory }
-        }
-
-        val resolved = resolution.autoResolved.mapValues { (name, alias) ->
-            val categoryId = alias.preferredCategoryId
-                ?: payeesById[alias.payeeId]?.defaultCategoryId
-                ?: confidentPrediction(name)
-            PayeeMapping(
-                importedName = name,
-                resolvedPayeeId = alias.payeeId,
-                createNew = false,
-                categoryId = categoryId,
-                applyCategory = categoryId != null,
-                rememberMapping = false
-            )
-        }
-        // Names with no alias: no one is here to confirm a fuzzy match, so they keep the bank's
-        // name (reusing a payee of that exact name), as before.
-        val existingByName = payeesById.values.associateBy { it.name.lowercase() }
-        val unresolved = resolution.needsReview.associate { unresolvedPayee ->
-            val name = unresolvedPayee.importedName
-            val categoryId = existingByName[name.lowercase()]?.defaultCategoryId ?: confidentPrediction(name)
-            name to PayeeMapping(
-                importedName = name,
-                resolvedPayeeId = null,
-                createNew = true,
-                newPayeeName = name,
-                categoryId = categoryId,
-                applyCategory = categoryId != null,
-                rememberMapping = false
-            )
-        }
-        resolved + unresolved
     }
 
     suspend fun importCsvFile(

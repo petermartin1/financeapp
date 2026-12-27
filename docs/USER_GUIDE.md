@@ -1,6 +1,6 @@
 # FinanceApp User Guide
 
-A short tour of what the app does and where to find it. Navigation is the rail on the left: Dashboard, Accounts, Budget, Reports, Scheduled, Subscriptions, Goals, Templates, Categories, Payees, Tags, Investments, Import, Connections, Backup and Settings. The magnifier at the top of the rail opens a global transaction search.
+A short tour of what the app does and where to find it. Navigation is the rail on the left: Dashboard, Accounts, Budget, Reports, Scheduled, Subscriptions, Goals, Templates, Categories, Payees, Tags, Investments, Import, Backup and Settings. The magnifier at the top of the rail opens a global transaction search.
 
 ## 1. First launch: master password and recovery key
 
@@ -65,8 +65,6 @@ Saved layouts are listed in **Settings > Saved CSV layouts**, where you can dele
 - A **Quicken QIF** export of an investment account (`!Type:Invst`) imports the same way. Securities get the ticker from the file's security list, or keep their name when it has none (a long name is shortened to a symbol ending in `~` and a code). An account with both bank and brokerage rows imports both, after the payee review. Actions that move cash from or to another account (BuyX, SellX, DivX, XIn, XOut and so on) also add that transfer to the cash. ContribX and WithdrwX (retirement account contributions and withdrawals) add or take the cash once. Mid-term gains (CGMid, ReinvMd) are filed as long-term gains.
 - Options (including employee stock options: Grant, Vest, Exercise, Expire), short sales and buys to cover aren't imported and are counted as skipped.
 
-**Connections** supports OFX Direct Connect for banks that offer it. The app can't yet link a bank's accounts to yours, so a sync stops with "No accounts linked to this connection"; import the bank's file instead. Once linked, syncing a brokerage account applies its trades, income and cash the same way as importing a brokerage OFX file. Logins are kept in your operating system's keystore, not in the database.
-
 ## 5. The register
 
 Open an account to see its transactions.
@@ -128,7 +126,7 @@ The **Forecast** tab projects each account's balance over the next 30, 60 or 90 
 
 ## 12. Investments
 
-On **Investments**, add holdings by hand (symbol, shares, total cost basis, acquisition date) or import a brokerage OFX file. The tabs are Holdings, Allocation and Performance. **Refresh Prices** fetches quotes from Yahoo Finance, the only feature that goes online besides Direct Connect. Quotes in another currency are refused, because the app keeps US dollars only: enter the price in dollars yourself. You can also set a price by hand with **Update Price**. A price you enter by hand sticks: the holding shows a **Manual price** label (on its row and on its detail screen), and Refresh Prices, including the automatic refresh, leaves that symbol alone in every account until you choose **Use quotes again** (in the holding's menu, or on its detail screen). That turns quotes back on for the symbol and fetches its price straight away; if you're offline it gets the price on the next refresh. Deleting the last holding of a symbol forgets its manual price, so if you buy it again it gets quotes.
+On **Investments**, add holdings by hand (symbol, shares, total cost basis, acquisition date) or import a brokerage OFX file. The tabs are Holdings, Allocation and Performance. **Refresh Prices** fetches quotes from Yahoo Finance, the only feature that goes online. Quotes in another currency are refused, because the app keeps US dollars only: enter the price in dollars yourself. You can also set a price by hand with **Update Price**. A price you enter by hand sticks: the holding shows a **Manual price** label (on its row and on its detail screen), and Refresh Prices, including the automatic refresh, leaves that symbol alone in every account until you choose **Use quotes again** (in the holding's menu, or on its detail screen). That turns quotes back on for the symbol and fetches its price straight away; if you're offline it gets the price on the next refresh. Deleting the last holding of a symbol forgets its manual price, so if you buy it again it gets quotes.
 
 - **Lots:** each holding is a set of purchase lots (**Manage Lots**). Edit a lot's shares (up to 8 decimals), cost basis and date, or add one. The cost can be $0, for a gift. Deleting a lot or holding asks first.
   - **Purchase date unknown:** a holding entered before lots existed becomes one lot the first time it is opened, but there is no record of when those shares were bought, so the lot gets a placeholder date and is marked **Purchase date unknown**. The holding shows "Purchase date unknown: enter it in Manage Lots" on the Investments screen, and the lot asks you to enter the real date. Edit the lot, set the date you bought the shares and save: saving confirms the date and clears the mark. Sales already made from that lot take the new date too (any sale dated before it keeps its warning). Until the date is entered, a lot with an unknown date is never treated as a purchase that makes a nearby loss a wash sale.
@@ -140,7 +138,7 @@ On **Investments**, add holdings by hand (symbol, shares, total cost basis, acqu
 
 **Backup** has two parts:
 
-- **Full backup:** Create Backup writes a `.fabackup` file containing your encrypted database. Restore from Backup asks for the master password (or recovery key) that was in use when the backup was made. The restore happens at the next start, and your current data is kept in a pre-restore folder under `~/.financeapp`, not deleted. If the restore fails, the app says why, opens your current data and offers to cancel the restore or try again next time. Bank logins in the OS keystore and app preferences are not part of a backup.
+- **Full backup:** Create Backup writes a `.fabackup` file containing your encrypted database. Restore from Backup asks for the master password (or recovery key) that was in use when the backup was made. The restore happens at the next start, and your current data is kept in a pre-restore folder under `~/.financeapp`, not deleted. If the restore fails, the app says why, opens your current data and offers to cancel the restore or try again next time. App preferences are not part of a backup.
 - **Export:** write Transactions, Accounts, Categories or Budgets as CSV or OFX for use in other tools. Exports are plain, unencrypted files, so keep them safe. In OFX, loan accounts are written as a credit line (CREDITLINE), because the OFX 1.02 format the export uses has no loan account type.
 
 Your data lives in `~/.financeapp`. Back up regularly and keep a copy off the machine.

@@ -209,7 +209,7 @@ class AppUiTest {
         unlock()
         for (label in listOf(
             "Dashboard", "Budget", "Reports", "Scheduled", "Subscriptions", "Goals", "Templates",
-            "Categories", "Payees", "Tags", "Investments", "Import", "Connections", "Backup", "Settings", "Accounts"
+            "Categories", "Payees", "Tags", "Investments", "Import", "Backup", "Settings", "Accounts"
         )) {
             runCatching { railItem(label).performScrollTo() }   // the rail scrolls on short windows
             railItem(label).performClick()

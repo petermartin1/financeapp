@@ -1,8 +1,6 @@
 package com.financeapp.di
 
 import com.financeapp.data.fileimport.ImportRepository
-import com.financeapp.data.ofx.OfxClient
-import com.financeapp.data.ofx.OfxRepository
 import com.financeapp.data.seed.DatabaseSeeder
 import com.financeapp.data.repository.AccountRepositoryImpl
 import com.financeapp.data.repository.AppLockRepositoryImpl
@@ -29,7 +27,6 @@ import com.financeapp.ui.AppViewModel
 import com.financeapp.ui.VaultViewModel
 import com.financeapp.ui.accounts.AccountsViewModel
 import com.financeapp.ui.categories.CategoriesViewModel
-import com.financeapp.ui.connections.ConnectionsViewModel
 import com.financeapp.ui.fileimport.ImportViewModel
 import com.financeapp.ui.reconcile.ReconcileViewModel
 import com.financeapp.ui.scheduled.ScheduledViewModel
@@ -59,7 +56,6 @@ import com.financeapp.data.repository.SubscriptionRepositoryImpl
 import com.financeapp.domain.repository.GoalRepository
 import com.financeapp.data.repository.GoalRepositoryImpl
 import com.financeapp.domain.service.SubscriptionScanService
-import com.financeapp.security.SecureCredentialStore
 import com.financeapp.ui.search.SearchViewModel
 import com.financeapp.ui.investments.PerformanceTabViewModel
 import com.financeapp.domain.repository.QuoteRepository
@@ -195,12 +191,9 @@ val sharedModule = module {
     single {
         ImportRepository(
             get(), get(), get(), get(), get(), get(), get(),
-            categoryPredictionService = get(), investmentRepository = get()
+            investmentRepository = get()
         )
     }
-    single { OfxClient() }
-    single { SecureCredentialStore() }
-    single { OfxRepository(get(), get(), get(), get()) }
     single { ExportRepository(get()) }
     // Stopped on quit only if they were ever created: resolving them before unlock would open
     // the database (TODO 0.48). See shutdownAppServices.
@@ -219,7 +212,6 @@ val sharedModule = module {
     single { com.financeapp.ui.categories.AutoCategorizeViewModel(get(), get(), get(), get()) }
     single { ImportViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { com.financeapp.ui.settings.CsvLayoutsViewModel(get(), get()) }
-    single { ConnectionsViewModel(get()) }
     factory { ReconcileViewModel(get<TransactionRepository>(), get<AccountRepository>()) }
     single { ScheduledViewModel(get<ScheduledTransactionRepository>(), get<TransactionRepository>(), get<AccountRepository>(), get<PayeeRepository>(), get<com.financeapp.domain.repository.LoanRepository>()) }
     single { com.financeapp.ui.forecast.ForecastViewModel(get<AccountRepository>(), get<ScheduledTransactionRepository>(), get<SubscriptionRepository>(), get<TransactionRepository>()) }

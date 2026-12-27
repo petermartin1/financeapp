@@ -209,24 +209,6 @@ fun EmptyScheduledTransactionsState(
 }
 
 /**
- * Empty state for no bank connections
- */
-@Composable
-fun EmptyConnectionsState(
-    onAddClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    EmptyState(
-        icon = Icons.Default.Share,
-        title = "No bank connections",
-        message = "Connect to your bank to automatically import transactions",
-        actionText = "Add Connection",
-        onAction = onAddClick,
-        modifier = modifier
-    )
-}
-
-/**
  * Empty state for no search results
  */
 @Composable

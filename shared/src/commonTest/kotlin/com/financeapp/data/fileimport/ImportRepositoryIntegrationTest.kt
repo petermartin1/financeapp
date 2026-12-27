@@ -81,26 +81,13 @@ class ImportRepositoryIntegrationTest {
     }
 
     @Test
-    fun `a brokerage statement fetched by bank sync in another currency is refused`() = runTest {
-        val acct = account("Brokerage") // USD
-        val file = com.financeapp.test.InvestmentOfxSamples.statement(
-            com.financeapp.test.InvestmentOfxSamples.buy("B1", "20240105", com.financeapp.test.InvestmentOfxSamples.AAPL, "1", "1.00", "-1.00")
-        ).replace("<CURDEF>USD", "<CURDEF>EUR")
-
-        assertIs<ImportError.CurrencyMismatch>(repo.importOfxFileUnattended(file, acct).exceptionOrNull())
-        assertEquals(emptyList(), stack.investmentRepository.getHoldingsByAccount(acct).first())
-    }
-
-    @Test
     fun `an OFX statement in another currency than the account is refused and stores nothing`() = runTest {
         val acct = account() // USD
         val file = ofxIn("EUR", trn("F1", "-10.00", "CAFE"))
 
         val direct = repo.importOfxFile(file, acct).exceptionOrNull()
-        val unattended = repo.importOfxFileUnattended(file, acct).exceptionOrNull()
 
         assertIs<ImportError.CurrencyMismatch>(direct)
-        assertIs<ImportError.CurrencyMismatch>(unattended)
         assertTrue(direct.message.contains("EUR") && direct.message.contains("USD"), direct.message)
         assertEquals(emptyList(), stack.database.storedTransactions())
     }
@@ -558,22 +545,6 @@ class ImportRepositoryIntegrationTest {
         assertEquals(listOf(50_000L, -15_000L), stack.database.storedTransactions().map { it.amount })
         assertEquals(ImportSummary(totalInFile = 3, imported = 2, duplicates = 0, errors = 1), first)
         assertEquals(ImportSummary(totalInFile = 3, imported = 0, duplicates = 2, errors = 1), again)
-    }
-
-    @Test
-    fun `a synced statement that also has a brokerage account says its rows were left out`() = runTest {
-        val acct = account()
-        val brokerage = com.financeapp.test.InvestmentOfxSamples.statement(
-            com.financeapp.test.InvestmentOfxSamples.cash("C1", "20240102", "5000.00", "Deposit")
-        )
-        val invBlock = brokerage.substring(brokerage.indexOf("<OFX>") + 5)
-        val file = ofx(trn("F1", "-5.00", "SHOP")).replace("</OFX>", invBlock)
-
-        val summary = repo.importOfxFileUnattended(file, acct).getOrThrow()
-
-        assertEquals(listOf(-500L), stack.database.storedTransactions().map { it.amount })
-        assertEquals(1, summary.errors)
-        assertTrue(summary.notApplied.single().contains("brokerage"), summary.notApplied.toString())
     }
 
     @Test

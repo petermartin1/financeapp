@@ -22,11 +22,11 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 5.8 remove Connections (recommended; decision needed)
-2. 5.7 check the category guesses against real data
-3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
-4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
-5. 5.1 drag and drop onto the attachment dialog (no new dependency)
+1. 5.7 check the category guesses against real data
+2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
+3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
+4. 5.1 drag and drop onto the attachment dialog (no new dependency)
+5. 1.11 rate changes inside the forecast window
 
 ---
 
@@ -36,7 +36,7 @@ Paths are under `shared/src/commonMain/kotlin/com/financeapp/` unless noted. Lin
 commit 7769afd. Fix each one with a failing regression test first.
 
 Nothing open (0.73 and 0.74 closed on 2026-12-18). The 2026-12-26 whole-app review (112 findings, nits
-included) is fixed; what it left open is in 1.11, 5.8 and 5.9.
+included) is fixed; what it left open is in 1.11 and 5.9.
 
 ## 1. Bugs and small fixes
 
@@ -64,8 +64,7 @@ included) is fixed; what it left open is in 1.11, 5.8 and 5.9.
       sales inside one are left out of the report (counted in a note) and never make a wash sale.
       Not done: the covered flag is per sale, not set on the lot or read from an imported 1099-B;
       boxes C/F (no 1099-B); "substantially identical" beyond the same symbol.
-- [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Done: bank sync (OFX Direct Connect)
-      of an investment connection now runs the same `INVSTMTRS` import as Import > OFX/QFX; OFX `SPLIT`
+- [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Done: OFX `SPLIT`
       (lot shares scaled, cost kept, cash in lieu sold as the fraction), `RETOFCAP` (lot cost lowered by
       shares, cash credited as a transfer), `TRANSFER` in/out (lot added at AVGCOSTBASIS x units and
       DTPURCHASE / oldest lots removed, no sale), `INVEXPENSE`/`MARGININTEREST` (cash out, whatever
@@ -93,14 +92,8 @@ Nothing open.
       with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
       preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
       and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
-- [ ] **5.8 High — Bank connections can't be linked to accounts.** Nothing in the app calls
-      `OfxRepository.linkAccount`, so every sync ends with "No accounts linked to this connection". It
-      needs a screen that lists the bank's accounts and picks the matching one here (or drop Connections).
-      Checked 2026-12-26: neither supported bank can work. ofx.fidelity.com no longer exists, and
-      Alliant's OFX address answers a standard anonymous request with an HTTP 403 web page. Removing
-      Connections is recommended; waiting for Peter's decision.
 - [ ] **5.9 Low — Import follow-ups (2026-12-26 review).** OFX and brokerage rows always import as
-      uncleared. A bank sync reports brokerage rows found next to bank rows but doesn't import them.
+      uncleared.
 - [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new
       payees (precision 1.00 without an MCC, 0.97 with one, on 94 sample merchants). Left: a few MCCs
       are too generic for the bundled table (6300 is only "Insurance", so GEICO isn't Auto Insurance;
@@ -124,7 +117,10 @@ Nothing open.
   helps against same-user malware while the app is locked, which could capture the password at the
   next unlock anyway. Also, the JVM can't reliably wipe the key from memory.
 - **Plaid bank sync:** sends your data through a third party and needs a paid server-side key,
-  which conflicts with the local-first privacy design. Stay on OFX and file import.
+  which conflicts with the local-first privacy design. Stay on file import.
+- **OFX Direct Connect (the Connections screen, removed 2026-12-26):** neither supported bank offers it
+  any more: ofx.fidelity.com no longer exists, and Alliant's OFX address answers with an HTTP 403 page.
+  It could never sync anyway, because accounts couldn't be linked.
 - **Sync between devices:** a lot of effort and data-conflict risk for a single-user desktop app.
   Moving to a new machine is covered by full backup and restore.
 - **Field-level encryption of account numbers:** the whole database is already encrypted, so it
@@ -158,10 +154,10 @@ Nothing open.
   date, can be taken for the loan payment.
 - Wash-sale matching across a stock split needs the imported "Split" register row; a split entered by
   editing lots isn't seen.
-- Full backups (`.fabackup`) don't include OS-keystore bank logins or `preferences.properties`.
+- Full backups (`.fabackup`) don't include `preferences.properties`.
 - Single currency (decided in 5.2, 2026-12): every account is USD. `Account.currency` is not
   editable in the UI (new accounts are always USD), and there are no exchange rates, so totals
   never mix currencies. The one way a foreign amount could get in, an OFX statement whose
-  `CURDEF` differs from the account's currency, is refused (file import and bank sync), so EUR is
+  `CURDEF` differs from the account's currency, is refused, so EUR is
   never stored or summed as USD. Real multi-currency (manual rates, a base currency, converted
   net worth and reports) is not planned; re-open only if a foreign account is actually needed.

@@ -24,7 +24,7 @@ Quicken moved to a cloud subscription. Mint shut down. Most modern alternatives 
 
 - 🔒 **Local-first & encrypted.** The database is an AES-encrypted file sealed by *your* master password (envelope encryption with Argon2id). Nothing leaves your machine.
 - 🧠 **Learns your categories.** A per-user classifier predicts categories on import and gets better as you correct it — with bundled cold-start knowledge so even your first import is useful.
-- 🏦 **Real import support.** OFX / QFX / QIF / CSV, with preview and column mapping, plus OFX Direct Connect for supported banks.
+- 🏦 **Real import support.** OFX / QFX / QIF / CSV, with preview and column mapping.
 - 📈 **Investments included.** Portfolio overview, cost basis, gain/loss, and asset allocation — not just budgeting.
 - 💸 **Free and open source** (AGPL-3.0).
 
@@ -52,7 +52,7 @@ Quicken moved to a cloud subscription. Mint shut down. Most modern alternatives 
 - **Budgets** — monthly allocations with spending tracking and progress
 - **Investments** — portfolio overview, cost basis, gain/loss, asset allocation, stock quotes
 - **Reports & charts** — spending by category, income vs. expenses, net worth over time
-- **Import** — OFX / QFX / QIF / CSV with preview & column mapping; OFX Direct Connect
+- **Import** — OFX / QFX / QIF / CSV with preview & column mapping
 - **Reconciliation**, **scheduled/recurring transactions**, **backup & export** (CSV/OFX)
 - **Customizable dashboard**, **dark mode**, **keyboard shortcuts**
 

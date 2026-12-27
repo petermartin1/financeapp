@@ -14,8 +14,6 @@ import androidx.compose.ui.unit.sp
 import com.financeapp.ui.AppViewModel
 import com.financeapp.ui.accounts.AccountsScreen
 import com.financeapp.ui.categories.CategoriesScreen
-import com.financeapp.ui.connections.ConnectionsScreen
-import com.financeapp.ui.connections.ConnectionsViewModel
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import com.financeapp.ui.fileimport.ImportDropTarget
 import com.financeapp.ui.fileimport.ImportScreen
@@ -177,7 +175,7 @@ private fun UnlockedApp(onRequestExit: () -> Unit) {
 }
 
 enum class Screen {
-    DASHBOARD, ACCOUNTS, TRANSACTIONS, CATEGORIES, IMPORT, CONNECTIONS, RECONCILE, SCHEDULED, SUBSCRIPTIONS, GOALS, BUDGET, REPORTS, BACKUP, PAYEES, INVESTMENTS, TAGS, TEMPLATES, SETTINGS
+    DASHBOARD, ACCOUNTS, TRANSACTIONS, CATEGORIES, IMPORT, RECONCILE, SCHEDULED, SUBSCRIPTIONS, GOALS, BUDGET, REPORTS, BACKUP, PAYEES, INVESTMENTS, TAGS, TEMPLATES, SETTINGS
 }
 
 @Composable
@@ -187,7 +185,6 @@ private fun MainContent(onRequestExit: () -> Unit) {
     var selectedAccountId by remember { mutableStateOf<Long?>(null) }
     val transactionsViewModel: TransactionsViewModel = koinInject()
     val importViewModel: ImportViewModel = koinInject()
-    val connectionsViewModel: ConnectionsViewModel = koinInject()
     val reconcileViewModel: ReconcileViewModel = koinInject()
     val scheduledViewModel: ScheduledViewModel = koinInject()
     val forecastViewModel: ForecastViewModel = koinInject()
@@ -286,7 +283,6 @@ private fun MainContent(onRequestExit: () -> Unit) {
             "accounts" -> Screen.ACCOUNTS
             "categories" -> Screen.CATEGORIES
             "import" -> Screen.IMPORT
-            "connections" -> Screen.CONNECTIONS
             "scheduled" -> Screen.SCHEDULED
             "subscriptions" -> Screen.SUBSCRIPTIONS
             "goals" -> Screen.GOALS
@@ -312,7 +308,6 @@ private fun MainContent(onRequestExit: () -> Unit) {
         Screen.TRANSACTIONS -> "accounts" // Transactions is a sub-screen of accounts
         Screen.CATEGORIES -> "categories"
         Screen.IMPORT -> "import"
-        Screen.CONNECTIONS -> "connections"
         Screen.RECONCILE -> "accounts" // Reconcile is a sub-screen of accounts
         Screen.SCHEDULED -> "scheduled"
         Screen.SUBSCRIPTIONS -> "subscriptions"
@@ -422,10 +417,6 @@ private fun MainContent(onRequestExit: () -> Unit) {
                             callback(content)
                         }
                     }
-                )
-                Screen.CONNECTIONS -> ConnectionsScreen(
-                    viewModel = connectionsViewModel,
-                    onBack = navigateBack
                 )
                 Screen.RECONCILE -> ReconcileScreen(
                     viewModel = reconcileViewModel,

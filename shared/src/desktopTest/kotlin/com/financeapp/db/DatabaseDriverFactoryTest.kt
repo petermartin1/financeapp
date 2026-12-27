@@ -1,5 +1,8 @@
 package com.financeapp.db
 
+import com.financeapp.security.FakeSecretService
+import com.financeapp.security.FakeRunner
+import com.financeapp.security.BankLoginCleanup
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.AlertThresholds
 import com.financeapp.db.schema.AnnualBudgets
@@ -528,5 +531,53 @@ class DatabaseDriverFactoryTest {
             Categories.update({ Categories.id eq ids.builtIn }) { it[Categories.type] = "EXPENSE"; it[Categories.parentId] = ids.debt }
         }
         assertEquals("EXPENSE" to ids.debt, open().category(ids.builtIn))
+    }
+
+    /** A database as the removed Connections screen left it: two connections, one linked to an account. */
+    private fun oldBankConnections(): Database = open().also { db ->
+        val account = db.addAccount("Checking")[Accounts.id].value
+        transaction(db) {
+            exec("CREATE TABLE IF NOT EXISTS BankConnection (id INT AUTO_INCREMENT PRIMARY KEY, bank_name VARCHAR(255) NOT NULL, user_id VARCHAR(255) NOT NULL, last_synced BIGINT, created_at BIGINT NOT NULL)")
+            exec("CREATE TABLE IF NOT EXISTS ConnectedAccount (id INT AUTO_INCREMENT PRIMARY KEY, connection_id INT NOT NULL REFERENCES BankConnection(id), local_account_id INT NOT NULL REFERENCES ${Accounts.tableName}(id), remote_account_id VARCHAR(255) NOT NULL, account_type VARCHAR(50) NOT NULL)")
+            exec("INSERT INTO BankConnection (id, bank_name, user_id, created_at) VALUES (3, 'Bank', 'user', 0), (8, 'Broker', 'user', 0)")
+            exec("INSERT INTO ConnectedAccount (connection_id, local_account_id, remote_account_id, account_type) VALUES (3, $account, 'R1', 'CHECKING')")
+        }
+    }
+
+    private fun openWith(runner: FakeRunner): Database =
+        DatabaseDriverFactory(key, dir, BankLoginCleanup("Mac OS X", dir, runner, FakeSecretService())).createDriver()
+
+    @Test
+    fun `an older database loses its bank connections and their saved logins, and keeps its accounts`() {
+        oldBankConnections()
+        val keychain = FakeRunner { command, _ -> if ("bank_connection_8" in command) FakeRunner.fail(44) else FakeRunner.ok("") }
+
+        val db = openWith(keychain)
+
+        assertEquals(
+            listOf("bank_connection_3", "bank_connection_8").map {
+                listOf("security", "delete-generic-password", "-s", "com.financeapp.credentials", "-a", it)
+            },
+            keychain.calls
+        )
+        assertTrue(db.columnNames("ConnectedAccount").isEmpty())
+        assertTrue(db.columnNames("BankConnection").isEmpty())
+        assertEquals(listOf("Checking"), db.accountNames())
+
+        openWith(keychain)
+        assertEquals(2, keychain.calls.size, "a database without connections never touches the Keychain")
+    }
+
+    @Test
+    fun `a saved login the Keychain won't delete is tried again on the next open`() {
+        oldBankConnections()
+        val refusing = FakeRunner { _, _ -> FakeRunner.fail(1) }
+
+        val db = openWith(refusing)
+        assertTrue("id" in db.columnNames("BankConnection"), "the list of logins is kept until they are gone")
+        assertTrue(db.columnNames("ConnectedAccount").isEmpty(), "account links go either way")
+        assertEquals(listOf("Checking"), db.accountNames())
+
+        assertTrue(openWith(FakeRunner()).columnNames("BankConnection").isEmpty())
     }
 }
