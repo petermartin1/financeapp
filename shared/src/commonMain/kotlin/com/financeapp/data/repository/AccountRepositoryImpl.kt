@@ -11,6 +11,7 @@ import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.HoldingLots
+import com.financeapp.db.schema.ImportSources
 import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.LoanRateChanges
@@ -263,6 +264,7 @@ class AccountRepositoryImpl(
             // Delete holdings and their recorded sales for this account
             Holdings.deleteWhere { Holdings.accountId eq id.toInt() }
             LotSales.deleteWhere { LotSales.accountId eq id.toInt() }
+            ImportSources.deleteWhere { ImportSources.accountId eq id.toInt() }
             // Symbols now held nowhere lose their manual-price flag (TODO 0.44a).
             pruneOrphanManualPrices()
 

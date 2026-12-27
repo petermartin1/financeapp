@@ -496,6 +496,28 @@ object CsvLayouts : IntIdTable("CsvLayout") {
     val lastUsedAt = long("last_used_at")            // epoch millis
 }
 
+// The folder watched for new bank files (TODO 5.10): one row, or none when it is off.
+object WatchedFolders : IntIdTable("WatchedFolder") {
+    val path = text("path")
+}
+
+// What was decided about each bank file, by its contents (FileOutcome). An undecided file has no row.
+object ImportedFiles : IntIdTable("ImportedFile") {
+    val fingerprint = varchar("fingerprint", 64).uniqueIndex() // SHA-256 of the file's text
+    val name = text("name").nullable()               // null when chosen by hand: only its contents are known
+    val outcome = varchar("outcome", 16)
+    val sectionsDone = text("sections_done")         // indexes of its accounts already imported, e.g. "0,2"
+    val sectionCount = integer("section_count")
+    val refusedRows = integer("refused_rows")        // rows the last import couldn't apply
+    val decidedAt = long("decided_at")               // epoch millis
+}
+
+// Which account a bank account's files were last imported into. Account deletion removes the rows.
+object ImportSources : IntIdTable("ImportSource") {
+    val sourceKey = varchar("source_key", 300).uniqueIndex() // see sourceKeyForAccountNumber / sourceKeyForFileName
+    val accountId = reference("account_id", Accounts)
+}
+
 // One row per one-time data migration already applied to this database, so it never runs twice.
 object SchemaMigrations : org.jetbrains.exposed.v1.core.Table("SchemaMigration") {
     val name = varchar("name", 100)

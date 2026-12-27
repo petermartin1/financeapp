@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.financeapp.ui.alerts.AlertsViewModel
+import com.financeapp.ui.fileimport.WatchedFolderViewModel
 import com.financeapp.ui.theme.ThemeMode
 import com.financeapp.ui.components.branding.AboutDialog
 
@@ -24,7 +25,9 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onBack: () -> Unit,
     alertsViewModel: AlertsViewModel? = null,
-    csvLayoutsViewModel: CsvLayoutsViewModel? = null
+    csvLayoutsViewModel: CsvLayoutsViewModel? = null,
+    watchedFolderViewModel: WatchedFolderViewModel? = null,
+    onPickFolder: () -> String? = { null }
 ) {
     var showAlertSettings by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -74,6 +77,16 @@ fun SettingsScreen(
 
             if (csvLayoutsViewModel != null) {
                 CsvLayoutsSection(csvLayoutsViewModel)
+                HorizontalDivider()
+            }
+
+            if (watchedFolderViewModel != null) {
+                val watched by watchedFolderViewModel.uiState.collectAsState()
+                WatchedFolderSection(
+                    state = watched,
+                    onChoose = { onPickFolder()?.let(watchedFolderViewModel::chooseFolder) },
+                    onTurnOff = watchedFolderViewModel::turnOff
+                )
                 HorizontalDivider()
             }
 

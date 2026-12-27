@@ -19,6 +19,8 @@ import com.financeapp.ui.fileimport.ImportDropTarget
 import com.financeapp.ui.fileimport.ImportScreen
 import com.financeapp.ui.fileimport.ImportViewModel
 import com.financeapp.ui.fileimport.PayeeMappingStep
+import com.financeapp.ui.fileimport.WatchedFilesNotice
+import com.financeapp.ui.fileimport.WatchedFolderViewModel
 import com.financeapp.ui.reconcile.ReconcileScreen
 import com.financeapp.ui.reconcile.ReconcileStartDialog
 import com.financeapp.ui.reconcile.ReconcileViewModel
@@ -337,6 +339,12 @@ private fun MainContent(onRequestExit: () -> Unit) {
         return
     }
 
+    // New bank files in the watched folder are offered while the app is unlocked (TODO 5.10):
+    // locking takes this screen away, which stops the watching.
+    val watchedFolderViewModel: WatchedFolderViewModel = koinInject()
+    val watchedFolder by watchedFolderViewModel.uiState.collectAsState()
+    LaunchedEffect(watchedFolderViewModel) { watchedFolderViewModel.watch() }
+
     // A file dropped anywhere on the window opens Import with that file previewed (TODO 5.3).
     var dropHover by remember { mutableStateOf(false) }
     val dropTarget = remember {
@@ -364,7 +372,19 @@ private fun MainContent(onRequestExit: () -> Unit) {
         )
 
         // Main content area
-        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        // Not while a file is already open in Import: that one comes first.
+        if (importState.fileContent == null && !importState.isBusy) {
+            WatchedFilesNotice(
+                offers = watchedFolder.offers,
+                onImport = { offer ->
+                    navigate("import")
+                    importViewModel.previewWatchedFile(offer.file)
+                },
+                onIgnore = watchedFolderViewModel::ignore
+            )
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (currentScreen) {
                 Screen.DASHBOARD -> DashboardScreen(
                     viewModel = dashboardViewModel,
@@ -487,9 +507,12 @@ private fun MainContent(onRequestExit: () -> Unit) {
                     onThemeModeChange = { appViewModel.setThemeMode(it) },
                     onBack = navigateBack,
                     alertsViewModel = alertsViewModel,
-                    csvLayoutsViewModel = koinInject<com.financeapp.ui.settings.CsvLayoutsViewModel>()
+                    csvLayoutsViewModel = koinInject<com.financeapp.ui.settings.CsvLayoutsViewModel>(),
+                    watchedFolderViewModel = watchedFolderViewModel,
+                    onPickFolder = { chooseFolderPath("Choose the Folder to Watch") }
                 )
             }
+        }
         }
     }
     if (dropHover) {
@@ -564,6 +587,9 @@ expect fun chooseSavePath(title: String, suggestedFilename: String): String?
 
 /** Asks for any file to attach to a transaction (TODO 5.5); returns its path, or null if cancelled. */
 expect fun chooseAttachmentPath(): String?
+
+/** Asks for a folder; returns its path, or null if cancelled. */
+expect fun chooseFolderPath(title: String): String?
 
 /** Asks for a file to open (filtered to [extension], e.g. "fabackup"); returns its path, or null. */
 expect fun chooseOpenPath(title: String, extension: String): String?

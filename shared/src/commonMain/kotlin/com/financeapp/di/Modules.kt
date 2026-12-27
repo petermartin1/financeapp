@@ -152,6 +152,9 @@ val sharedModule = module {
     single<com.financeapp.domain.repository.CsvLayoutRepository> {
         com.financeapp.data.repository.CsvLayoutRepositoryImpl(get())
     }
+    single<com.financeapp.domain.repository.ImportedFileRepository> {
+        com.financeapp.data.repository.ImportedFileRepositoryImpl(get())
+    }
     single<TemplateRepository> { TemplateRepositoryImpl(get()) }
     single<BudgetRepository> {
         BudgetRepositoryImpl(get(), transactionChanges = get<TransactionRepository>().transactionChanges)
@@ -210,7 +213,8 @@ val sharedModule = module {
     single { TransactionsViewModel(get(), get(), get(), get(), get(), get()) }
     single { CategoriesViewModel(get()) }
     single { com.financeapp.ui.categories.AutoCategorizeViewModel(get(), get(), get(), get()) }
-    single { ImportViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { ImportViewModel(get(), get(), get(), get(), get(), get(), get(), get(), importedFiles = get()) }
+    single { com.financeapp.ui.fileimport.WatchedFolderViewModel(get()) }
     single { com.financeapp.ui.settings.CsvLayoutsViewModel(get(), get()) }
     factory { ReconcileViewModel(get<TransactionRepository>(), get<AccountRepository>()) }
     single { ScheduledViewModel(get<ScheduledTransactionRepository>(), get<TransactionRepository>(), get<AccountRepository>(), get<PayeeRepository>(), get<com.financeapp.domain.repository.LoanRepository>()) }

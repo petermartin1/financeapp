@@ -22,11 +22,10 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 5.10 watched folder for bank files
-2. 5.7 check the category guesses against real data
-3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
-4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
-5. 5.1 drag and drop onto the attachment dialog (no new dependency)
+1. 5.7 check the category guesses against real data
+2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
+3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
+4. 5.1 drag and drop onto the attachment dialog (no new dependency)
 
 ---
 
@@ -91,14 +90,6 @@ Nothing open.
       with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
       preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
       and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
-- [ ] **5.10 Medium — Watched folder for bank files** (Peter liked the idea 2026-12-27). The user picks a folder, such
-      as Downloads; when a new OFX, QFX, QIF or CSV file appears, the app offers to import it, through the usual
-      preview. Nothing is imported without approval. Design so far: keep a SHA-256 of each file's contents with its
-      name, account, date and outcome (imported, ignored, undecided), so a renamed copy isn't offered twice and a
-      reused name with new contents is. Mark a file imported in the same DB transaction as its rows; a failed or
-      cancelled import is offered again, and one with refused rows says so and can be run again. "Ignore this
-      file" stops the offer. Remember which account a bank's files go to. Never move, rename or delete the
-      user's files (an optional "delete after import" could come later). Wait until a download has finished.
 - [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new payees (precision
       1.00 with and without an MCC, on 94 sample merchants). Local merchants with no telling word ("UWAJIMAYA")
       get no guess, by design. Not yet checked against real data: `CategoryGuessCheckTest` does it from a

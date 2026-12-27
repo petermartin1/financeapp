@@ -16,6 +16,9 @@ import com.financeapp.data.fileimport.ImportSection
 import com.financeapp.data.fileimport.ImportRepository
 import com.financeapp.data.fileimport.ImportSummary
 import com.financeapp.data.fileimport.currencyMismatchMessage
+import com.financeapp.data.fileimport.fileFingerprint
+import com.financeapp.data.fileimport.sourceKeyForAccountNumber
+import com.financeapp.data.fileimport.sourceKeyForFileName
 import com.financeapp.data.repository.clipPayeeName
 import com.financeapp.data.repository.payeeNameKey
 import com.financeapp.domain.model.Account
@@ -31,6 +34,7 @@ import com.financeapp.domain.categorize.PredictionInput
 import com.financeapp.domain.categorize.PredictionSource
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.CategoryRepository
+import com.financeapp.domain.repository.ImportedFileRepository
 import com.financeapp.domain.repository.PayeeRepository
 import com.financeapp.domain.repository.TagRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -57,7 +61,9 @@ class ImportViewModel(
     // Saved CSV column layouts per (account, header signature).
     private val csvLayoutRepository: CsvLayoutRepository,
     // Where dropped files are read; tests pass their own dispatcher.
-    private val fileDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val fileDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // Remembers which files were imported and which account their source goes to (TODO 5.10).
+    private val importedFiles: ImportedFileRepository? = null
 ) {
     private val scope = supervisedViewModelScope()
 
@@ -231,11 +237,14 @@ class ImportViewModel(
         }
     }
 
-    // Preview file before importing
-    fun previewFile(content: String) {
+    /**
+     * Previews the file named [fileName] (null when only its contents are known) before importing.
+     * With [recognizeAccount], an OFX file's own account number then chooses the account.
+     */
+    fun previewFile(content: String, fileName: String? = null, recognizeAccount: Boolean = false) {
         val state = _uiState.value
         _uiState.value = state.copy(
-            isImporting = true, error = null, fileContent = content, csvMapping = null,
+            isImporting = true, error = null, fileContent = content, fileName = fileName, csvMapping = null,
             previewTransactions = emptyList(), previewInvestmentTransactions = emptyList(), previewSkippedRows = 0,
             previewAccountNumber = null, previewCurrency = null, previewSections = emptyList(), selectedSectionIndex = null
         )
@@ -264,6 +273,8 @@ class ImportViewModel(
                     previewSections = parsed.sections,
                     selectedSectionIndex = null
                 )
+                val number = parsed.accountNumber
+                if (recognizeAccount && number != null) accountForNumber(number)?.let { selectAccount(it) }
             } else {
                 _uiState.value = _uiState.value.copy(
                     isImporting = false,
@@ -283,8 +294,7 @@ class ImportViewModel(
         val file = files.singleOrNull()
         val format = file?.let { importFormatForFileName(it.name) }
         val rejection = when {
-            state.isImporting || state.payeeMappingStep != PayeeMappingStep.None ->
-                "Finish the current import before dropping another file."
+            state.isBusy -> "Finish the current import before dropping another file."
             file == null -> "Drop one file at a time."
             format == null -> "Can't import ${file.name}: drop an $IMPORT_FILE_TYPES file."
             state.selectedAccountId == null -> "Choose the account to import into, then drop the file again."
@@ -295,13 +305,71 @@ class ImportViewModel(
             return
         }
 
-        _uiState.value = state.copy(isImporting = true, error = null)
+        openFile(file, format) { previewFile(it, file.name) }
+    }
+
+    /**
+     * Previews a file from the watched folder (TODO 5.10). The account is the one its source goes to,
+     * or none: never the one left selected by an earlier import, which may be another account's.
+     */
+    fun previewWatchedFile(file: File) {
+        val state = _uiState.value
+        val format = importFormatForFileName(file.name)
+        if (state.isBusy || format == null) {
+            val message = if (state.isBusy) "Finish the current import before opening another file."
+                else "Can't import ${file.name}: it isn't an $IMPORT_FILE_TYPES file."
+            _uiState.value = state.copy(error = message)
+            return
+        }
+        if (state.fileContent != null) cancelPreview()
+        _uiState.value = _uiState.value.copy(lastImportSummary = null)
+        openFile(file, format) { content ->
+            // An OFX file says which account it is for; for the others only the name can tell.
+            val byName = if (format == ImportFormat.OFX_QFX) null else sourceKeyForFileName(file.name)?.let { knownAccountFor(it) }
+            _uiState.value = _uiState.value.copy(selectedAccountId = byName)
+            previewFile(content, file.name, recognizeAccount = true)
+        }
+    }
+
+    // A lookup that fails only costs the convenience: the user picks the account.
+    private suspend fun knownAccountFor(sourceKey: String): Long? =
+        runCatching { importedFiles?.accountForSource(sourceKey) }.getOrNull()
+
+    /** The account files with this account [number] were imported into, else the only one whose own number ends the same. */
+    private suspend fun accountForNumber(number: String): Long? {
+        sourceKeyForAccountNumber(number)?.let { knownAccountFor(it) }?.let { return it }
+        val ending = number.filter { it.isLetterOrDigit() }.takeLast(4).takeIf { it.length == 4 } ?: return null
+        return _uiState.value.accounts.filter { account ->
+            account.isActive && account.accountNumber?.filter { it.isLetterOrDigit() }?.endsWith(ending, ignoreCase = true) == true
+        }.singleOrNull()?.id
+    }
+
+    /** Remembers the file just imported from [state]. Failing to never fails the import, which is already stored. */
+    private suspend fun rememberImportedFile(state: ImportUiState, accountId: Long, summary: ImportSummary) {
+        val files = importedFiles ?: return
+        val content = state.fileContent ?: return
+        runCatching {
+            files.recordImport(
+                fingerprint = fileFingerprint(content),
+                name = state.fileName,
+                sourceKey = state.previewAccountNumber?.let(::sourceKeyForAccountNumber) ?: state.fileName?.let(::sourceKeyForFileName),
+                accountId = accountId,
+                section = state.selectedSectionIndex ?: 0,
+                sections = state.previewSections.size.coerceAtLeast(1),
+                refusedRows = summary.notApplied.size
+            )
+        }
+    }
+
+    /** Reads [file], then hands its text to [preview] with [format] selected. */
+    private fun openFile(file: File, format: ImportFormat, preview: suspend (String) -> Unit) {
+        _uiState.value = _uiState.value.copy(isImporting = true, error = null)
         scope.launch {
             val content = withContext(fileDispatcher) { runCatching { readImportFile(file) } }
             content.fold(
                 onSuccess = {
                     selectFormat(format)
-                    previewFile(it)
+                    preview(it)
                 },
                 onFailure = {
                     _uiState.value = _uiState.value.copy(
@@ -330,11 +398,15 @@ class ImportViewModel(
     // Re-preview the chosen file (a CSV keeps its column mapping)
     fun refreshPreview() {
         val content = _uiState.value.fileContent ?: return
-        if (_uiState.value.csvMapping != null) refreshCsvPreview() else previewFile(content)
+        if (_uiState.value.csvMapping != null) refreshCsvPreview() else previewFile(content, _uiState.value.fileName)
     }
 
     // Import previewed transactions - initiates payee mapping flow (a brokerage statement has no payees)
     fun confirmImport() {
+        if (_uiState.value.selectedAccountId == null) {
+            _uiState.value = _uiState.value.copy(error = "Choose the account to import into.")
+            return
+        }
         // A statement in another currency is never imported: amounts would be counted as the account's (TODO 5.2).
         _uiState.value.currencyMismatchError?.let { message ->
             _uiState.value = _uiState.value.copy(error = message)
@@ -368,6 +440,7 @@ class ImportViewModel(
 
         scope.launch {
             val result = importRepository.importInvestmentTransactions(rows, accountId)
+            result.onSuccess { rememberImportedFile(state, accountId, it) }
             _uiState.value = result.fold(
                 onSuccess = { summary ->
                     _uiState.value.copy(
@@ -700,6 +773,7 @@ class ImportViewModel(
             }
 
             if (result.isSuccess) {
+                rememberImportedFile(state, accountId, result.getOrThrow())
                 // The CSV layout used is remembered for this account and these headers. Failing to save
                 // it never fails the import, which is already stored.
                 if (csv != null) {
@@ -841,6 +915,8 @@ data class ImportUiState(
     val previewSections: List<ImportSection> = emptyList(),
     val selectedSectionIndex: Int? = null,
     val fileContent: String? = null,
+    // The previewed file's name, when it came from a drop or the watched folder.
+    val fileName: String? = null,
     // Set while a CSV file is open: its columns, the chosen mapping and where that mapping came from.
     val csvMapping: CsvMappingState? = null,
     // Payee mapping fields
@@ -857,6 +933,9 @@ data class ImportUiState(
     val recentlyCreatedPayees: List<Payee> = emptyList(), // Track payees created during this import session
     val similarRecentlyCreated: List<Payee> = emptyList() // Similar recently created payees for current UnresolvedPayee
 ) {
+    /** True while a file is being read or imported, or its payees are under review: no other file can be opened. */
+    val isBusy: Boolean get() = isImporting || payeeMappingStep != PayeeMappingStep.None
+
     /**
      * A warning when the file's account number doesn't end like the target account's stored
      * number (compared on the last four letters/digits, since stored numbers are often masked).

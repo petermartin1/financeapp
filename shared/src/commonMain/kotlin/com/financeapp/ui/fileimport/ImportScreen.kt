@@ -196,6 +196,13 @@ fun ImportScreen(
             if (previewCount > 0) {
                 // Preview mode
                 Text("Preview ($previewCount transactions)", style = MaterialTheme.typography.titleMedium)
+                if (uiState.selectedAccountId == null) {
+                    Text(
+                        "Choose the account above to import this file into.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 if (uiState.previewInvestmentTransactions.isNotEmpty()) {
                     Text(
                         "Brokerage statement: buys and sells update your holdings and lots, and every row " +
@@ -230,7 +237,7 @@ fun ImportScreen(
                     }
                     Button(
                         onClick = { viewModel.confirmImport() },
-                        enabled = !uiState.isImporting && uiState.currencyMismatchError == null &&
+                        enabled = !uiState.isImporting && uiState.selectedAccountId != null && uiState.currencyMismatchError == null &&
                             uiState.csvMapping.let { it == null || (it.confirmed && it.mapping.isComplete) },
                         modifier = Modifier.weight(1f)
                     ) {

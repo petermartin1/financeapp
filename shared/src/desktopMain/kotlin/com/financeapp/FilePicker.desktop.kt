@@ -4,6 +4,7 @@ import com.financeapp.ui.fileimport.readImportFile
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import javax.swing.JFileChooser
 
 actual fun pickFile(onFileContent: (String) -> Unit) {
     val dialog = FileDialog(null as Frame?, "Select File to Import", FileDialog.LOAD)
@@ -54,6 +55,26 @@ actual fun chooseAttachmentPath(): String? {
     val filename = dialog.file ?: return null
     return File(directory, filename).absolutePath
 }
+
+actual fun chooseFolderPath(title: String): String? {
+    if (!System.getProperty("os.name").orEmpty().startsWith("Mac")) {
+        val chooser = JFileChooser().apply { dialogTitle = title; fileSelectionMode = JFileChooser.DIRECTORIES_ONLY }
+        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
+    }
+    // The Mac's own dialog picks folders instead of files while this property is set.
+    System.setProperty(MAC_FOLDER_DIALOG, "true")
+    try {
+        val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+        dialog.isVisible = true
+        val directory = dialog.directory ?: return null
+        val name = dialog.file ?: return null
+        return File(directory, name).absolutePath
+    } finally {
+        System.clearProperty(MAC_FOLDER_DIALOG)
+    }
+}
+
+private const val MAC_FOLDER_DIALOG = "apple.awt.fileDialogForDirectories"
 
 actual fun chooseOpenPath(title: String, extension: String): String? {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)

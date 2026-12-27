@@ -91,6 +91,7 @@ actual class DatabaseDriverFactory internal constructor(
                 CsvLayouts,
                 DeletedTradeRows, // TODO 7.8
                 AppliedShareEvents, // TODO 7.13
+                WatchedFolders, ImportedFiles, ImportSources, // TODO 5.10
                 SchemaMigrations
             )
         }
