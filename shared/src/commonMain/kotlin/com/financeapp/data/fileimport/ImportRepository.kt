@@ -1,6 +1,7 @@
 package com.financeapp.data.fileimport
 
 import com.financeapp.data.repository.clipPayeeName
+import com.financeapp.data.repository.deletedTradeIds
 import com.financeapp.data.repository.payeeNameKey
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
@@ -300,7 +301,7 @@ class ImportRepository(
             // --- Reads / dedup precomputation (no writes) ---
             // A first pass, to skip the work when everything is already here; the authoritative
             // check is repeated inside the write transaction below (TODO 0.18).
-            val importIds = transactions.map { it.fitId }
+            val importIds = transactions.flatMap { it.storedIds }
             val existingIds = transactionRepository.getExistingImportIds(accountId, importIds)
             val prefiltered = transactions.newRows(existingIds)
 
@@ -528,8 +529,16 @@ class ImportRepository(
  */
 private fun List<ImportedTransaction>.newRows(existingIds: Set<String>): List<ImportedTransaction> {
     val taken = existingIds.toMutableSet()
-    return filter { taken.add(it.fitId) }
+    return filter { row -> row.storedIds.none { it in existingIds } && taken.add(row.fitId) }
 }
+
+/**
+ * Every import id [this] record's rows can carry: each transfer split line is stored as a row of its
+ * own (see [planTransferRows]). Any one still stored means the record was imported, even if the user
+ * has deleted the others (TODO 7.7).
+ */
+private val ImportedTransaction.storedIds: List<String>
+    get() = listOf(fitId) + splits.indices.map { "$fitId$SPLIT_TRANSFER_SUFFIX${it + 1}" }
 
 /**
  * [rows], each with the import id it is already stored under in [accountId] when an older version,
@@ -557,7 +566,9 @@ private fun reuseStoredImportIds(accountId: Long, rows: List<ImportedTransaction
 /** [reuseStoredImportIds] for brokerage rows. Call inside a DB transaction. */
 private fun reuseStoredTradeIds(accountId: Long, rows: List<ImportedInvestmentTransaction>): List<ImportedInvestmentTransaction> {
     if (rows.all { it.legacyFitId == null }) return rows
-    val stored = existingImportIdsIn(accountId, rows.flatMap { listOfNotNull(it.fitId, it.legacyFitId) })
+    val ids = rows.flatMap { listOfNotNull(it.fitId, it.legacyFitId) }
+    // A trade whose cash row was deleted is still known by the id it had (TODO 7.8).
+    val stored = existingImportIdsIn(accountId, ids) + deletedTradeIds(accountId, ids)
     val claimed = rows.map { it.fitId }.filter { it in stored }.toMutableSet()
     return rows.map { row ->
         val old = row.legacyFitId?.takeIf { row.fitId !in stored && it in stored }

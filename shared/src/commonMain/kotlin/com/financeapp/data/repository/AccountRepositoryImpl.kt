@@ -5,6 +5,7 @@ import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.AlertThresholds
 import com.financeapp.db.schema.Categories
 import com.financeapp.db.schema.CsvLayouts
+import com.financeapp.db.schema.DeletedTradeRows
 import com.financeapp.db.schema.DetectedSubscriptions
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.Holdings
@@ -304,6 +305,7 @@ class AccountRepositoryImpl(
 
             // And its saved CSV column layouts.
             CsvLayouts.deleteWhere { CsvLayouts.accountId eq id.toInt() }
+            DeletedTradeRows.deleteWhere { DeletedTradeRows.accountId eq id.toInt() }
 
             // Finally delete the account
             Accounts.deleteWhere { Accounts.id eq id.toInt() }

@@ -4,7 +4,6 @@ import com.financeapp.data.fileimport.ImportSummary
 import com.financeapp.data.fileimport.SPLIT_TRANSFER_SUFFIX
 import com.financeapp.data.repository.DuplicateImportIdException
 import com.financeapp.data.repository.LoanRepositoryImpl
-import com.financeapp.data.repository.REINVEST_BUY_SUFFIX
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.HoldingLot
@@ -31,17 +30,15 @@ import kotlin.random.Random
 import kotlin.time.Instant
 
 /**
- * Problems these sequences have found that are still open (TODO.md, 7.6). Steps steer around them, or every
+ * Problems these sequences have found that are still open (TODO.md, 7.11 to 7.14). Steps steer around them, or every
  * run would stop there and hide anything new. Delete an entry when its problem is fixed.
  */
 internal enum class KnownIssue {
-    /** One of the rows a file line was stored as is deleted; importing the file again fails outright. */
-    PART_OF_LINE_DELETED,
-    /** A brokerage row refused at first is applied by a second import, after a later split changed the share count. */
-    REFUSED_ROW_APPLIED_LATER,
-    /** Undoing a sale entered before an earlier-dated split gives back the pre-split share count. */
-    UNDO_ACROSS_SPLIT,
-    /** Undoing a sale after renaming the holding puts the shares in a new holding under the old symbol. */
+    /** Deleting a split's own register row makes the app forget the split, so an older sale can be undone wrongly (7.13). */
+    SPLIT_ROW_DELETED,
+    /** A return of capital refused at first is applied by a second import, once a sale has used up the lot in the way (7.14). */
+    REFUSED_RETURN_OF_CAPITAL,
+    /** Undoing a sale after renaming the holding puts the shares in a new holding under the old symbol (7.11). */
     UNDO_AFTER_RENAME
 }
 
@@ -77,8 +74,10 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
     private val brokerRows = mutableMapOf<Long, MutableList<ImportedInvestmentTransaction>>()
 
     /** What undoing a sale row must give back: shares in today's units, and the holding they came from. */
-    private class SoldShares(var shares: Double, val holdingId: Long?)
+    private class SoldShares(var shares: Double, val holdingId: Long?, val cashImportId: String? = null)
     private val sold = mutableMapOf<Long, SoldShares>()
+    /** Trades whose shares are in the ledger, as account and file id: deleting the cash row doesn't take them out. */
+    private val tradesIn = mutableSetOf<Pair<Long, String>>()
 
     private lateinit var rng: Random
     private var counter = 0
@@ -302,6 +301,7 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
     private suspend fun delete(): Boolean? {
         val before = db.ledgerSnapshot()
         val row = before.txns.values.pick() ?: return null
+        if (KnownIssue.SPLIT_ROW_DELETED in avoid && row.type == "SPLIT") return null
         say("#${row.id} ${row.amount} ${row.type.orEmpty()} transfer ${row.transferId}")
         txns.deleteTransaction(row.id)
         val legs = listOfNotNull(row.id, row.transferId)
@@ -369,7 +369,7 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
 
     // ---- bank files ----
 
-    private suspend fun importBank(): Boolean? {
+    private suspend fun importBank(): Boolean {
         val a = bankAccounts().random(rng)
         val lines = bankLines.getOrPut(a.id) { mutableListOf() }
         repeat(rng.nextInt(0, 4)) { lines += bankLine(a) }
@@ -377,7 +377,6 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         val (from, to) = if (rng.nextBoolean()) listOf(LocalDate(2026, 1, 1), LocalDate(2027, 1, 1)) else listOf(date(), date()).sorted()
         val file = lines.filter { it.date in from..to }
         if (file.isEmpty()) return true
-        if (KnownIssue.PART_OF_LINE_DELETED in avoid && partlyStored(a.id)) return null
         val text = "!Type:Bank\n" + file.joinToString("") { it.qif() }
         say("into ${a.name}: ${file.map { "${it.date} ${it.amount} ${it.payee} ${it.category.orEmpty()} ${it.splits}" }}")
 
@@ -391,7 +390,7 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         for (r in read) {
             val old = before.rowsOf(r.fitId)
             val now = after.rowsOf(r.fitId)
-            if (old.any { it.importId == r.fitId }) {
+            if (old.isNotEmpty()) {
                 if (old != now) fail("IMPORTED_AGAIN", "a line already imported changed $old to $now")
             } else if (now.sumOf { it.amount } != r.amount) {
                 fail("IMPORT_AMOUNT", "the file's ${r.amount} was stored as ${now.map { it.amount }}")
@@ -409,12 +408,6 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         val again = importOnce("BANK") { stack.importRepository.importQifFile(text, a.id) }
         if (again.imported != 0 || db.ledgerSnapshot() != after) fail("BANK_IMPORTED_TWICE", "importing the same file again added ${again.imported}")
         return true
-    }
-
-    /** A line stored as several rows (a split with a transfer, a reinvestment, cash in lieu) has lost its first. */
-    private fun partlyStored(accountId: Long): Boolean {
-        val ids = db.ledgerSnapshot().txns.values.filter { it.accountId == accountId }.mapNotNull { it.importId }.toSet()
-        return ids.any { id -> EXTRA_ROW_SUFFIXES.any { it in id && id.substringBefore(it) !in ids } }
     }
 
     private suspend fun importOnce(kind: String, import: suspend () -> Result<ImportSummary>): ImportSummary =
@@ -605,11 +598,11 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         val before = db.ledgerSnapshot()
         val sale = before.sales.values.pick() ?: return null
         val rows = if (sale.groupId == null) listOf(sale) else before.sales.values.filter { it.groupId == sale.groupId }
-        if (KnownIssue.UNDO_ACROSS_SPLIT in avoid && rows.any { !sameShares(sold.getValue(it.id).shares, it.shares) }) return null
         say("${rows.sumOf { it.shares }} ${sale.symbol} sold")
         if (!attempt { investments.undoSale(sale.id) }) return false
         val after = db.ledgerSnapshot()
         val back = rows.map { sold.getValue(it.id) }
+        back.forEach { b -> b.cashImportId?.let { tradesIn -= sale.accountId to it } }
         expectRows(before, after, removed = rows.mapNotNull { it.cashId }.filter { it in before.txns }.toSet())
         // They belong in the holding they were sold from, whatever it is called now, if it is still there.
         val home = back.first().holdingId?.let { after.holdings[it] }
@@ -674,9 +667,8 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         )
     }
 
-    private suspend fun importBroker(): Boolean? {
+    private suspend fun importBroker(): Boolean {
         val a = brokerAccounts().random(rng)
-        if (KnownIssue.PART_OF_LINE_DELETED in avoid && partlyStored(a.id)) return null
         val all = brokerRows.getOrPut(a.id) { mutableListOf() }
         val earlier = if (rng.nextBoolean()) all.toList() else emptyList()
         val file = earlier + List(rng.nextInt(1, 5)) { brokerRow(a.id) }.also { all += it }
@@ -687,6 +679,9 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
 
         fun LedgerSnapshot.has(fitId: String) = txns.values.any { it.accountId == a.id && it.importId == fitId }
         val applied = file.filter { !before.has(it.fitId) && after.has(it.fitId) }
+        applied.firstOrNull { r -> (a.id to r.fitId) in tradesIn && before.holdings.values.any { it.accountId == a.id && it.symbol == r.symbol } }
+            ?.let { fail("TRADE_APPLIED_TWICE", "$it was already in the ledger") }
+        tradesIn += applied.filter { it.action !in NO_SHARES }.map { a.id to it.fitId }
         if (applied.size != summary.imported) fail("IMPORT_SUMMARY", "${applied.size} rows applied, summary says ${summary.imported}")
         val cash = applied.flatMap { r ->
             when (r.action) {
@@ -705,7 +700,7 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
             before.sales.values.filter { it.accountId == a.id && it.symbol == split.symbol && (it.dateUnknown || it.acquired < split.date.toStoredMillis()) }
                 .forEach { sold.getValue(it.id).shares *= split.splitRatio!! }
         }
-        for (sale in sales) sold[sale.id] = SoldShares(sale.shares, after.holdings.values.firstOrNull { it.accountId == a.id && it.symbol == sale.symbol }?.id)
+        for (sale in sales) sold[sale.id] = SoldShares(cashImportId = after.txns[sale.cashId]?.importId, shares = sale.shares, holdingId = after.holdings.values.firstOrNull { it.accountId == a.id && it.symbol == sale.symbol }?.id)
         val (was, now) = before.held() to after.held()
         for (symbol in SYMBOLS) {
             val rows = applied.filter { it.symbol == symbol }
@@ -730,15 +725,15 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
             }
         }
 
-        if (KnownIssue.REFUSED_ROW_APPLIED_LATER in avoid && summary.notApplied.isNotEmpty()) return true
+        if (KnownIssue.REFUSED_RETURN_OF_CAPITAL in avoid && summary.notApplied.any { it.startsWith("Return of capital") }) return true
         val again = importOnce("BROKER") { stack.importRepository.importInvestmentTransactions(file, a.id) }
         if (again.imported != 0 || db.ledgerSnapshot() != after) fail("BROKER_IMPORTED_TWICE", "importing the same brokerage file again applied ${again.imported} rows")
         return true
     }
 
     private companion object {
+        val NO_SHARES = setOf(InvestmentAction.INCOME, InvestmentAction.CASH, InvestmentAction.JOURNAL)
         val SYMBOLS = listOf("AAA", "BBB", "CCC")
-        val EXTRA_ROW_SUFFIXES = listOf(SPLIT_TRANSFER_SUFFIX, REINVEST_BUY_SUFFIX, ":cash-in-lieu")
         val PAYEES = listOf("Grocer", "Landlord", "Power Co", "Cafe")
         val AMOUNTS = listOf(500L, 1_000L, 1_234L, 3_333L, 10_000L, 50_000L)
     }

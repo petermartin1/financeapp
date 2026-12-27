@@ -1,6 +1,7 @@
 package com.financeapp.randomized
 
 import com.financeapp.data.fileimport.ImportSummary
+import com.financeapp.domain.model.Holding
 import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.model.InvestmentAction
 import com.financeapp.domain.time.toStoredMillis
@@ -11,14 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
-/**
- * The problems found while writing the random sequences (TODO 7.6), each as the shortest way to see it. They fail
- * today, so they are skipped: remove the @Ignore (and the matching [KnownIssue]) when fixing one.
- */
+/** The problems found while writing the random sequences (TODO 7.6), each as the shortest way to see it. */
 class RandomFindingsTest {
     private val db = createTestDatabase()
     private val stack = ImportTestStack(db, Dispatchers.Unconfined)
@@ -36,7 +35,6 @@ class RandomFindingsTest {
     private suspend fun deleteRow(importId: String) =
         stack.transactionRepository.deleteTransaction(db.ledgerSnapshot().txns.values.single { it.importId == importId }.id)
 
-    @Ignore("open: TODO 7.7")
     @Test
     fun `a brokerage file still imports after a reinvested dividend's income row was deleted`() = runBlocking<Unit> {
         val broker = account("Broker")
@@ -50,7 +48,6 @@ class RandomFindingsTest {
         assertEquals(12.0, shares(broker))
     }
 
-    @Ignore("open: TODO 7.7")
     @Test
     fun `a bank file still imports after the first part of a split with a transfer was deleted`() = runBlocking<Unit> {
         val checking = account("Checking")
@@ -64,7 +61,6 @@ class RandomFindingsTest {
         assertEquals(null, next.exceptionOrNull()?.message)
     }
 
-    @Ignore("open: TODO 7.9")
     @Test
     fun `importing a brokerage file again does not apply a sale it refused`() = runBlocking<Unit> {
         val broker = account("Broker")
@@ -75,27 +71,54 @@ class RandomFindingsTest {
         assertEquals(1, import(broker, *file).getOrThrow().notApplied.size)
         assertEquals(20.0, shares(broker))
 
-        import(broker, *file).getOrThrow()
+        val again = import(broker, *file).getOrThrow()
 
         assertEquals(20.0, shares(broker))
+        assertTrue("30 shares" in again.notApplied.single(), again.notApplied.single())
     }
 
-    @Ignore("open: TODO 7.10")
     @Test
-    fun `undoing a sale entered before an earlier split gives back split shares`() = runBlocking<Unit> {
+    fun `a sale entered before an earlier-dated split was imported is not undone`() = runBlocking<Unit> {
         val broker = account("Broker")
         import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000)).getOrThrow()
         val holding = stack.investmentRepository.getHoldingsByAccount(broker).first().single()
         val sale = stack.investmentRepository.sellShares(holding.id, 4.0, 500, LocalDate(2026, 3, 20).toStoredMillis()).single()
+        Thread.sleep(5) // imported later than the sale was entered
         import(broker, row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
 
-        // Refusing would do too; giving back the wrong number of shares would not.
-        try { stack.investmentRepository.undoSale(sale.id) } catch (_: IllegalArgumentException) { return@runBlocking }
+        val refused = assertFailsWith<IllegalArgumentException> { stack.investmentRepository.undoSale(sale.id) }
+
+        assertTrue("split" in refused.message.orEmpty(), refused.message)
+        assertEquals(12.0, shares(broker))
+    }
+
+    @Test
+    fun `dating the lot after the split does not make that sale undoable`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val investments = stack.investmentRepository
+        val holding = investments.insertHolding(Holding(accountId = broker, symbol = "AAA", name = null, shares = 10.0, costBasis = 1_000))
+        val sale = investments.sellShares(holding, 4.0, 500, LocalDate(2026, 3, 20).toStoredMillis()).single()
+        Thread.sleep(5)
+        import(broker, row("T1", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+        val lot = investments.getLots(holding).first().single()
+        investments.updateHoldingLot(lot.copy(acquiredDate = LocalDate(2026, 3, 12).toStoredMillis(), dateUnknown = false))
+
+        assertFailsWith<IllegalArgumentException> { investments.undoSale(sale.id) }
+    }
+
+    @Test
+    fun `a sale entered after the split can still be undone`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000), row("T2", 9, InvestmentAction.SPLIT, 0.0, 0, ratio = 2.0)).getOrThrow()
+        Thread.sleep(5) // entered later than the split, as it would be by hand
+        val holding = stack.investmentRepository.getHoldingsByAccount(broker).first().single()
+        val sale = stack.investmentRepository.sellShares(holding.id, 4.0, 500, LocalDate(2026, 3, 20).toStoredMillis()).single()
+
+        stack.investmentRepository.undoSale(sale.id)
 
         assertEquals(20.0, shares(broker))
     }
 
-    @Ignore("open: TODO 7.8")
     @Test
     fun `importing again after deleting a buy's cash row does not add its shares twice`() = runBlocking<Unit> {
         val broker = account("Broker")
@@ -107,5 +130,60 @@ class RandomFindingsTest {
         import(broker, buy).getOrThrow()
 
         assertEquals(10.0, shares(broker))
+    }
+
+    @Test
+    fun `a deleted dividend and its reinvestment do not come back as extra shares`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val dividend = row("T1", 5, InvestmentAction.REINVEST, 2.0, 500)
+        import(broker, dividend).getOrThrow()
+        deleteRow("T1")
+        deleteRow("T1:reinvest-buy")
+
+        import(broker, dividend).getOrThrow()
+
+        assertEquals(2.0, shares(broker))
+    }
+
+    @Test
+    fun `a file rebuilds a holding that was deleted along with its cash rows`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val buy = row("T1", 2, InvestmentAction.BUY, 10.0, 1_000)
+        import(broker, buy).getOrThrow()
+        deleteRow("T1")
+        stack.investmentRepository.deleteHolding(stack.investmentRepository.getHoldingsByAccount(broker).first().single().id)
+
+        import(broker, buy).getOrThrow()
+        import(broker, buy).getOrThrow()
+
+        assertEquals(10.0, shares(broker))
+    }
+
+    @Test
+    fun `an undone sale can be imported again even if its deposit had been deleted`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        val buy = row("T1", 2, InvestmentAction.BUY, 10.0, 1_000)
+        val sale = row("T2", 5, InvestmentAction.SELL, 4.0, 900)
+        import(broker, buy, sale).getOrThrow()
+        deleteRow("T2")
+        import(broker, buy, sale).getOrThrow()
+        assertEquals(6.0, shares(broker), "still sold once")
+        stack.investmentRepository.undoSale(stack.investmentRepository.getAllSales().single().id)
+        assertEquals(10.0, shares(broker))
+
+        import(broker, buy, sale).getOrThrow()
+
+        assertEquals(6.0, shares(broker))
+    }
+
+    @Test
+    fun `an account with a deleted trade row can be deleted`() = runBlocking<Unit> {
+        val broker = account("Broker")
+        import(broker, row("T1", 2, InvestmentAction.BUY, 10.0, 1_000)).getOrThrow()
+        deleteRow("T1")
+
+        stack.accountRepository.deleteAccount(broker)
+
+        assertEquals(null, stack.accountRepository.getAccountById(broker))
     }
 }

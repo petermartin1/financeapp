@@ -22,7 +22,7 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 
 ## Suggested next five
 
-1. 7.7 to 7.10, found by the random-sequence tests (7.6), once Peter has decided on them
+1. 7.12 importing an older Buy after a split is recorded
 2. 5.7 check the category guesses against real data
 3. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
 4. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
@@ -107,23 +107,15 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 ## 7. Quality, polish and docs
 
-- [ ] **7.6 High — Random-sequence tests.** Built 2026-12-27 (`RandomSequenceTest` and its helpers in
-      `shared/src/desktopTest/.../randomized/`); stays open until Peter has decided on the findings below.
-      The normal suite runs 20 fixed sequences of 60 steps. New ones:
-      `./gradlew :shared:desktopTest --rerun -PrandomRuns=500 --tests '*RandomSequenceTest'`; replay one with
-      `-PrandomSeed=<seed>`. Open findings are steered around through `KnownIssue`, and each reachable one has a
-      skipped test in `RandomFindingsTest`.
-- [ ] **7.7 High — Deleting one row of a multi-row import line blocks later imports.** A reinvested dividend
-      (income row deleted) or a QIF split with a transfer (first part deleted): any later file that lists the
-      line again fails with a database error, and none of its new rows come in.
-- [ ] **7.8 High — Deleting an imported trade's cash row, then importing the file again, applies the trade twice.**
-      The shares stay when the row is deleted, and the next import adds them again.
-- [ ] **7.9 Medium — A refused brokerage sale is applied by a second import of the same file** when a later
-      split in the file has raised the share count. It takes post-split shares for a pre-split sale.
-- [ ] **7.10 Medium — Undoing a sale entered before an earlier-dated split was imported** gives back the
-      pre-split number of shares.
 - [ ] **7.11 Low — Undoing a sale after the holding's symbol changed** puts the shares in a new holding under the
       old symbol. No screen changes a symbol today, so this can't be reached yet.
+- [ ] **7.12 High — Importing a Buy dated before a split that is already recorded adds the pre-split share count.**
+      Buy 10, split 2-for-1, then import an older Buy of 10: the holding shows 30 shares, not 40. Reinvestments
+      and shares moved in take the same path. Sales dated before a recorded split are refused.
+- [ ] **7.13 Low — Deleting a split's own register row makes the app forget the split.** The shares stay split, but
+      undoing an older sale and importing an older one no longer notice it. Found by `RandomSequenceTest`.
+- [ ] **7.14 Low — A refused return of capital can be applied by a second import of the same file**, once a later sale
+      has used up the lot whose cost was too small. Found by `RandomSequenceTest`.
 
 ---
 

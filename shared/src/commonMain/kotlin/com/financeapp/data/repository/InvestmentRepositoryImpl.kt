@@ -1,9 +1,11 @@
 package com.financeapp.data.repository
 
+import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.LotDateUnknownMigration
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
+import com.financeapp.db.schema.DeletedTradeRows
 import com.financeapp.db.schema.DividendEvents
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.LotSales
@@ -344,6 +346,19 @@ class InvestmentRepositoryImpl(
                 "$symbol has had a $kind since this sale, so its shares can't be put back as they were. " +
                     "Adjust the lots by hand instead."
             }
+            // A split dated by the sale but entered after it changed the lots, not the shares already sold (TODO 7.10).
+            val recordedAt = rows.mapNotNull { it[LotSales.recordedAt] }.minOrNull()
+            val splitEnteredSince = if (recordedAt == null) emptyList() else Transactions.select(Transactions.date)
+                .where {
+                    (Transactions.accountId eq accountId) and (Transactions.transactionType eq "SPLIT") and
+                        (Transactions.memo like "Split $symbol %") and (Transactions.date lessEq saleDate) and
+                        (Transactions.createdAt greater recordedAt)
+                }
+                .map { it[Transactions.date] }
+            require(splitEnteredSince.isEmpty()) {
+                "The $symbol split on ${splitEnteredSince.first().toCalendarDate()} was entered after this sale, so its shares can't be put " +
+                    "back as they were. Adjust the lots by hand instead."
+            }
             for (credit in credits) {
                 require(credit[Transactions.accountId].value == accountId) {
                     "The Sell $symbol deposit has been moved to another account. Move it back or delete it before undoing the sale."
@@ -371,6 +386,11 @@ class InvestmentRepositoryImpl(
             val saleRowIds = rows.map { it[LotSales.id].value }
             rows.forEach { restoreSoldLot(hid, it, saleRowIds) }
             LotSales.deleteWhere { LotSales.id inList saleRowIds }
+            // If its deposit had been deleted, the file may bring the undone sale back (TODO 7.8).
+            DeletedTradeRows.deleteWhere {
+                (DeletedTradeRows.accountId eq accountId) and
+                    (DeletedTradeRows.transactionId inList rows.mapNotNull { it[LotSales.cashTransactionId] })
+            }
             for (credit in credits) {
                 // FK on: the credit's tags, splits and attachments go first.
                 val creditId = credit[Transactions.id].value
@@ -524,12 +544,18 @@ class InvestmentRepositoryImpl(
     ): InvestmentImportResult = withContext(ioDispatcher) {
         val account = accountId.toInt()
         val result = transaction(database) {
-            val existing = rows.map { it.fitId }.distinct().chunked(1000).flatMap { chunk ->
+            val ids = rows.flatMap { it.storedIds }.distinct().chunked(1000)
+            val existing = ids.flatMap { chunk ->
                 Transactions.select(Transactions.importId)
                     .where { (Transactions.accountId eq account) and (Transactions.importId inList chunk) }
                     .mapNotNull { it[Transactions.importId] }
-            }
-            val taken = existing.toMutableSet()
+            }.toSet()
+            val deleted = deletedTradeIds(accountId, ids.flatten())
+            // Worked out before any row is applied, since the first one may create the holding.
+            val alreadyIn = rows.filter { row ->
+                row.storedIds.any { it in existing } || (row.storedIds.any { it in deleted } && tradeStillShows(account, row))
+            }.map { it.fitId }.toSet()
+            val taken = alreadyIn.toMutableSet()
             val fresh = rows.filter { taken.add(it.fitId) }
             val notApplied = mutableListOf<String>()
             var imported = 0
@@ -537,7 +563,10 @@ class InvestmentRepositoryImpl(
             // then shares going out, so a sale finds the shares bought before it (post-split).
             for (row in fresh.sortedWith(compareBy({ it.date }, { sameDayOrder(it.action) }))) {
                 val problem = applyImportedRow(account, row)
-                if (problem == null) imported++ else notApplied += problem
+                if (problem == null) {
+                    imported++
+                    DeletedTradeRows.deleteWhere { (DeletedTradeRows.accountId eq account) and (DeletedTradeRows.importId inList row.storedIds) }
+                } else notApplied += problem
             }
             InvestmentImportResult(imported, rows.size - fresh.size, notApplied)
         }
@@ -548,6 +577,43 @@ class InvestmentRepositoryImpl(
             onCashChanged()
         }
         result
+    }
+
+    /**
+     * Every import id [this] row's cash rows can carry: a reinvestment and a split paying cash in
+     * lieu write two. Any one of them still stored means the row was imported (TODO 7.7).
+     */
+    private val ImportedInvestmentTransaction.storedIds: List<String>
+        get() = listOf(fitId, fitId + REINVEST_BUY_SUFFIX, fitId + CASH_IN_LIEU_SUFFIX)
+
+    /**
+     * True when what an imported trade did is still in the account though its cash row was deleted:
+     * its holding is there, or for a sale the recorded sale. If the holding was deleted too, the
+     * file may build it again (TODO 7.8). Call inside a DB transaction.
+     */
+    private fun tradeStillShows(accountId: Int, row: ImportedInvestmentTransaction): Boolean {
+        val symbol = row.symbol?.let(::normalizeSymbol) ?: return false
+        return Holdings.selectAll().where { (Holdings.accountId eq accountId) and (Holdings.symbol eq symbol) }.any() ||
+            (row.action == InvestmentAction.SELL &&
+                LotSales.selectAll().where { (LotSales.accountId eq accountId) and (LotSales.symbol eq symbol) }.any())
+    }
+
+    /**
+     * Why shares can't leave [symbol] on [date], if a later split is already recorded: the lots are
+     * now in post-split shares and the file's count isn't (TODO 7.9). Null when there is none.
+     */
+    private fun splitAlreadyApplied(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
+        val later = Transactions.select(Transactions.date, Transactions.memo)
+            .where {
+                (Transactions.accountId eq accountId) and (Transactions.transactionType eq "SPLIT") and
+                    (Transactions.memo like "Split $symbol %") and (Transactions.date greater date)
+            }
+            .orderBy(Transactions.date)
+            .map { it[Transactions.date] to parseSplitRatio(it[Transactions.memo].orEmpty().substringAfterLast(' ')) }
+        if (later.isEmpty()) return null
+        val sharesNow = later.fold(row.shares) { shares, (_, ratio) -> shares * (ratio ?: 1.0) }
+        return "$what: the split on ${later.first().first.toCalendarDate()} has already been applied. " +
+            "Enter this by hand as ${formatShares(sharesNow)} shares, its count after the split."
     }
 
     /** Applies one statement row; returns why it couldn't be applied (having written nothing), or null. */
@@ -564,6 +630,7 @@ class InvestmentRepositoryImpl(
             }
             InvestmentAction.SELL -> {
                 if (symbol == null || row.shares <= 0.0) return noSecurity
+                splitAlreadyApplied(accountId, symbol, row, date, what)?.let { return it }
                 val holding = Holdings.selectAll()
                     .where { (Holdings.accountId eq accountId) and (Holdings.symbol eq symbol) }
                     .singleOrNull()
@@ -604,6 +671,7 @@ class InvestmentRepositoryImpl(
             }
             InvestmentAction.SHARES_OUT -> {
                 if (symbol == null || row.shares <= 0.0) return noSecurity
+                splitAlreadyApplied(accountId, symbol, row, date, what)?.let { return it }
                 val hid = heldHoldingId(accountId, symbol)
                     ?: return "$what: no $symbol is held in this account. Enter the purchase, then import again."
                 val held = lotsOn(hid, date, strictlyBefore = false).sumOf { it[HoldingLots.shares] }
@@ -1179,6 +1247,14 @@ class InvestmentRepositoryImpl(
             java.math.BigDecimal(shares).setScale(8, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }
 }
+
+/** Those of [importIds] whose trade row was deleted from [accountId]'s register (TODO 7.8). Call inside a transaction. */
+internal fun deletedTradeIds(accountId: Long, importIds: List<String>): Set<String> =
+    importIds.distinct().chunked(1000).flatMap { chunk ->
+        DeletedTradeRows.select(DeletedTradeRows.importId)
+            .where { (DeletedTradeRows.accountId eq accountId.toInt()) and (DeletedTradeRows.importId inList chunk) }
+            .map { it[DeletedTradeRows.importId] }
+    }.toSet()
 
 /** Symbols whose price was set by hand (TODO 0.44a). Call inside a transaction. */
 internal fun manuallyPricedSymbols(): Set<String> =

@@ -270,6 +270,16 @@ class DatabaseDriverFactoryTest {
     }
 
     @Test
+    fun `an older database gets the deleted trade rows table`() { // TODO 7.8
+        val table = com.financeapp.db.schema.DeletedTradeRows.tableName
+        val db = open()
+        transaction(db) { exec("DROP TABLE $table") }
+        assertTrue(db.columnNames(table).isEmpty())
+
+        assertTrue("import_id" in open().columnNames(table))
+    }
+
+    @Test
     fun `an older database gets the annual budgets table`() { // TODO 4.6
         val db = open()
         transaction(db) { exec("DROP TABLE ${AnnualBudgets.tableName}") }

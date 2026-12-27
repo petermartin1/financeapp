@@ -168,6 +168,19 @@ object HoldingLots : IntIdTable("HoldingLot") {
     }
 }
 
+// Cash rows of imported trades that were deleted from the register (TODO 7.8). The trade's shares stay,
+// so importing the file again must not apply it a second time. Written when the row is deleted and
+// dropped when the trade's sale is undone, the trade is applied again, or the account is deleted.
+object DeletedTradeRows : IntIdTable("DeletedTradeRow") {
+    val accountId = reference("account_id", Accounts)
+    val importId = varchar("import_id", 255)
+    val transactionId = integer("transaction_id") // the deleted row's id (LotSales.cashTransactionId)
+
+    init {
+        index(false, accountId, importId)
+    }
+}
+
 // Realized sales (TODO 3.1): the shares one sale took from one lot, with that lot's cost and its
 // share of the proceeds. Keyed by account and symbol rather than holding/lot, so the record (tax
 // history for the realized-gains report) outlives deleting the holding or the used-up lot.

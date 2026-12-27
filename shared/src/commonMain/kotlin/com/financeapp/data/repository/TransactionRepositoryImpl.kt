@@ -4,6 +4,7 @@ import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.Categories
+import com.financeapp.db.schema.DeletedTradeRows
 import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.Payees
 import com.financeapp.db.schema.SplitItems
@@ -547,6 +548,16 @@ class TransactionRepositoryImpl(
 
     /** Deletes one row and its tags, splits and attachments (FK on). Call inside a DB transaction. */
     private fun deleteTransactionRow(id: Long) {
+        val row = Transactions.selectAll().where { Transactions.id eq id.toInt() }.singleOrNull()
+        val tradeImportId = row?.get(Transactions.importId)?.takeIf { row[Transactions.transactionType] in INVESTMENT_TRADE_TYPES }
+        if (tradeImportId != null) {
+            // The trade's shares stay, so a later import must still know it has been applied (TODO 7.8).
+            DeletedTradeRows.insert {
+                it[accountId] = row[Transactions.accountId]
+                it[importId] = tradeImportId
+                it[transactionId] = id.toInt()
+            }
+        }
         TransactionTags.deleteWhere { TransactionTags.transactionId eq id.toInt() }
         SplitItems.deleteWhere { SplitItems.transactionId eq id.toInt() }
         deleteTransactionAttachments(id)

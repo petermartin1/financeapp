@@ -89,6 +89,7 @@ actual class DatabaseDriverFactory internal constructor(
                 HiddenAlerts,
                 AlertOptions,
                 CsvLayouts,
+                DeletedTradeRows, // TODO 7.8
                 SchemaMigrations
             )
         }
