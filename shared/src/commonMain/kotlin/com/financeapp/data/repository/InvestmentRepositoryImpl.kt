@@ -3,6 +3,7 @@ package com.financeapp.data.repository
 import com.financeapp.domain.time.toCalendarDate
 import com.financeapp.domain.time.toStoredMillis
 import com.financeapp.db.LotDateUnknownMigration
+import com.financeapp.data.fileimport.AmountParser
 import com.financeapp.db.schema.Accounts
 import com.financeapp.db.schema.AppliedShareEvents
 import com.financeapp.db.schema.Categories
@@ -763,12 +764,19 @@ class InvestmentRepositoryImpl(
             "Enter this by hand as ${formatShares(sharesAfterSplits(accountId, symbol, row, date))} shares, its count after the split."
     }
 
+    /** False for NaN, an infinity or an absurd count, which no comparison or sum can be trusted with. */
+    private fun usableShares(shares: Double): Boolean = kotlin.math.abs(shares) < AmountParser.MAX_SHARES
+
     /** Applies one statement row; returns why it couldn't be applied (having written nothing), or null. */
     private fun Transaction.applyImportedRow(accountId: Int, row: ImportedInvestmentTransaction): String? {
         val date = row.date.toStoredMillis()
         val symbol = row.symbol?.let(::normalizeSymbol)?.ifEmpty { null }
         val what = listOfNotNull(actionLabel(row.action), symbol, "on ${row.date}").joinToString(" ")
         val noSecurity = "$what: the file gives no security or share count."
+        if (!usableShares(row.shares)) return "$what: the file's share count isn't a usable number."
+        if (symbol != null && row.shares > 0.0 && sharesAfterSplits(accountId, symbol, row, date).let { it <= 0.0 || !usableShares(it) }) {
+            return "$what: the file's share count isn't a usable number after the splits since then."
+        }
         when (row.action) {
             InvestmentAction.BUY -> {
                 if (symbol == null || row.shares <= 0.0) return noSecurity
@@ -884,6 +892,7 @@ class InvestmentRepositoryImpl(
      */
     private fun Transaction.applySplit(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
         val ratio = row.splitRatio?.takeIf { it > 0.0 && it.isFinite() } ?: return "$what: the file gives no split ratio."
+        if (ratio !in 1e-6..1e6) return "$what: the file's split ratio isn't a usable number."
         // Shares that left on or after the split's date were counted after it, but were taken from pre-split lots (TODO 7.16).
         movedOutSince(accountId, symbol, date)?.let {
             return "$what: $symbol shares moved out on ${it.toCalendarDate()} are already recorded, and they were counted after this split. " +
@@ -915,6 +924,9 @@ class InvestmentRepositoryImpl(
             }
         }
         val heldAfter = lots.sumOf { it[HoldingLots.shares] } * ratio
+        if (!usableShares(heldAfter) || !usableShares(openShortShares(accountId, symbol, date) * ratio)) {
+            return "$what: the share count after the split isn't a usable number."
+        }
         val fraction = heldAfter - row.shares
         if (row.amount > 0L && (row.shares <= 0.0 || fraction <= SHARE_EPSILON || fraction >= 1.0)) {
             return "$what: pays cash in lieu, but ${formatShares(heldAfter)} shares after the split don't leave " +

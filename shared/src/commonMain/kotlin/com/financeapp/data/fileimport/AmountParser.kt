@@ -188,6 +188,17 @@ object AmountParser {
         return cleaned.toBigDecimalOrNull()
     }
 
+    private val plainNumber = Regex("^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d{1,3})?$")
+
+    /** More shares than anyone holds. Below it, share counts times prices or split ratios can't overflow. */
+    const val MAX_SHARES = 1e15
+
+    /**
+     * A share count or split figure read from an import file, or null when it isn't a finite number
+     * smaller than [MAX_SHARES]: toDoubleOrNull alone takes "NaN", "Infinity" and "1E300".
+     */
+    fun parseShares(text: String): Double? = text.trim().takeIf(plainNumber::matches)?.toDoubleOrNull()?.takeIf { kotlin.math.abs(it) < MAX_SHARES }
+
     /** [value] in cents (half-up), or null when it doesn't fit in a Long. */
     fun dollarsToCents(value: java.math.BigDecimal): Long? =
         runCatching { value.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact() }.getOrNull()

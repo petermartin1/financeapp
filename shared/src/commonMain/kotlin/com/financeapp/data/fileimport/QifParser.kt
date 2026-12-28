@@ -335,7 +335,7 @@ class QifParser {
             }
         }
 
-        private val quantity: Double? get() = quantityText?.toDoubleOrNull()?.let { kotlin.math.abs(it) }?.takeIf { it > 0.0 && it.isFinite() }
+        private val quantity: Double? get() = quantityText?.let(AmountParser::parseShares)?.let { kotlin.math.abs(it) }?.takeIf { it > 0.0 }
 
         /**
          * The rows this record makes: the activity itself, then, for an "X" action (paid from or

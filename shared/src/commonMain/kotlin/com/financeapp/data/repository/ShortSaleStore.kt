@@ -145,6 +145,10 @@ internal fun recordCover(
 internal fun hasOpenShortBefore(accountId: Int, symbol: String, date: Long): Boolean =
     openShorts(accountId, symbol, date, strictlyBefore = true).isNotEmpty()
 
+/** The shares owed on short sales opened before [date]. */
+internal fun openShortShares(accountId: Int, symbol: String, date: Long): Double =
+    openShorts(accountId, symbol, date, strictlyBefore = true).sumOf { it[ShortSales.shares] }
+
 /** The first cover on or after [date] of a short sale opened before it, or null: its shares were counted after a split on [date]. */
 internal fun coveredSince(accountId: Int, symbol: String, date: Long): Long? = OtherGains.select(OtherGains.gainDate)
     .where { coversOf(accountId, symbol) and (OtherGains.gainDate greaterEq date) and (OtherGains.startDate less date) }

@@ -157,7 +157,7 @@ class OfxParser {
         val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
         val needsShares = action != InvestmentAction.INCOME
         val shares = if (needsShares) {
-            val units = extractTag(block, "UNITS")?.toDoubleOrNull()?.let { kotlin.math.abs(it) } ?: return null
+            val units = extractTag(block, "UNITS")?.let(AmountParser::parseShares)?.let { kotlin.math.abs(it) } ?: return null
             if (units <= 0.0 || symbol == null) return null
             units
         } else 0.0
@@ -220,7 +220,7 @@ class OfxParser {
      * usable ratio is given.
      */
     private fun parseSplit(block: String): Triple<Double, Double, Long>? {
-        fun number(tag: String) = extractTag(block, tag)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        fun number(tag: String) = extractTag(block, tag)?.let(AmountParser::parseShares)
         val numerator = number("NUMERATOR")
         val denominator = number("DENOMINATOR")
         val oldUnits = number("OLDUNITS")
