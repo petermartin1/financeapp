@@ -359,16 +359,16 @@ class InvestmentImportTest {
     }
 
     @Test
-    fun `a return of capital larger than a lot's cost is reported, not applied`() = runTest {
+    fun `a return of capital larger than a lot's cost takes the cost to zero and credits all the cash`() = runTest { // the rest is a gain: ReturnOfCapitalGainTest
         val result = repository.importInvestmentTransactions(account, listOf(
             row("B1", InvestmentAction.BUY, 10_00L, date = LocalDate(2023, 1, 5), shares = 10.0),
             row("RC1", InvestmentAction.RETURN_OF_CAPITAL, 20_00L, date = LocalDate(2024, 3, 15))
         ))
 
-        assertEquals(1, result.notApplied.size)
-        assertTrue("cost" in result.notApplied.single(), result.notApplied.single())
-        assertEquals(10_00L, lots().single().second)
-        assertEquals(listOf("B1"), cashRows().map { it.importId })
+        assertEquals(emptyList(), result.notApplied)
+        assertEquals(0L, lots().single().second)
+        assertEquals(listOf("B1", "RC1"), cashRows().map { it.importId })
+        assertEquals(20_00L, cashRows().last().amount)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.financeapp.data.repository
 
 import com.financeapp.db.schema.DeletedTradeRows
+import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.OtherGains
 import com.financeapp.db.schema.ShortSales
@@ -30,8 +31,8 @@ import kotlin.math.round
 import kotlin.time.Clock
 
 /*
- * Short sales and the covers matched to them (TODO 3.7). InvestmentRepositoryImpl decides when; these
- * read and write the rows. Call them all inside a DB transaction.
+ * Short sales, the covers matched to them, and gains from returns of capital above cost (TODO 3.7).
+ * InvestmentRepositoryImpl decides when; these read and write the rows. Call them all inside a DB transaction.
  */
 
 /** Shares are Doubles; anything within this of zero is nothing left. */
@@ -244,6 +245,52 @@ private fun forgetCashRow(id: Int?, accountId: Int) {
     SplitItems.deleteWhere { SplitItems.transactionId eq id }
     deleteTransactionAttachments(id.toLong())
     Transactions.deleteWhere { Transactions.id eq id }
+}
+
+/** The lots that already gave a return-of-capital gain, so their cost of $0 is what is left of a known one. */
+internal fun returnOfCapitalLots(accountId: Int): Set<Int> = OtherGains.select(OtherGains.sourceId)
+    .where { (OtherGains.accountId eq accountId) and (OtherGains.kind eq OtherGainKind.RETOFCAP.name) }
+    .map { it[OtherGains.sourceId] }.toSet()
+
+/**
+ * Records the part of each lot's share of a return of capital above its cost, before the cut, as a
+ * gain: [overCost] pairs the lots with their share. Replaces what [importIds] recorded before, when a
+ * deleted holding is built again from its files.
+ */
+internal fun recordReturnOfCapitalGains(
+    accountId: Int, symbol: String, overCost: List<Pair<ResultRow, Long>>, date: Long, importId: String, importIds: List<String>, cashId: Int
+) {
+    OtherGains.deleteWhere {
+        (OtherGains.accountId eq accountId) and (OtherGains.kind eq OtherGainKind.RETOFCAP.name) and (OtherGains.importId inList importIds)
+    }
+    val now = Clock.System.now().toEpochMilliseconds()
+    val ids = overCost.map { (lot, cut) ->
+        OtherGains.insertAndGetId {
+            it[OtherGains.accountId] = accountId
+            it[OtherGains.symbol] = symbol
+            it[kind] = OtherGainKind.RETOFCAP.name
+            it[startDate] = lot[HoldingLots.acquiredDate]
+            it[gainDate] = date
+            it[shares] = lot[HoldingLots.shares]
+            it[proceeds] = cut - lot[HoldingLots.costBasis]
+            it[costBasis] = 0L
+            it[sourceId] = lot[HoldingLots.id].value
+            it[dateUnknown] = lot[HoldingLots.dateUnknown]
+            it[OtherGains.importId] = importId
+            it[cashTransactionId] = cashId
+            it[recordedAt] = now
+        }.value
+    }
+    if (ids.isNotEmpty()) OtherGains.update({ OtherGains.id inList ids }) { it[groupId] = ids.first() }
+}
+
+/** The real purchase date of lot [lotId] is now known: gains from it take it, except one from before that date. Returns how many. */
+internal fun datedReturnOfCapitalGains(lotId: Int, acquired: Long): Int = OtherGains.update({
+    (OtherGains.kind eq OtherGainKind.RETOFCAP.name) and (OtherGains.sourceId eq lotId) and
+        (OtherGains.dateUnknown eq true) and (OtherGains.gainDate greaterEq acquired)
+}) {
+    it[startDate] = acquired
+    it[dateUnknown] = false
 }
 
 /** Deletes every short sale and other gain of an account that is going. */

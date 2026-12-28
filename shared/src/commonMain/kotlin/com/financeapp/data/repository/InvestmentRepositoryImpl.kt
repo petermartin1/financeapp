@@ -34,6 +34,7 @@ import com.financeapp.domain.model.SecurityPrice
 import com.financeapp.domain.model.ShortPosition
 import com.financeapp.domain.model.ShortTrades
 import com.financeapp.domain.model.formatSplitRatio
+import com.financeapp.domain.reporting.heldLotWashAdjustments
 import com.financeapp.domain.repository.InvestmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -291,7 +292,7 @@ class InvestmentRepositoryImpl(
                 }) {
                     it[LotSales.acquiredDate] = lot.acquiredDate
                     it[LotSales.dateUnknown] = false
-                } > 0
+                } + datedReturnOfCapitalGains(lot.id.toInt(), lot.acquiredDate) > 0
             } else {
                 false
             }
@@ -481,23 +482,23 @@ class InvestmentRepositoryImpl(
             }
         }
 
-    override suspend fun getAllSales(): List<LotSale> = withContext(ioDispatcher) {
-        transaction(database) {
-            val sheltered = taxAdvantagedAccountIds()
-            val splits = recordedSplits()
-            LotSales.selectAll()
-                .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
-                .map {
-                    it.toSaleDomain().let { sale ->
-                        sale.copy(
-                            taxAdvantaged = sale.accountId in sheltered,
-                            splitFactor = splits[normalizeSymbol(sale.symbol)].orEmpty()
-                                .filter { split -> split.dateFor(sale.accountId) > sale.saleDate }
-                                .fold(1.0) { factor, split -> factor * split.ratio }
-                        )
-                    }
+    override suspend fun getAllSales(): List<LotSale> = withContext(ioDispatcher) { loadAllSales() }
+
+    private fun loadAllSales(): List<LotSale> = transaction(database) {
+        val sheltered = taxAdvantagedAccountIds()
+        val splits = recordedSplits()
+        LotSales.selectAll()
+            .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
+            .map {
+                it.toSaleDomain().let { sale ->
+                    sale.copy(
+                        taxAdvantaged = sale.accountId in sheltered,
+                        splitFactor = splits[normalizeSymbol(sale.symbol)].orEmpty()
+                            .filter { split -> split.dateFor(sale.accountId) > sale.saleDate }
+                            .fold(1.0) { factor, split -> factor * split.ratio }
+                    )
                 }
-        }
+            }
     }
 
     /** One stock split, with the date each account that imported it gave (brokers can differ by a few days). */
@@ -529,27 +530,27 @@ class InvestmentRepositoryImpl(
         Accounts.select(Accounts.id).where { Accounts.isTaxAdvantaged eq true }
             .map { it[Accounts.id].value.toLong() }.toSet()
 
-    override suspend fun getAllHeldLots(): List<HeldLot> = withContext(ioDispatcher) {
-        transaction(database) {
-            HoldingLots.innerJoin(Holdings, { holdingId }, { Holdings.id })
-                .selectAll()
-                .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
-                .map {
-                    HeldLot(
-                        lotId = it[HoldingLots.id].value.toLong(),
-                        accountId = it[Holdings.accountId].value.toLong(),
-                        symbol = it[Holdings.symbol],
-                        acquiredDate = it[HoldingLots.acquiredDate],
-                        shares = it[HoldingLots.shares],
-                        holdingId = it[HoldingLots.holdingId].value.toLong(),
-                        dateUnknown = it[HoldingLots.dateUnknown]
-                    )
-                }
-                .let { lots ->
-                    val sheltered = taxAdvantagedAccountIds()
-                    lots.map { it.copy(taxAdvantaged = it.accountId in sheltered) }
-                }
-        }
+    override suspend fun getAllHeldLots(): List<HeldLot> = withContext(ioDispatcher) { loadAllHeldLots() }
+
+    private fun loadAllHeldLots(): List<HeldLot> = transaction(database) {
+        HoldingLots.innerJoin(Holdings, { holdingId }, { Holdings.id })
+            .selectAll()
+            .orderBy(HoldingLots.acquiredDate to SortOrder.ASC, HoldingLots.id to SortOrder.ASC)
+            .map {
+                HeldLot(
+                    lotId = it[HoldingLots.id].value.toLong(),
+                    accountId = it[Holdings.accountId].value.toLong(),
+                    symbol = it[Holdings.symbol],
+                    acquiredDate = it[HoldingLots.acquiredDate],
+                    shares = it[HoldingLots.shares],
+                    holdingId = it[HoldingLots.holdingId].value.toLong(),
+                    dateUnknown = it[HoldingLots.dateUnknown]
+                )
+            }
+            .let { lots ->
+                val sheltered = taxAdvantagedAccountIds()
+                lots.map { it.copy(taxAdvantaged = it.accountId in sheltered) }
+            }
     }
 
     override fun getShortPositions(): Flow<List<ShortPosition>> =
@@ -967,9 +968,10 @@ class InvestmentRepositoryImpl(
 
     /**
      * A return of capital (TODO 3.7): the cash is credited (not as income) and lowers the cost of
-     * the lots held before the payment date, split by shares to the cent. Refused when it would
-     * take any lot's cost below zero (the excess would be a gain, which is left to the user), and
-     * when shares sold or moved out since are already recorded: part of it belongs to them (TODO 7.14).
+     * the lots held before the payment date, split by shares to the cent. What is above a lot's cost
+     * is a capital gain on it with no shares sold ([OtherGainKind.RETOFCAP]). Refused when such a lot's
+     * cost may not be its real one, and when shares sold or moved out since are already recorded: part
+     * of it belongs to them (TODO 7.14).
      */
     private fun Transaction.applyReturnOfCapital(accountId: Int, symbol: String, row: ImportedInvestmentTransaction, date: Long, what: String): String? {
         val hid = heldHoldingId(accountId, symbol)
@@ -992,14 +994,27 @@ class InvestmentRepositoryImpl(
             cutSoFar = through
             lot to cut
         }
-        if (reductions.any { (lot, cut) -> cut > lot[HoldingLots.costBasis] }) {
-            return "$what: ${formatCents(row.amount)} is more than the cost of the shares held. Enter it by hand."
+        val overCost = reductions.filter { (lot, cut) -> cut > lot[HoldingLots.costBasis] }
+        if (overCost.isNotEmpty()) {
+            val used = returnOfCapitalLots(accountId)
+            if (overCost.any { (lot, _) -> lot[HoldingLots.costBasis] == 0L && lot[HoldingLots.id].value !in used }) {
+                return "$what: a lot of $symbol has a cost of $0, which may mean its cost isn't known, so the gain can't be worked out. " +
+                    "Enter its cost in Manage Lots, then import again."
+            }
+            val washed = heldLotWashAdjustments(loadAllSales(), loadAllHeldLots())
+            if (overCost.any { (lot, _) -> lot[HoldingLots.id].value.toLong() in washed }) {
+                return "$what: ${formatCents(row.amount)} is more than the cost of a lot whose basis was raised by a wash sale, so the gain can't be " +
+                    "worked out. Enter it by hand."
+            }
         }
         for ((lot, cut) in reductions) {
-            HoldingLots.update({ HoldingLots.id eq lot[HoldingLots.id] }) { it[HoldingLots.costBasis] = lot[HoldingLots.costBasis] - cut }
+            HoldingLots.update({ HoldingLots.id eq lot[HoldingLots.id] }) {
+                it[HoldingLots.costBasis] = (lot[HoldingLots.costBasis] - cut).coerceAtLeast(0L)
+            }
         }
         recalculateHoldingTotals(hid)
         val rowId = insertCashRow(accountId, row.amount, date, "Return of capital $symbol", "RETOFCAP", transferCategoryId(), row.fitId)
+        recordReturnOfCapitalGains(accountId, symbol, overCost, date, row.fitId, listOfNotNull(row.fitId, row.legacyFitId), rowId)
         recordShareEvent(accountId, symbol, "RETOFCAP", date, rowId)
         return null
     }

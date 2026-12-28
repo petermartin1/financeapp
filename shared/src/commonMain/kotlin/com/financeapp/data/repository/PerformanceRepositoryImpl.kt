@@ -345,6 +345,7 @@ class PerformanceRepositoryImpl(
                 id to RecordedSale(row[LotSales.recordedAt]!!, row[LotSales.shares], row[LotSales.costBasis], row[LotSales.proceeds])
             }
             .plus(recordedCovers(from, to))
+            .plus(returnsAboveCost(from, to, holdingIds))
             .groupBy({ it.first }, { it.second })
     }
 
@@ -354,6 +355,14 @@ class PerformanceRepositoryImpl(
         .map {
             -it[OtherGains.sourceId].toLong() to
                 RecordedSale(it[OtherGains.recordedAt], -it[OtherGains.shares], -it[OtherGains.proceeds], -it[OtherGains.costBasis])
+        }
+
+    /** What returns of capital paid above cost: money the holding brought in without lowering its shares or cost. */
+    private fun returnsAboveCost(from: Long, to: Long, holdingIds: Map<Pair<Int, String>, Long>): List<Pair<Long, RecordedSale>> = OtherGains.selectAll()
+        .where { (OtherGains.kind eq OtherGainKind.RETOFCAP.name) and (OtherGains.recordedAt greater from) and (OtherGains.recordedAt lessEq to) }
+        .mapNotNull {
+            val id = holdingIds[it[OtherGains.accountId].value to it[OtherGains.symbol]] ?: return@mapNotNull null
+            id to RecordedSale(it[OtherGains.recordedAt], shares = 0.0, cost = 0L, proceeds = it[OtherGains.proceeds])
         }
 
     /**

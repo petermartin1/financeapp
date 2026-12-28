@@ -52,7 +52,7 @@ fun buildCapitalGainsReport(
     val years = gains
         .groupBy { it.sold.year }
         .map { (year, yearSales) ->
-            CapitalGainsYear(year, yearSales.sortedWith(compareBy({ it.sold }, { it.sale.id }, { it.piece })))
+            CapitalGainsYear(year, yearSales.sortedWith(compareBy({ it.sold }, { kotlin.math.abs(it.sale.id) }, { it.piece })))
         }
         .sortedByDescending { it.year }
     val leftOut = sales
