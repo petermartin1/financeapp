@@ -9,7 +9,7 @@ import kotlin.test.fail
 
 /**
  * TODO 7.6: random sequences of adds, edits, deletes, transfers, splits, imports, loan payments,
- * buys and sells on made-up data, checking the whole ledger after every step (see [RandomLedger]).
+ * buys, sells and short trades on made-up data, checking the whole ledger after every step (see [RandomLedger]).
  *
  * The normal suite runs a few fixed seeds. For new ones, or to replay a failure:
  *   ./gradlew :shared:desktopTest --rerun -PrandomRuns=500 --tests '*RandomSequenceTest'

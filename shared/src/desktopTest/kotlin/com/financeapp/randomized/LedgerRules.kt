@@ -3,6 +3,8 @@ package com.financeapp.randomized
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.Holdings
 import com.financeapp.db.schema.LotSales
+import com.financeapp.db.schema.OtherGains
+import com.financeapp.db.schema.ShortSales
 import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.time.toCalendarDate
@@ -37,13 +39,27 @@ internal data class SaleRow(
     val cost: Long, val proceeds: Long, val groupId: Long?, val lotId: Long?, val cashId: Long?, val dateUnknown: Boolean
 )
 
+/** A short sale: [shares] and [proceeds] are the part still open (TODO 3.7). */
+internal data class ShortRow(
+    val id: Long, val accountId: Long, val symbol: String, val opened: Long, val shares: Double, val proceeds: Long,
+    val soldProceeds: Long, val importId: String?, val cashId: Long?
+)
+
+/** A cover of a short sale, or a return of capital above cost (TODO 3.7). */
+internal data class GainRow(
+    val id: Long, val accountId: Long, val symbol: String, val isCover: Boolean, val start: Long, val date: Long, val shares: Double,
+    val proceeds: Long, val cost: Long, val sourceId: Long, val groupId: Long?, val importId: String?, val cashId: Long?
+)
+
 /** Every row that holds money or shares, by id. Timestamps are left out, so equal snapshots mean nothing changed. */
 internal data class LedgerSnapshot(
     val txns: Map<Long, TxnRow>,
     val splits: Map<Long, SplitRow>,
     val holdings: Map<Long, HoldingRow>,
     val lots: Map<Long, LotRow>,
-    val sales: Map<Long, SaleRow>
+    val sales: Map<Long, SaleRow>,
+    val shorts: Map<Long, ShortRow> = emptyMap(),
+    val gains: Map<Long, GainRow> = emptyMap()
 ) {
     val splitsByTxn: Map<Long, List<SplitRow>> by lazy { splits.values.groupBy { it.transactionId } }
     val lotsByHolding: Map<Long, List<LotRow>> by lazy { lots.values.groupBy { it.holdingId } }
@@ -79,6 +95,17 @@ internal fun Database.ledgerSnapshot(): LedgerSnapshot = transaction(this) {
                 it[LotSales.acquiredDate], it[LotSales.saleDate], it[LotSales.shares], it[LotSales.costBasis],
                 it[LotSales.proceeds], it[LotSales.saleGroupId]?.toLong(), it[LotSales.lotId]?.toLong(),
                 it[LotSales.cashTransactionId]?.toLong(), it[LotSales.dateUnknown])
+        }.associateBy { it.id },
+        shorts = ShortSales.selectAll().map {
+            ShortRow(it[ShortSales.id].value.toLong(), it[ShortSales.accountId].value.toLong(), it[ShortSales.symbol],
+                it[ShortSales.openedDate], it[ShortSales.shares], it[ShortSales.proceeds], it[ShortSales.soldProceeds],
+                it[ShortSales.importId], it[ShortSales.cashTransactionId]?.toLong())
+        }.associateBy { it.id },
+        gains = OtherGains.selectAll().map {
+            GainRow(it[OtherGains.id].value.toLong(), it[OtherGains.accountId].value.toLong(), it[OtherGains.symbol],
+                it[OtherGains.kind] == "COVER", it[OtherGains.startDate], it[OtherGains.gainDate], it[OtherGains.shares],
+                it[OtherGains.proceeds], it[OtherGains.costBasis], it[OtherGains.sourceId].toLong(), it[OtherGains.groupId]?.toLong(),
+                it[OtherGains.importId], it[OtherGains.cashTransactionId]?.toLong())
         }.associateBy { it.id }
     )
 }
@@ -132,5 +159,31 @@ internal fun brokenRules(s: LedgerSnapshot, expectedBalances: Map<Long, Long>): 
         val credit = rows.firstNotNullOfOrNull { it.cashId }?.let(s.txns::get) ?: continue
         val proceeds = rows.sumOf { it.proceeds }
         if (credit.amount != proceeds) add("SALE_CASH: sale $group brought $proceeds but its deposit is ${credit.amount}")
+    }
+
+    val covers = s.gains.values.filter { it.isCover }
+    for (short in s.shorts.values) {
+        if (short.accountId !in expectedBalances) add("SHORT: $short is in an unknown account")
+        if (!short.shares.isFinite() || short.shares < 0.0 || short.proceeds < 0) add("SHORT: negative short sale $short")
+        if (short.shares == 0.0 && short.proceeds != 0L) add("SHORT: $short is covered but has proceeds left")
+        val covered = covers.filter { it.sourceId == short.id }.sumOf { it.proceeds }
+        if (short.proceeds + covered != short.soldProceeds) add("SHORT_PROCEEDS: $short brought ${short.soldProceeds} but ${short.proceeds} is left after covers of $covered")
+        s.txns[short.cashId]?.let { if (it.amount != short.soldProceeds) add("SHORT_CASH: $short but its cash is ${it.amount}") }
+    }
+    for (g in s.gains.values) {
+        if (g.accountId !in expectedBalances) add("GAIN: $g is in an unknown account")
+        if (!g.shares.isFinite() || g.shares <= 0.0 || g.proceeds < 0 || g.cost < 0) add("GAIN: negative or empty $g")
+        if (!g.isCover && (g.proceeds == 0L || g.cost != 0L)) add("GAIN: not an excess over cost $g")
+        if (g.isCover && (s.shorts[g.sourceId]?.symbol != g.symbol || g.date < g.start)) add("GAIN: $g doesn't fit its short sale ${s.shorts[g.sourceId]}")
+    }
+    for ((group, rows) in covers.groupBy { it.groupId }) {
+        val paid = s.txns[rows.first().cashId]?.amount ?: continue
+        if (paid != -rows.sumOf { it.cost }) add("COVER_CASH: cover $group cost ${rows.sumOf { it.cost }} but its cash is $paid")
+    }
+    // Oldest first: a later cover never closes an older short sale than an earlier cover did.
+    for (rows in covers.groupBy { it.accountId to it.symbol }.values) {
+        rows.sortedWith(compareBy({ it.date }, { it.id })).zipWithNext { a, b ->
+            if (b.start < a.start) add("COVER_ORDER: $b closed an older short sale than $a")
+        }
     }
 }
