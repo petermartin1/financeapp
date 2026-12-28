@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
 import com.financeapp.domain.model.LotAnalytics
+import com.financeapp.domain.model.ShortPosition
 import com.financeapp.ui.components.forms.DatePickerField
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
@@ -62,6 +63,8 @@ fun InvestmentScreen(
     var confirmDeleteHolding by remember { mutableStateOf(false) }
     var showPriceDialog by remember { mutableStateOf(false) }
     var showLotsDialog by remember { mutableStateOf(false) }
+    var pricingShort by remember { mutableStateOf<ShortPosition?>(null) }
+    var showShortTrades by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -146,6 +149,13 @@ fun InvestmentScreen(
                             )
                         }
                     }
+                    if (uiState.portfolio.shorts.isNotEmpty()) {
+                        Text(
+                            "After ${formatCurrency(uiState.portfolio.shorts.sumOf { it.liability })} owed on short sales",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -187,7 +197,12 @@ fun InvestmentScreen(
                             selectedHolding = holding
                             showPriceDialog = true
                         },
-                        onUseQuotesAgain = { holding -> viewModel.useQuotesAgain(holding.holding.symbol) }
+                        onUseQuotesAgain = { holding -> viewModel.useQuotesAgain(holding.holding.symbol) },
+                        shorts = uiState.portfolio.shorts,
+                        onUpdateShortPrice = { pricingShort = it },
+                        onUseShortQuotesAgain = { viewModel.useQuotesAgain(it.symbol) },
+                        onShortTrades = { showShortTrades = true }
+                            .takeIf { uiState.shortTrades.sales.isNotEmpty() }
                     )
                     1 -> AllocationChart(
                         uiState.assetAllocation,
@@ -259,6 +274,28 @@ fun InvestmentScreen(
         )
     }
 
+    pricingShort?.let { short ->
+        UpdatePriceDialog(
+            symbol = short.symbol,
+            currentPrice = short.currentPrice,
+            onDismiss = { pricingShort = null },
+            onConfirm = { price ->
+                viewModel.updatePrice(short.symbol, price)
+                pricingShort = null
+            }
+        )
+    }
+
+    if (showShortTrades) {
+        ShortTradesDialog(
+            trades = uiState.shortTrades,
+            accountNames = uiState.investmentAccounts.toMap(),
+            onUndoSale = viewModel::undoShortSale,
+            onUndoCover = viewModel::undoShortCover,
+            onDismiss = { showShortTrades = false }
+        )
+    }
+
     if (showLotsDialog && selectedHolding != null) {
         val lotsFlow = remember(selectedHolding!!.holding.id) {
             viewModel.observeLots(selectedHolding!!.holding.id)
@@ -308,9 +345,14 @@ private fun HoldingsList(
     holdings: List<HoldingWithPrice>,
     onEdit: (HoldingWithPrice) -> Unit,
     onUpdatePrice: (HoldingWithPrice) -> Unit,
-    onUseQuotesAgain: (HoldingWithPrice) -> Unit
+    onUseQuotesAgain: (HoldingWithPrice) -> Unit,
+    shorts: List<ShortPosition> = emptyList(),
+    onUpdateShortPrice: (ShortPosition) -> Unit = {},
+    onUseShortQuotesAgain: (ShortPosition) -> Unit = {},
+    /** Opens the short trades; null when there are none (TODO 3.7). */
+    onShortTrades: (() -> Unit)? = null
 ) {
-    if (holdings.isEmpty()) {
+    if (holdings.isEmpty() && onShortTrades == null) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -330,6 +372,12 @@ private fun HoldingsList(
                     onUpdatePrice = { onUpdatePrice(holding) },
                     onUseQuotesAgain = { onUseQuotesAgain(holding) }
                 )
+            }
+            items(shorts) { short ->
+                ShortPositionItem(short, { onUpdateShortPrice(short) }, { onUseShortQuotesAgain(short) })
+            }
+            if (onShortTrades != null) item {
+                TextButton(onClick = onShortTrades, modifier = Modifier.padding(8.dp)) { Text("Short trades") }
             }
         }
     }

@@ -6,6 +6,7 @@ import com.financeapp.domain.model.Account
 import com.financeapp.domain.model.AccountDeletionSummary
 import com.financeapp.domain.model.AccountType
 import com.financeapp.domain.model.AccountWithBalance
+import com.financeapp.domain.model.Positions
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.reporting.computeNetWorth
@@ -37,12 +38,12 @@ class AccountsViewModel(
     // Net worth includes investment holdings, not just transaction balances (H8).
     val uiState: StateFlow<AccountsUiState> = combine(
         accountRepository.getAccountsWithBalances(),
-        investmentRepository?.getPortfolio() ?: flowOf(emptyList())
-    ) { accounts, holdings ->
+        investmentRepository?.getPositions() ?: flowOf(Positions(emptyList()))
+    ) { accounts, positions ->
             AccountsUiState(
                 accounts = accounts,
                 isLoading = false,
-                totalBalance = computeNetWorth(accounts, holdings)
+                totalBalance = computeNetWorth(accounts, positions.holdings, positions.shorts)
             )
         }
         .stateIn(

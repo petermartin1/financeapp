@@ -108,6 +108,32 @@ class InvestmentViewModelTest {
         assertEquals(20.0, state.portfolio.totalGainLossPercent, 1e-9)
     }
 
+    // TODO 3.7
+
+    private suspend fun trade(account: Long, id: String, action: com.financeapp.domain.model.InvestmentAction, symbol: String, shares: Double, cents: Long) =
+        investments.importInvestmentTransactions(
+            account,
+            listOf(com.financeapp.domain.model.ImportedInvestmentTransaction(id, LocalDate(2024, 1, 5), action, symbol, null, shares, cents))
+        )
+
+    @Test
+    fun `what is owed on short sales comes off the value and the cash to rebalance`() = runTest {
+        val account = database.insertAccountRow()
+        hold(account, "LONG", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        trade(account, "S1", com.financeapp.domain.model.InvestmentAction.SELL_SHORT, "GME", 10.0, 500_00)
+        trade(account, "S2", com.financeapp.domain.model.InvestmentAction.SELL_SHORT, "NOPRICE", 1.0, 70_00)
+        investments.updatePrice("GME", 40_00, System.currentTimeMillis())
+
+        val state = viewModel().awaitState { it.portfolio.shorts.size == 2 }
+
+        assertEquals(1_200_00L - 400_00 - 70_00, state.portfolio.totalMarketValue)
+        assertEquals(1_000_00L, state.portfolio.totalCostBasis)
+        assertEquals(200_00L + 100_00, state.portfolio.totalGainLoss)
+        assertEquals(20.0, state.portfolio.totalGainLossPercent, 1e-9)
+        assertEquals(listOf("LONG" to 100.0), state.assetAllocation.map { it.symbol to it.percentage })
+        assertEquals(570_00L - 470_00, state.rebalance.cashCents)
+    }
+
     @Test
     fun `a portfolio loss gives a negative gain and percentage`() = runTest {
         hold(database.insertAccountRow(), "DOWN", shares = 4.0, cost = 400_00L, price = 75_00L)

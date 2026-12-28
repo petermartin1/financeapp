@@ -247,6 +247,51 @@ object LotSales : IntIdTable("LotSale") {
     }
 }
 
+// Shares sold short (TODO 3.7), kept apart from Holdings so no holding goes below zero shares. [shares]
+// and [proceeds] are the part still open; a fully covered one stays with 0 shares so its cover can be
+// undone. Splits scale [shares]; [soldShares] and [soldProceeds] stay as they were sold.
+object ShortSales : IntIdTable("ShortSale") {
+    val accountId = reference("account_id", Accounts)
+    val symbol = varchar("symbol", 20)
+    val name = varchar("name", 255).nullable()
+    val openedDate = long("opened_date")       // calendar date
+    val shares = double("shares")
+    val proceeds = long("proceeds")            // cents, after fees
+    val soldShares = double("sold_shares")
+    val soldProceeds = long("sold_proceeds")   // cents
+    val importId = varchar("import_id", 255).nullable()
+    val cashTransactionId = integer("cash_transaction_id").nullable() // the register row, which may be gone
+    val recordedAt = long("recorded_at")
+
+    init {
+        index(false, accountId, symbol, openedDate)
+    }
+}
+
+// Realized gains that aren't the sale of a lot (TODO 3.7): a buy to cover, one row per short sale it
+// covered (kind COVER), and the part of a return of capital above a lot's cost (kind RETOFCAP).
+object OtherGains : IntIdTable("OtherGain") {
+    val accountId = reference("account_id", Accounts)
+    val symbol = varchar("symbol", 20)
+    val kind = varchar("kind", 20)             // OtherGainKind
+    val startDate = long("start_date")         // when the short was opened, or the lot bought
+    val gainDate = long("gain_date")           // when it was covered, or the payment made
+    val shares = double("shares")
+    val proceeds = long("proceeds")            // cents: from the short sale, or the excess over cost
+    val costBasis = long("cost_basis")         // cents: paid to cover (fees included), or 0
+    val sourceId = integer("source_id")        // the ShortSale or HoldingLot row; the lot may be gone
+    val groupId = integer("group_id").nullable() // its cover's or payment's first row
+    val covered = bool("covered").default(false) // as LotSales.covered
+    val dateUnknown = bool("purchase_date_unknown").default(false)
+    val importId = varchar("import_id", 255).nullable()
+    val cashTransactionId = integer("cash_transaction_id").nullable()
+    val recordedAt = long("recorded_at")
+
+    init {
+        index(false, accountId, symbol, gainDate)
+    }
+}
+
 // Security prices
 object SecurityPrices : IntIdTable("SecurityPrice") {
     val symbol = varchar("symbol", 20)
@@ -338,6 +383,8 @@ object HoldingSnapshots : IntIdTable("HoldingSnapshot") {
     val price = long("price") // in cents
     // The wash-sale adjustment included in [costBasis]; null on older rows.
     val washAdjustment = long("wash_adjustment").nullable()
+    // Set for an open short sale (TODO 3.7), whose shares, cost (what it was sold for) and value are negative.
+    val shortSaleId = integer("short_sale_id").nullable()
 }
 
 // Dividend events

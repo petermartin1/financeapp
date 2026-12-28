@@ -92,6 +92,7 @@ actual class DatabaseDriverFactory internal constructor(
                 DeletedTradeRows, // TODO 7.8
                 AppliedShareEvents, // TODO 7.13
                 IdenticalSymbols, // TODO 3.6
+                ShortSales, OtherGains, // TODO 3.7
                 WatchedFolders, ImportedFiles, ImportSources, // TODO 5.10
                 SchemaMigrations
             )
@@ -263,6 +264,15 @@ actual class DatabaseDriverFactory internal constructor(
             try {
                 // Migration: which security a deleted trade row was for (TODO 7.8).
                 exec("ALTER TABLE ${DeletedTradeRows.tableName} ADD COLUMN IF NOT EXISTS symbol VARCHAR(255)")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
+        transaction(db) {
+            try {
+                // Migration: open short sales in portfolio snapshots (TODO 3.7). Null on existing rows.
+                exec("ALTER TABLE ${HoldingSnapshots.tableName} ADD COLUMN IF NOT EXISTS short_sale_id INT")
             } catch (e: Exception) {
                 println("Warning: Migration may have already been applied: ${e.message}")
             }

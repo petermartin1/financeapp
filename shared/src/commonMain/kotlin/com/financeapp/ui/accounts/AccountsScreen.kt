@@ -154,6 +154,7 @@ private fun accountDeletionMessage(name: String, summary: AccountDeletionSummary
         counted(summary.holdings, "holding"),
         counted(summary.purchaseLots, "purchase lot"),
         counted(summary.recordedSales, "recorded sale"),
+        counted(summary.shortTrades, "short trade"),
         counted(summary.scheduledTransactions, "scheduled transaction")
     )
     if (items.isEmpty()) return "$question This cannot be undone."

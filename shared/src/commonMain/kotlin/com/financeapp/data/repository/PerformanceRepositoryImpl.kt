@@ -8,6 +8,7 @@ import com.financeapp.domain.repository.QuoteRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
@@ -50,7 +51,9 @@ class PerformanceRepositoryImpl(
         }
         // Kept so net worth history can count them at cost, as today's net worth does.
         val pricedIds = holdingsWithPrices.map { it.first.id }.toSet()
-        val unpricedCost = holdings.filter { it.id !in pricedIds }.sumOf { it.costBasis }
+        // An open short sale counts as a negative holding: its value is what is owed, its cost what it was sold for (TODO 3.7).
+        val (pricedShorts, unpricedShorts) = investmentRepository.getShortPositions().first().partition { it.currentPrice != null }
+        val unpricedCost = holdings.filter { it.id !in pricedIds }.sumOf { it.costBasis } - unpricedShorts.sumOf { it.proceeds }
 
         var totalValue = 0L
         var totalCostBasis = 0L
@@ -84,6 +87,21 @@ class PerformanceRepositoryImpl(
                     it[HoldingSnapshots.marketValue] = marketValue
                     it[price] = currentPrice
                     it[HoldingSnapshots.washAdjustment] = washAdjustment
+                }
+            }
+
+            for (position in pricedShorts) for (short in position.shortSales) {
+                val owed = kotlin.math.round(short.shares * position.currentPrice!!).toLong()
+                totalValue -= owed
+                totalCostBasis -= short.proceeds
+                HoldingSnapshots.insert {
+                    it[portfolioSnapshotId] = snapshotId
+                    it[shortSaleId] = short.id.toInt()
+                    it[symbol] = short.symbol
+                    it[shares] = -short.shares
+                    it[costBasis] = -short.proceeds
+                    it[marketValue] = -owed
+                    it[price] = position.currentPrice
                 }
             }
 
@@ -175,7 +193,7 @@ class PerformanceRepositoryImpl(
     override suspend fun getHoldingSnapshotsForDate(date: Long): List<HoldingSnapshot> = withContext(Dispatchers.IO) {
         transaction(database) {
             (HoldingSnapshots innerJoin PortfolioSnapshots)
-                .selectAll().where { PortfolioSnapshots.date eq date }
+                .selectAll().where { (PortfolioSnapshots.date eq date) and HoldingSnapshots.shortSaleId.isNull() }
                 .map { row ->
                     val costBasis = row[HoldingSnapshots.costBasis]
                     val marketValue = row[HoldingSnapshots.marketValue]
@@ -215,17 +233,17 @@ class PerformanceRepositoryImpl(
             val startSnapshot = snapshots.first()
             val endSnapshot = snapshots.last()
 
-            // Each holding's position in each snapshot, keyed by holding id.
+            // Each holding's position in each snapshot, keyed by holding id, and each open short sale's by its id negated.
             val holdingsBySnapshot: Map<Long, Map<Long, Position>> = HoldingSnapshots
                 .selectAll()
                 .where {
                     (HoldingSnapshots.portfolioSnapshotId inList snapshots.map { it.id.toInt() }) and
-                        HoldingSnapshots.holdingId.isNotNull()
+                        (HoldingSnapshots.holdingId.isNotNull() or HoldingSnapshots.shortSaleId.isNotNull())
                 }
                 .groupBy { it[HoldingSnapshots.portfolioSnapshotId].value.toLong() }
                 .mapValues { (_, rows) ->
                     rows.associate {
-                        it[HoldingSnapshots.holdingId]!!.value.toLong() to Position(
+                        (it[HoldingSnapshots.holdingId]?.value?.toLong() ?: -it[HoldingSnapshots.shortSaleId]!!.toLong()) to Position(
                             shares = it[HoldingSnapshots.shares],
                             value = it[HoldingSnapshots.marketValue],
                             cost = it[HoldingSnapshots.costBasis] - (it[HoldingSnapshots.washAdjustment] ?: 0L),
@@ -234,6 +252,8 @@ class PerformanceRepositoryImpl(
                     }
                 }
             val sales = recordedSales(startSnapshot.date, endSnapshot.date)
+            // A short sale no longer in a snapshot was covered, unless it was undone.
+            val shortIds = ShortSales.select(ShortSales.id).map { -it[ShortSales.id].value.toLong() }.toSet()
 
             // Each snapshot-to-snapshot period's market gain (cents) and the value it was earned on.
             // Only holdings present at both ends count: a position entered or deleted between
@@ -242,14 +262,17 @@ class PerformanceRepositoryImpl(
             // rows (older data) fall back to the portfolio totals.
             val periods = snapshots.zipWithNext { a, b ->
                 val before = holdingsBySnapshot[a.id]
-                val after = holdingsBySnapshot[b.id]
+                val coveredSince = before.orEmpty().keys.filter { it in shortIds && it !in holdingsBySnapshot[b.id].orEmpty() }
+                    .associateWith { Position(shares = 0.0, value = 0L, cost = 0L, price = 0L) }
+                val after = if (coveredSince.isEmpty()) holdingsBySnapshot[b.id] else holdingsBySnapshot[b.id].orEmpty() + coveredSince
                 if (before != null && after != null) {
                     val common = before.keys intersect after.keys
                     val gain = common.sumOf { id ->
                         val sold = sales[id].orEmpty().filter { it.recordedAt > a.date && it.recordedAt <= b.date }
                         marketGain(before.getValue(id), after.getValue(id), sold)
                     }
-                    gain to common.sumOf { before.getValue(it).value }
+                    // A short earns on what it owes, so it adds to the base rather than shrinking it.
+                    gain to common.sumOf { kotlin.math.abs(before.getValue(it).value) }
                 } else {
                     val costChange = b.totalCostBasis - a.totalCostBasis
                     // Cost that left took its share of the value with it, not just what was paid.
@@ -321,8 +344,26 @@ class PerformanceRepositoryImpl(
                 val id = holdingIds[row[LotSales.accountId].value to row[LotSales.symbol]] ?: return@mapNotNull null
                 id to RecordedSale(row[LotSales.recordedAt]!!, row[LotSales.shares], row[LotSales.costBasis], row[LotSales.proceeds])
             }
+            .plus(recordedCovers(from, to))
+            .plus(returnsAboveCost(from, to, holdingIds))
             .groupBy({ it.first }, { it.second })
     }
+
+    /** Covers entered after [from] and up to [to], as sales of the negative position of the short sale they covered. */
+    private fun recordedCovers(from: Long, to: Long): List<Pair<Long, RecordedSale>> = OtherGains.selectAll()
+        .where { (OtherGains.kind eq OtherGainKind.COVER.name) and (OtherGains.recordedAt greater from) and (OtherGains.recordedAt lessEq to) }
+        .map {
+            -it[OtherGains.sourceId].toLong() to
+                RecordedSale(it[OtherGains.recordedAt], -it[OtherGains.shares], -it[OtherGains.proceeds], -it[OtherGains.costBasis])
+        }
+
+    /** What returns of capital paid above cost: money the holding brought in without lowering its shares or cost. */
+    private fun returnsAboveCost(from: Long, to: Long, holdingIds: Map<Pair<Int, String>, Long>): List<Pair<Long, RecordedSale>> = OtherGains.selectAll()
+        .where { (OtherGains.kind eq OtherGainKind.RETOFCAP.name) and (OtherGains.recordedAt greater from) and (OtherGains.recordedAt lessEq to) }
+        .mapNotNull {
+            val id = holdingIds[it[OtherGains.accountId].value to it[OtherGains.symbol]] ?: return@mapNotNull null
+            id to RecordedSale(it[OtherGains.recordedAt], shares = 0.0, cost = 0L, proceeds = it[OtherGains.proceeds])
+        }
 
     /**
      * What the market did to a holding between two snapshots, in cents: the change in value, plus the
@@ -451,17 +492,27 @@ class PerformanceRepositoryImpl(
         val wash = investmentRepository.getHoldingWashAdjustments()
         val holdingPerformances = holdings.map { calculateHoldingPerformance(it, totalPortfolioValue, wash[it.id] ?: 0L) }
 
-        val totalValue = holdingPerformances.sumOf { it.currentValue }
+        // What is owed on short sales comes off, and a falling price is their gain (TODO 3.7).
+        val shorts = investmentRepository.getShortPositions().first().filter { it.currentPrice != null }
+        val owed = shorts.sumOf { it.marketValue ?: 0L }
+        val soldShortFor = shorts.sumOf { it.proceeds }
+        val shortDayChange = shorts.sumOf { short ->
+            val previous = previousCloseFor(short.symbol, investmentRepository.getLatestPrice(short.symbol)) ?: short.currentPrice!!
+            kotlin.math.round(short.shares * (previous - short.currentPrice!!)).toLong()
+        }
+
+        val totalValue = holdingPerformances.sumOf { it.currentValue } - owed
         val totalCostBasis = holdingPerformances.sumOf { it.costBasis }
-        val totalGainLoss = totalValue - totalCostBasis
-        val totalGainLossPercent = if (totalCostBasis > 0) {
-            (totalGainLoss.toDouble() / totalCostBasis.toDouble()) * 100.0
+        val totalGainLoss = totalValue - totalCostBasis + soldShortFor
+        val totalGainLossPercent = if (totalCostBasis + soldShortFor > 0) {
+            (totalGainLoss.toDouble() / (totalCostBasis + soldShortFor).toDouble()) * 100.0
         } else {
             0.0
         }
 
-        val dayChange = holdingPerformances.sumOf { it.dayChange }
-        val previousValue = totalValue - dayChange
+        val dayChange = holdingPerformances.sumOf { it.dayChange } + shortDayChange
+        // Measured against everything that moved, held or owed.
+        val previousValue = totalValue + 2 * owed - (dayChange - 2 * shortDayChange)
         val dayChangePercent = if (previousValue > 0) {
             (dayChange.toDouble() / previousValue.toDouble()) * 100.0
         } else {

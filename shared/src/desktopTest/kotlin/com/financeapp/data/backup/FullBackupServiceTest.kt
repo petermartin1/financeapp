@@ -115,6 +115,31 @@ class FullBackupServiceTest {
     }
 
     @Test
+    fun `short sales and covers are in the backup and come back on restore`() = runTest { // TODO 3.7
+        val db = open(setUpVault("pw"))
+        db.addAccount("Brokerage")
+        val investments = com.financeapp.data.repository.InvestmentRepositoryImpl(db)
+        fun trade(id: String, day: Int, action: com.financeapp.domain.model.InvestmentAction, shares: Double, cents: Long) =
+            com.financeapp.domain.model.ImportedInvestmentTransaction(id, kotlinx.datetime.LocalDate(2024, 1, day), action, "GME", null, shares, cents)
+        investments.importInvestmentTransactions(
+            1, listOf(
+                trade("S", 5, com.financeapp.domain.model.InvestmentAction.SELL_SHORT, 10.0, 500_00),
+                trade("C", 8, com.financeapp.domain.model.InvestmentAction.BUY_TO_COVER, 4.0, 160_00)
+            )
+        )
+        val trades = investments.getShortTrades()
+        val backup = File(root, "shorts.fabackup")
+        FullBackupService(db, dataDir).createBackup(backup)
+        investments.undoShortCover(trades.covers.single().id)
+
+        FullBackupService(db, dataDir).stageRestore(backup, "pw".toCharArray())
+        assertTrue(PendingRestore.apply(dataDir))
+
+        val restored = com.financeapp.data.repository.InvestmentRepositoryImpl(open(assertNotNull(unlock("pw"))))
+        assertEquals(trades, restored.getShortTrades())
+    }
+
+    @Test
     fun `a wrong password stages nothing`() = runTest {
         val db = open(setUpVault("right"))
         val backup = File(root, "b.fabackup")

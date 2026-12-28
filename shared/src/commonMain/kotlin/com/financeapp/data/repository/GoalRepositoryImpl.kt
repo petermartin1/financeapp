@@ -5,6 +5,7 @@ import com.financeapp.db.schema.SavingsGoals
 import com.financeapp.db.schema.Transactions
 import com.financeapp.domain.goals.GoalProgressCalculator
 import com.financeapp.domain.model.GoalWithProgress
+import com.financeapp.domain.model.Positions
 import com.financeapp.domain.model.SavingsGoal
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.GoalRepository
@@ -49,8 +50,8 @@ class GoalRepositoryImpl(
         combine(
             goalsChanged,
             accountRepository.getAccountsWithBalances(),
-            investmentRepository?.getPortfolio() ?: flowOf(emptyList())
-        ) { _, accountsWithBalances, holdings ->
+            investmentRepository?.getPositions() ?: flowOf(Positions(emptyList()))
+        ) { _, accountsWithBalances, positions ->
             val now = nowMs()
             val timeZone = TimeZone.currentSystemDefault()
             val today = Instant.fromEpochMilliseconds(now).toLocalDateTime(timeZone).date
@@ -77,7 +78,7 @@ class GoalRepositoryImpl(
                     goal = goal,
                     progress = GoalProgressCalculator.calculate(
                         targetCents = goal.targetAmountCents,
-                        balanceCents = linked?.let { computeNetWorth(listOf(it), holdings) },
+                        balanceCents = linked?.let { computeNetWorth(listOf(it), positions.holdings, positions.shorts) },
                         createdAtMs = goal.createdAtMs,
                         deadlineMs = goal.deadlineMs,
                         nowMs = now,
@@ -180,7 +181,7 @@ class GoalRepositoryImpl(
     }
 
     private companion object {
-        val INVESTMENT_CASH_TYPES = listOf("BUY", "SELL", "INCOME", "RETOFCAP")
+        val INVESTMENT_CASH_TYPES = listOf("BUY", "SELL", "SHORT", "COVER", "INCOME", "RETOFCAP")
     }
 
     private fun validate(name: String, targetAmountCents: Long) {

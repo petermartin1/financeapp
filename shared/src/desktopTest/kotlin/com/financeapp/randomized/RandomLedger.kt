@@ -29,15 +29,6 @@ import kotlin.math.floor
 import kotlin.random.Random
 import kotlin.time.Instant
 
-/**
- * Problems these sequences have found that are still open (TODO.md, 7.11). Steps steer around them, or every
- * run would stop there and hide anything new. Delete an entry when its problem is fixed.
- */
-internal enum class KnownIssue {
-    /** Undoing a sale after renaming the holding puts the shares in a new holding under the old symbol (7.11). */
-    UNDO_AFTER_RENAME
-}
-
 /** A rule was broken. [message] starts with the rule's name and a colon. */
 internal class BrokenRule(message: String) : Exception(message)
 
@@ -50,7 +41,7 @@ internal class BrokenRule(message: String) : Exception(message)
  *
  * Step [i] draws only on (seed, i), so steps can be left out to find the few that cause a failure.
  */
-internal class RandomLedger(private val seed: Long, private val avoid: Set<KnownIssue> = KnownIssue.entries.toSet()) {
+internal class RandomLedger(private val seed: Long) {
     private val db = createTestDatabase()
     private val stack = ImportTestStack(db, Dispatchers.Unconfined)
     private val loans = LoanRepositoryImpl(db, Dispatchers.Unconfined)
@@ -128,6 +119,7 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         Kind("delete lot", 1, ::deleteLot),
         Kind("sell", 8, ::sell),
         Kind("undo sale", 5, ::undoSale),
+        Kind("undo short trade", 5, ::undoShortTrade),
         Kind("rename holding", 1, ::renameHolding),
         Kind("delete holding", 1, ::deleteHolding),
         Kind("import broker file", 10, ::importBroker),
@@ -200,7 +192,10 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         holdings.values.associate { (it.accountId to it.symbol) to (it.shares to it.cost) }
 
     /** Only the given (account, symbol) positions changed, by the given shares and cents of cost. */
-    private fun expectHoldings(before: LedgerSnapshot, after: LedgerSnapshot, changes: Map<Pair<Long, String>, Pair<Double, Long>> = emptyMap()) {
+    private fun expectHoldings(
+        before: LedgerSnapshot, after: LedgerSnapshot, changes: Map<Pair<Long, String>, Pair<Double, Long>> = emptyMap(), shortsToo: Boolean = true
+    ) {
+        if (shortsToo && (before.shorts != after.shorts || before.gains != after.gains)) fail("SHORTS_MOVED", "short sales or gains changed")
         val was = before.held()
         val now = after.held()
         for (key in was.keys + now.keys + changes.keys) {
@@ -553,7 +548,11 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         investments.updateHoldingLot(lot.copy(shares = shares, costBasis = cost, acquiredDate = day(), dateUnknown = false))
         val after = db.ledgerSnapshot()
         expectRows(before, after)
-        expectHoldings(before, after, mapOf((h.accountId to h.symbol) to (shares - lot.shares to cost - lot.costBasis)))
+        expectHoldings(before, after, mapOf((h.accountId to h.symbol) to (shares - lot.shares to cost - lot.costBasis)), shortsToo = false)
+        // The date entered for a lot also dates the gains on it.
+        if (before.shorts != after.shorts || before.gains != after.gains.mapValues { (id, g) -> if (g.isCover) g else g.copy(start = before.gains.getValue(id).start) }) {
+            fail("SHORTS_MOVED", "editing a lot changed more than its gains' purchase date")
+        }
         return true
     }
 
@@ -614,16 +613,70 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         return true
     }
 
+    /** Today's shares per share of [symbol] on [date] (stored form), by the splits entered. */
+    private fun splitFactor(account: Long, symbol: String, date: Long) = splitsIn
+        .filter { (a, split) -> a == account && split.symbol == symbol && split.date.toStoredMillis() > date }
+        .fold(1.0) { n, (_, split) -> n * split.splitRatio!! }
+
+    private suspend fun undoShortTrade(): Boolean? {
+        val before = db.ledgerSnapshot()
+        val cover = if (rng.nextInt(3) > 0) before.gains.values.filter { it.isCover }.pick() else null
+        if (cover == null) {
+            val short = before.shorts.values.pick() ?: return null
+            say("$short")
+            val allowed = before.gains.values.none { it.isCover && it.sourceId == short.id } && canGo(before, short.cashId)
+            if (attempt { investments.undoShortSale(short.id) } != allowed) fail("SHORT_UNDO_ALLOWED", "should be ${if (allowed) "allowed" else "refused"}")
+            if (!allowed) return false
+            val after = db.ledgerSnapshot()
+            tradesIn -= short.accountId to short.importId!!
+            expectRows(before, after, removed = setOfNotNull(short.cashId?.takeIf { it in before.txns }))
+            expectHoldings(before, after, shortsToo = false)
+            if (after.shorts != before.shorts - short.id || after.gains != before.gains) fail("SHORT_UNDO", "changed more than the short sale")
+            return true
+        }
+        say("$cover")
+        val rows = before.gains.values.filter { it.isCover && it.groupId == cover.groupId }
+        val later = before.gains.values.any {
+            it.isCover && it.accountId == cover.accountId && it.symbol == cover.symbol && it.groupId != cover.groupId &&
+                (it.date > cover.date || (it.date == cover.date && it.id > cover.id))
+        }
+        val allowed = !later && canGo(before, cover.cashId)
+        if (attempt { investments.undoShortCover(cover.id) } != allowed) fail("COVER_UNDO_ALLOWED", "should be ${if (allowed) "allowed" else "refused"}")
+        if (!allowed) return false
+        val after = db.ledgerSnapshot()
+        tradesIn -= cover.accountId to cover.importId!!
+        expectRows(before, after, removed = setOfNotNull(cover.cashId?.takeIf { it in before.txns }))
+        expectHoldings(before, after, shortsToo = false)
+        if (after.gains != before.gains - rows.map { it.id }.toSet()) fail("COVER_UNDO", "removed other gains")
+        val factor = splitFactor(cover.accountId, cover.symbol, cover.date)
+        for ((id, short) in before.shorts) {
+            val back = rows.filter { it.sourceId == id }
+            val now = after.shorts[id] ?: fail("COVER_UNDO", "short sale $id is gone")
+            if (!sameShares(now.shares, short.shares + back.sumOf { it.shares } * factor) || now.proceeds != short.proceeds + back.sumOf { it.proceeds }) {
+                fail("COVER_UNDO", "$short became $now after giving back $back")
+            }
+        }
+        return true
+    }
+
+    /** A trade's register row lets it be undone: gone already, or neither reconciled nor half of a transfer. */
+    private fun canGo(s: LedgerSnapshot, cashId: Long?) = s.txns[cashId]?.let { !it.isReconciled && it.transferId == null } ?: true
+
     private suspend fun renameHolding(): Boolean? {
         val before = db.ledgerSnapshot()
         val h = before.holdings.values.pick() ?: return null
-        if (KnownIssue.UNDO_AFTER_RENAME in avoid && before.sales.values.any { it.accountId == h.accountId && it.symbol == h.symbol }) return null
         val to = "NEW${++counter}"
         say("${h.symbol} to $to")
         investments.updateHolding(investments.getHoldingById(h.id)!!.copy(symbol = to))
         val after = db.ledgerSnapshot()
         expectRows(before, after)
         if (after.holdings - h.id != before.holdings - h.id || after.holdings[h.id] != h.copy(symbol = to)) fail("RENAME", "changed more than the symbol")
+        fun moves(account: Long, symbol: String) = account == h.accountId && symbol == h.symbol
+        if (after.shorts != before.shorts.mapValues { (_, r) -> if (moves(r.accountId, r.symbol)) r.copy(symbol = to) else r } ||
+            after.gains != before.gains.mapValues { (_, r) -> if (moves(r.accountId, r.symbol)) r.copy(symbol = to) else r }
+        ) fail("RENAME", "its short sales and gains should follow the symbol, and no others")
+        // Its splits are the renamed holding's now, so older shares of the old symbol imported later aren't converted by them.
+        splitsIn.replaceAll { (account, split) -> account to if (account == h.accountId && split.symbol == h.symbol) split.copy(symbol = to) else split }
         return true
     }
 
@@ -644,16 +697,21 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         val action = listOf(
             InvestmentAction.BUY, InvestmentAction.BUY, InvestmentAction.SELL, InvestmentAction.SELL, InvestmentAction.INCOME,
             InvestmentAction.REINVEST, InvestmentAction.CASH, InvestmentAction.SPLIT, InvestmentAction.RETURN_OF_CAPITAL,
-            InvestmentAction.SHARES_IN, InvestmentAction.SHARES_OUT, InvestmentAction.JOURNAL
+            InvestmentAction.SHARES_IN, InvestmentAction.SHARES_OUT, InvestmentAction.JOURNAL,
+            InvestmentAction.SELL_SHORT, InvestmentAction.SELL_SHORT, InvestmentAction.BUY_TO_COVER, InvestmentAction.BUY_TO_COVER
         ).random(rng)
         val symbol = SYMBOLS.random(rng)
+        // Covers are mostly of what is owed, all of it or a part.
+        val owed = db.ledgerSnapshot().shorts.values.filter { it.accountId == accountId && it.symbol == symbol }.sumOf { it.shares }
+        val covered = if (action != InvestmentAction.BUY_TO_COVER || owed <= 0.0) null
+        else when (rng.nextInt(4)) { 0 -> owed; 1 -> owed / 3; 2 -> owed * rng.nextInt(1, 100) / 100; else -> null }
         val ratio = if (action == InvestmentAction.SPLIT) listOf(2.0, 3.0, 1.5, 0.5, 0.1).random(rng) else null
         // Some splits pay cash for the fraction of a share left over.
         val held = db.ledgerSnapshot().held()[accountId to symbol]?.first ?: 0.0
         val whole = if (ratio != null && rng.nextBoolean()) floor(held * ratio) else 0.0
         return ImportedInvestmentTransaction(
             fitId = "T${++counter}-$step", date = date(), action = action, symbol = symbol, securityName = null,
-            shares = if (ratio != null) whole else shareCount(),
+            shares = if (ratio != null) whole else covered ?: shareCount(),
             amount = when (action) {
                 InvestmentAction.SPLIT -> if (whole > 0.0) cents() else 0L
                 InvestmentAction.JOURNAL -> 0L
@@ -676,17 +734,22 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
 
         fun LedgerSnapshot.has(fitId: String) = txns.values.any { it.accountId == a.id && it.importId == fitId }
         // A holding deleted along with its rows is forgotten, so the file may build it again.
-        val forgotten = all.filter { r -> !before.has(r.fitId) && before.holdings.values.none { it.accountId == a.id && it.symbol == r.symbol } }
+        // Short trades stay recorded, and so do splits of a symbol that was sold short.
+        fun shorted(symbol: String?) = before.shorts.values.any { it.accountId == a.id && it.symbol == symbol }
+        val forgotten = all.filter { r ->
+            !before.has(r.fitId) && before.holdings.values.none { it.accountId == a.id && it.symbol == r.symbol } && r.action !in SHORT_TRADES &&
+                !(r.action == InvestmentAction.SPLIT && shorted(r.symbol) && splitsIn.any { (account, split) -> account == a.id && split.fitId == r.fitId && split.symbol == r.symbol })
+        }
         splitsIn.removeAll { (account, split) -> account == a.id && forgotten.any { it.fitId == split.fitId } }
         forgotten.filter { r -> before.sales.values.none { sold[it.id]?.cashImportId == r.fitId } }.forEach { tradesIn -= a.id to it.fitId }
         val applied = file.filter { !before.has(it.fitId) && after.has(it.fitId) }
-        applied.firstOrNull { r -> (a.id to r.fitId) in tradesIn && before.holdings.values.any { it.accountId == a.id && it.symbol == r.symbol } }
+        applied.firstOrNull { r -> (a.id to r.fitId) in tradesIn && (r.action in SHORT_TRADES || before.holdings.values.any { it.accountId == a.id && it.symbol == r.symbol }) }
             ?.let { fail("TRADE_APPLIED_TWICE", "$it was already in the ledger") }
         tradesIn += applied.filter { it.action !in NO_SHARES }.map { a.id to it.fitId }
         if (applied.size != summary.imported) fail("IMPORT_SUMMARY", "${applied.size} rows applied, summary says ${summary.imported}")
         val cash = applied.flatMap { r ->
             when (r.action) {
-                InvestmentAction.BUY -> listOf(-r.amount)
+                InvestmentAction.BUY, InvestmentAction.BUY_TO_COVER -> listOf(-r.amount)
                 InvestmentAction.REINVEST -> listOf(r.amount, -r.amount)
                 InvestmentAction.SPLIT -> listOf(0L) + listOf(r.amount).filter { it != 0L }
                 InvestmentAction.JOURNAL, InvestmentAction.SHARES_IN, InvestmentAction.SHARES_OUT -> listOf(0L)
@@ -722,10 +785,17 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
                     InvestmentAction.BUY, InvestmentAction.REINVEST, InvestmentAction.SHARES_IN -> it.amount
                     InvestmentAction.RETURN_OF_CAPITAL -> -it.amount
                     else -> 0L
-                } } - sales.filter { it.symbol == symbol }.sumOf { it.cost }
+                } } - sales.filter { it.symbol == symbol }.sumOf { it.cost } +
+                    // What a return of capital paid above a lot's cost is a gain, not a cut.
+                    (after.gains - before.gains.keys).values.filter { !it.isCover && it.accountId == a.id && it.symbol == symbol }.sumOf { it.proceeds }
                 val change = (now[key]?.second ?: 0L) - (was[key]?.second ?: 0L)
                 if (change != cost) fail("IMPORT_COST", "$symbol cost changed by $change, expected $cost")
             }
+        }
+
+        for (symbol in SYMBOLS) expectShorts(a.id, symbol, applied.filter { it.symbol == symbol }, before, after)
+        if (after.shorts.filterValues { it.accountId != a.id || it.symbol !in SYMBOLS } != before.shorts.filterValues { it.accountId != a.id || it.symbol !in SYMBOLS }) {
+            fail("SHORTS_MOVED", "the import changed other short sales")
         }
 
         splitsIn += applied.filter { it.action == InvestmentAction.SPLIT }.map { a.id to it }
@@ -735,7 +805,31 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
         return true
     }
 
+    /** What is owed on [symbol] after the [applied] rows, worked out here; an import that also splits it is only checked when it has no short trades. */
+    private fun expectShorts(account: Long, symbol: String, applied: List<ImportedInvestmentTransaction>, before: LedgerSnapshot, after: LedgerSnapshot) {
+        fun LedgerSnapshot.open() = shorts.values.filter { it.accountId == account && it.symbol == symbol }
+        val trades = applied.filter { it.action in SHORT_TRADES }
+        val splits = applied.filter { it.action == InvestmentAction.SPLIT }
+        val sold = trades.filter { it.action == InvestmentAction.SELL_SHORT }.sumOf { it.amount }
+        val newCovers = (after.gains - before.gains.keys).values.filter { it.isCover && it.accountId == account && it.symbol == symbol }
+        val paid = trades.filter { it.action == InvestmentAction.BUY_TO_COVER }.sumOf { it.amount }
+        if (newCovers.sumOf { it.cost } != paid) fail("COVER_COST", "$symbol covers cost ${newCovers.sumOf { it.cost }}, the file says $paid")
+        val proceeds = before.open().sumOf { it.proceeds } + sold - newCovers.sumOf { it.proceeds }
+        if (after.open().sumOf { it.proceeds } != proceeds) fail("SHORT_PROCEEDS", "$symbol has ${after.open().sumOf { it.proceeds }} open, expected $proceeds")
+        val owed = when {
+            splits.isEmpty() -> before.open().sumOf { it.shares } + trades.sumOf {
+                it.shares * splitFactor(account, symbol, it.date.toStoredMillis()) * (if (it.action == InvestmentAction.SELL_SHORT) 1 else -1)
+            }
+            trades.isEmpty() -> before.open().sumOf { short ->
+                splits.filter { it.date.toStoredMillis() > short.opened }.fold(short.shares) { n, split -> n * split.splitRatio!! }
+            }
+            else -> return
+        }
+        if (!sameShares(after.open().sumOf { it.shares }, owed)) fail("SHORT_SHARES", "${after.open().sumOf { it.shares }} $symbol are owed, expected $owed")
+    }
+
     private companion object {
+        val SHORT_TRADES = setOf(InvestmentAction.SELL_SHORT, InvestmentAction.BUY_TO_COVER)
         val NO_SHARES = setOf(InvestmentAction.INCOME, InvestmentAction.CASH, InvestmentAction.JOURNAL)
         val SYMBOLS = listOf("AAA", "BBB", "CCC")
         val PAYEES = listOf("Grocer", "Landlord", "Power Co", "Cafe")

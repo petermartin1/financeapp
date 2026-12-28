@@ -56,7 +56,7 @@ class OfxParser {
      * Parses every brokerage statement (INVSTMTRS) in the file (TODO 3.3): buys, sells, income,
      * reinvestments and cash rows, with securities named by the ticker from the file's SECLIST
      * (the CUSIP when it has none), plus splits, returns of capital, transfers in kind, expenses,
-     * margin interest and journal rows (TODO 3.7). Options and short sales are counted as skipped. A file with no brokerage statement yields an empty list.
+     * margin interest, journal rows, short sales and covers (TODO 3.7). Options are counted as skipped. A file with no brokerage statement yields an empty list.
      */
     fun parseInvestmentStatements(content: String): Result<List<InvestmentStatement>> {
         if (!content.contains("<INVSTMTRS>", ignoreCase = true)) return Result.success(emptyList())
@@ -115,16 +115,14 @@ class OfxParser {
             val name = extractTag(block, "NAME")?.ifEmpty { null } ?: extractTag(block, "MEMO")?.ifEmpty { null }
             return ImportedInvestmentTransaction(fitId, date, InvestmentAction.CASH, null, null, 0.0, amount, memo = name)
         }
-        // Short positions can't be held (a holding never has fewer than zero shares), so a short
-        // sale or a buy to cover it is skipped rather than read as an ordinary sale or buy.
-        if (extractTag(block, "SELLTYPE").equals("SELLSHORT", ignoreCase = true)) return null
-        if (extractTag(block, "BUYTYPE").equals("BUYTOCOVER", ignoreCase = true)) return null
         if (kind == "INVEXPENSE" || kind == "MARGININTEREST" || kind == "JRNLFUND" || kind == "JRNLSEC") {
             return parseCashOrJournal(kind, block, securities)
         }
         val action = when {
             // Options (contracts, not shares) aren't supported yet: skipped rather than read as share trades.
             kind == "BUYOPT" || kind == "SELLOPT" || kind == "CLOSUREOPT" -> return null
+            extractTag(block, "SELLTYPE").equals("SELLSHORT", ignoreCase = true) -> InvestmentAction.SELL_SHORT
+            extractTag(block, "BUYTYPE").equals("BUYTOCOVER", ignoreCase = true) -> InvestmentAction.BUY_TO_COVER
             kind.startsWith("BUY") -> InvestmentAction.BUY
             kind.startsWith("SELL") -> InvestmentAction.SELL
             kind == "INCOME" -> InvestmentAction.INCOME
@@ -159,7 +157,7 @@ class OfxParser {
         val total = parseAmount(extractTag(block, "TOTAL") ?: return null) ?: return null
         val needsShares = action != InvestmentAction.INCOME
         val shares = if (needsShares) {
-            val units = extractTag(block, "UNITS")?.toDoubleOrNull()?.let { kotlin.math.abs(it) } ?: return null
+            val units = extractTag(block, "UNITS")?.let(AmountParser::parseShares)?.let { kotlin.math.abs(it) } ?: return null
             if (units <= 0.0 || symbol == null) return null
             units
         } else 0.0
@@ -222,7 +220,7 @@ class OfxParser {
      * usable ratio is given.
      */
     private fun parseSplit(block: String): Triple<Double, Double, Long>? {
-        fun number(tag: String) = extractTag(block, tag)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        fun number(tag: String) = extractTag(block, tag)?.let(AmountParser::parseShares)
         val numerator = number("NUMERATOR")
         val denominator = number("DENOMINATOR")
         val oldUnits = number("OLDUNITS")
@@ -244,6 +242,8 @@ class OfxParser {
     private fun parseTransfer(
         block: String, fitId: String, date: LocalDate, symbol: String, name: String?, memo: String?
     ): ImportedInvestmentTransaction? {
+        // A short position moved between brokers: the file doesn't give what it was sold for.
+        if (extractTag(block, "POSTYPE").equals("SHORT", ignoreCase = true)) return null
         val units = extractTag(block, "UNITS")?.let(AmountParser::parseDecimal)?.abs()?.takeIf { it.signum() > 0 } ?: return null
         return when (extractTag(block, "TFERACTION")?.uppercase()) {
             "IN" -> {

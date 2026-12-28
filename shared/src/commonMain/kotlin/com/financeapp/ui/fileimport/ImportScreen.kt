@@ -464,6 +464,8 @@ private fun InvestmentPreviewItem(row: ImportedInvestmentTransaction) {
     val title = when (row.action) {
         InvestmentAction.BUY -> "Buy $shares ${row.symbol}"
         InvestmentAction.SELL -> "Sell $shares ${row.symbol}"
+        InvestmentAction.SELL_SHORT -> "Sell short $shares ${row.symbol}"
+        InvestmentAction.BUY_TO_COVER -> "Buy to cover $shares ${row.symbol}"
         InvestmentAction.REINVEST -> "Reinvest $shares ${row.symbol}"
         InvestmentAction.INCOME -> listOfNotNull(
             when (row.incomeType?.uppercase()) {
@@ -483,7 +485,7 @@ private fun InvestmentPreviewItem(row: ImportedInvestmentTransaction) {
     }
     // The change to the account's cash: a reinvestment's income buys the shares, so it nets to zero.
     val cash = when (row.action) {
-        InvestmentAction.BUY -> -row.amount
+        InvestmentAction.BUY, InvestmentAction.BUY_TO_COVER -> -row.amount
         InvestmentAction.REINVEST, InvestmentAction.SHARES_IN, InvestmentAction.SHARES_OUT, InvestmentAction.JOURNAL -> 0L
         else -> row.amount
     }

@@ -118,6 +118,33 @@ class ReportsScreenCapitalGainsUiTest {
         waitForText("No sales in this period", substring = true)
     }
 
+    // TODO 3.7
+
+    @Test
+    fun `a covered short sale is listed even when nothing else was sold, and its box can be changed`() {
+        val day = LocalDate(2026, 6, 1)
+        runBlocking {
+            val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+            fun trade(id: String, action: com.financeapp.domain.model.InvestmentAction, cents: Long, date: LocalDate) =
+                com.financeapp.domain.model.ImportedInvestmentTransaction(id, date, action, "GME", null, 10.0, cents)
+            investments.importInvestmentTransactions(
+                brokerage,
+                listOf(
+                    trade("S", com.financeapp.domain.model.InvestmentAction.SELL_SHORT, 500_00, LocalDate(2026, 5, 20)),
+                    trade("C", com.financeapp.domain.model.InvestmentAction.BUY_TO_COVER, 400_00, day)
+                )
+            )
+        }
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("Sold short 2026-05-20 · Covered 2026-06-01 · Short-term · Brokerage")
+        compose.onNodeWithText("Form 8949 box B").assertExists()
+        compose.onNodeWithText("Basis reported to the IRS").performClick()
+        waitForText("Form 8949 box A")
+    }
+
     // TODO 0.44b
 
     @Test

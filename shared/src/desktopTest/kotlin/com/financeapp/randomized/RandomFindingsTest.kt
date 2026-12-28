@@ -327,7 +327,8 @@ class RandomFindingsTest {
         for (after in listOf(InvestmentAction.SELL, InvestmentAction.SHARES_OUT)) {
             val broker = account("Broker $after")
             val file = arrayOf(
-                row("T1", 2, InvestmentAction.BUY, 10.0, 10), row("T2", 3, InvestmentAction.BUY, 10.0, 5_000),
+                // Refused at first because of the lot with no cost, then because of the shares gone since.
+                row("T1", 2, InvestmentAction.BUY, 10.0, 0), row("T2", 3, InvestmentAction.BUY, 10.0, 5_000),
                 row("T3", 5, InvestmentAction.RETURN_OF_CAPITAL, 0.0, 100), row("T4", 9, after, 10.0, 900)
             )
             assertEquals(1, import(broker, *file).getOrThrow().notApplied.size)

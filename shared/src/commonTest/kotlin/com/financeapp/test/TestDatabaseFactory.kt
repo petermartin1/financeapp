@@ -62,6 +62,7 @@ fun createTestDatabase(): Database {
             DeletedTradeRows,
             AppliedShareEvents,
             IdenticalSymbols,
+            ShortSales, OtherGains,
             WatchedFolders, ImportedFiles, ImportSources,
             SchemaMigrations   // as in production (DatabaseDriverFactory)
         )
@@ -81,6 +82,7 @@ fun Database.clearAllTables() {
         // Drop tables in reverse order to handle foreign key constraints
         SchemaUtils.drop(
             WatchedFolders, ImportedFiles, ImportSources,
+            ShortSales, OtherGains,
             AppliedShareEvents,
             IdenticalSymbols,
             DeletedTradeRows,
@@ -161,6 +163,7 @@ fun Database.clearAllTables() {
             DeletedTradeRows,
             AppliedShareEvents,
             IdenticalSymbols,
+            ShortSales, OtherGains,
             WatchedFolders, ImportedFiles, ImportSources
         )
     }

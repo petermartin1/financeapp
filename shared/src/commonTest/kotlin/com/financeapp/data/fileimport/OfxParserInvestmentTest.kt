@@ -231,14 +231,32 @@ class OfxParserInvestmentTest {
     }
 
     @Test
-    fun `short sales and buys to cover are skipped, not read as ordinary trades`() {
+    fun `short sales and buys to cover are read apart from ordinary trades`() { // TODO 3.7
         val s = parseOne(
             sell("S1", "20240210", AAPL, "-4", "250.00", "999.00", sellType = "SELLSHORT") +
                 buy("B1", "20240212", AAPL, "4", "240.00", "-961.00", buyType = "BUYTOCOVER") +
                 sell("S2", "20240213", AAPL, "-1", "250.00", "249.00")
         )
 
-        assertEquals(listOf("S2"), s.transactions.map { it.fitId })
+        assertEquals(
+            listOf(
+                listOf(InvestmentAction.SELL_SHORT, "AAPL", 4.0, 999_00L),
+                listOf(InvestmentAction.BUY_TO_COVER, "AAPL", 4.0, 961_00L),
+                listOf(InvestmentAction.SELL, "AAPL", 1.0, 249_00L)
+            ),
+            s.transactions.map { listOf(it.action, it.symbol, it.shares, it.amount) }
+        )
+        assertEquals(0, s.skippedTransactions)
+    }
+
+    @Test
+    fun `a short position transferred in or out is skipped, not read as shares held`() { // TODO 3.7
+        val s = parseOne(
+            transfer("T1", "20240210", AAPL, "4", "IN", avgCostBasis = "100.00").replace("<POSTYPE>LONG", "<POSTYPE>SHORT") +
+                transfer("T2", "20240211", AAPL, "4", "OUT").replace("<POSTYPE>LONG", "<POSTYPE>SHORT")
+        )
+
+        assertEquals(emptyList(), s.transactions)
         assertEquals(2, s.skippedTransactions)
     }
 

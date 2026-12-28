@@ -250,7 +250,7 @@ internal fun claimRecordedTransferSides(accountId: Long, planned: List<PlannedRo
  * Types of the rows a brokerage account's trades and income write. They belong to their trade, so
  * they are never the other side of a transfer; cash moved in or out of the account ("CASH") can be.
  */
-private val TRADE_ROW_TYPES = setOf("BUY", "SELL", "INCOME", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT", "JOURNAL")
+private val TRADE_ROW_TYPES = setOf("BUY", "SELL", "SHORT", "COVER", "INCOME", "SPLIT", "RETOFCAP", "SHRSIN", "SHRSOUT", "JOURNAL")
 
 /**
  * Links each of [inserted] to an entry already in the account it names, when one is there: not

@@ -70,6 +70,35 @@ class LedgerRulesTest {
     fun `an empty lot is caught`() =
         assertEquals(listOf("LOT"), rules(sound.copy(lots = sound.lots + (3L to lot(3, 0.0, 0)))))
 
+    // TODO 3.7
+
+    private fun cover(id: Long, short: Long, start: Long, date: Long, proceeds: Long, cost: Long, cashId: Long?) =
+        GainRow(id, 1, "AAA", true, start, date, 1.0, proceeds, cost, short, id, "C$id", cashId)
+
+    /** Two short sales of 90 (cash row 4): the first covered for 300 (row 3), the second half covered. */
+    private val withShorts = sound.copy(
+        sales = emptyMap(),
+        shorts = listOf(ShortRow(1, 1, "AAA", 10, 0.0, 0, 90, "S1", 4), ShortRow(2, 1, "AAA", 20, 1.0, 45, 90, "S2", 4)).associateBy { it.id },
+        gains = listOf(cover(1, 1, 10, 30, 90, 300, 3), cover(2, 2, 20, 40, 45, 7, null)).associateBy { it.id }
+    )
+
+    @Test
+    fun `damaged short sales and covers are caught`() {
+        fun short(row: ShortRow) = rules(withShorts.copy(shorts = withShorts.shorts + (row.id to row)))
+        fun gain(row: GainRow) = rules(withShorts.copy(gains = withShorts.gains + (row.id to row)))
+        val open = withShorts.shorts.getValue(2)
+
+        assertEquals(emptyList(), rules(withShorts))
+        assertEquals(listOf("SHORT"), short(open.copy(shares = -1.0)))
+        assertEquals(listOf("SHORT"), short(open.copy(shares = 0.0)))
+        assertEquals(listOf("SHORT_PROCEEDS"), short(open.copy(proceeds = 44)))
+        assertEquals(listOf("SHORT_CASH"), short(open.copy(cashId = 1)))
+        assertEquals(listOf("COVER_CASH"), gain(cover(1, 1, 10, 30, 90, 299, 3)))
+        assertEquals(listOf("COVER_ORDER"), gain(cover(2, 2, 20, 25, 45, 7, null)))
+        assertEquals(listOf("GAIN"), gain(cover(1, 1, 10, 9, 90, 300, 3)))
+        assertEquals(listOf("GAIN"), rules(withShorts.copy(gains = withShorts.gains + (3L to GainRow(3, 1, "AAA", false, 0, 5, 1.0, 0, 0, 1, 3, "R", 4)))))
+    }
+
     @Test
     fun `a deposit that isn't the sale's proceeds is caught`() =
         assertEquals(listOf("SALE_CASH"), rules(sound.copy(sales = sound.sales - 2L)))

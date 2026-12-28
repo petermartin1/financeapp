@@ -4,6 +4,7 @@ import com.financeapp.security.FakeSecretService
 import com.financeapp.security.FakeRunner
 import com.financeapp.security.BankLoginCleanup
 import com.financeapp.db.schema.Accounts
+import com.financeapp.test.respondJson
 import com.financeapp.db.schema.AlertThresholds
 import com.financeapp.db.schema.AnnualBudgets
 import com.financeapp.db.schema.HiddenAlerts
@@ -313,6 +314,37 @@ class DatabaseDriverFactoryTest {
         assertTrue("symbol" in reopened.columnNames(deleted))
         assertEquals(expected, recorded(reopened))
         assertEquals(expected, recorded(open()))
+    }
+
+    @Test
+    fun `an older database gets the short sale storage, empty, and keeps its snapshots`() = kotlinx.coroutines.runBlocking { // TODO 3.7
+        val db = open()
+        db.addAccount("Brokerage")
+        val before = com.financeapp.data.repository.InvestmentRepositoryImpl(db)
+        before.addHoldingPurchase(1, "VTI", null, 1.0, 100_00, 0L, null, null)
+        before.updatePrice("VTI", 120_00, 0L)
+        val noQuotes = com.financeapp.data.repository.QuoteRepositoryImpl(
+            com.financeapp.test.mockYahooClient { respondJson("{}") }.first, before, com.financeapp.test.InMemoryPreferencesStore()
+        )
+        com.financeapp.data.repository.PerformanceRepositoryImpl(db, before, noQuotes)
+            .createPortfolioSnapshot(com.financeapp.domain.model.SnapshotType.DAILY)
+        transaction(db) {
+            exec("DROP TABLE ${com.financeapp.db.schema.OtherGains.tableName}")
+            exec("DROP TABLE ${com.financeapp.db.schema.ShortSales.tableName}")
+            exec("ALTER TABLE ${com.financeapp.db.schema.HoldingSnapshots.tableName} DROP COLUMN short_sale_id")
+        }
+
+        val upgraded = open()
+        val investments = com.financeapp.data.repository.InvestmentRepositoryImpl(upgraded)
+        assertEquals(com.financeapp.domain.model.ShortTrades(), investments.getShortTrades())
+        assertEquals(120_00L, investments.getPortfolio().first().single().marketValue)
+        val performance = com.financeapp.data.repository.PerformanceRepositoryImpl(upgraded, investments, noQuotes)
+        assertEquals(120_00L, performance.getLatestPortfolioSnapshot()!!.totalValue)
+        assertEquals(1, transaction(upgraded) { com.financeapp.db.schema.HoldingSnapshots.selectAll().count().toInt() })
+        val short = com.financeapp.domain.model.ImportedInvestmentTransaction(
+            "S", LocalDate(2024, 1, 5), com.financeapp.domain.model.InvestmentAction.SELL_SHORT, "GME", null, 1.0, 20_00
+        )
+        assertEquals(1, investments.importInvestmentTransactions(1, listOf(short)).imported)
     }
 
     @Test

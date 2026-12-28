@@ -77,6 +77,38 @@ class InvestmentScreenUiTest {
         compose.onNodeWithText("Brokerage").assertExists()
     }
 
+    // TODO 3.7
+    @Test
+    fun aShortSaleIsListedAsOwedAndItsTradesCanBeUndone() {
+        val account = env.account("Brokerage")
+        fun trade(id: String, day: Int, action: com.financeapp.domain.model.InvestmentAction, shares: Double, cents: Long) =
+            com.financeapp.domain.model.ImportedInvestmentTransaction(id, kotlinx.datetime.LocalDate(2024, 1, day), action, "GME", null, shares, cents)
+        runBlocking {
+            env.investments.importInvestmentTransactions(
+                account,
+                listOf(
+                    trade("S", 5, com.financeapp.domain.model.InvestmentAction.SELL_SHORT, 10.0, 500_00),
+                    trade("C", 8, com.financeapp.domain.model.InvestmentAction.BUY_TO_COVER, 4.0, 160_00)
+                )
+            )
+        }
+        show(investmentAccounts = 1)
+
+        waitForText("GME (sold short)")
+        compose.onNodeWithText("6.0000 shares owed @ — · sold for $300.00").assertExists()
+        compose.onNodeWithText(SHORT_NO_PRICE_NOTE).assertExists()
+        compose.onNodeWithText("After $300.00 owed on short sales").assertExists()
+        compose.onNodeWithText("Short trades").performClick()
+        compose.onNodeWithText("Cost $160.00 · Gain or loss $40.00 · Brokerage").assertExists()
+        compose.onAllNodesWithText("Undo")[0].performClick()
+        compose.onNodeWithText("Undo Trade").performClick()
+        waitFor { env.investments.getShortTrades().let { it.covers.isEmpty() && it.sales.single().shares == 10.0 } }
+        waitForText("Sold for $500.00 · 10.0000 still owed · Brokerage")
+        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("Undo Trade").performClick()
+        waitFor { env.investments.getShortTrades().sales.isEmpty() }
+    }
+
     @Test
     fun aLossShowsAMinusSign() {
         env.purchase(env.account(), "DOWN", shares = 4.0, cost = 400_00L, price = 75_00L)

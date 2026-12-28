@@ -39,6 +39,24 @@ class NetWorthTest {
     }
 
     @Test
+    fun `what is owed on short sales is taken off, today and in the history`() { // TODO 3.7
+        val accounts = listOf(account(2, 100_000, AccountType.INVESTMENT))
+        fun short(accountId: Long, price: Long?) = com.financeapp.domain.model.ShortPosition(
+            accountId, "A", "GME", null,
+            listOf(com.financeapp.domain.model.ShortSale(1, accountId, "GME", null, 0L, 10.0, 60_000)), price
+        )
+
+        assertEquals(100_000L - 50_000, computeNetWorth(accounts, emptyList(), listOf(short(2, 5_000))))
+        assertEquals(100_000L - 60_000, computeNetWorth(accounts, emptyList(), listOf(short(2, null))), "no price: what it was sold for")
+        assertEquals(100_000L, computeNetWorth(accounts, emptyList(), listOf(short(9, 5_000))), "not a listed account")
+        assertEquals(
+            50_000L,
+            recentNetWorthHistory(accounts, emptyList(), emptyList(), emptyList(), kotlinx.datetime.LocalDate(2026, 6, 10), shorts = listOf(short(2, 5_000)))
+                .last().netWorth
+        )
+    }
+
+    @Test
     fun `holdings in accounts not listed (closed or inactive) are excluded`() {
         val accounts = listOf(account(1, 100_000))
         val holdings = listOf(holding(9, shares = 10.0, costBasis = 200_000, price = 25_000))

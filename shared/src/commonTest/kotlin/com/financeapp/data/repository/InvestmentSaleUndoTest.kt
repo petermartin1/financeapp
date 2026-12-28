@@ -326,6 +326,33 @@ class InvestmentSaleUndoTest {
     }
 
     @Test
+    fun `undoing a sale after the holding's symbol changed puts the shares back in that holding`() = runTest { // TODO 7.11
+        val (account, holdingId) = twoLots()
+        val before = lotSnapshot(holdingId)
+        val sales = repository.sellShares(holdingId, 20.0, 5_000_00L, day(2023, 3, 1), depositToCash = true)
+
+        repository.updateHolding(repository.getHoldingById(holdingId)!!.copy(symbol = "VTINEW"))
+        assertEquals(2, repository.getSales(holdingId).first().size, "the sales stay with the holding")
+        repository.undoSale(sales.first().id)
+
+        assertEquals(listOf(holdingId), repository.getHoldingsByAccount(account).first().map { it.id })
+        assertEquals(before, lotSnapshot(holdingId))
+    }
+
+    @Test
+    fun `a split recorded before the symbol changed still blocks undoing an earlier sale`() = runTest { // TODO 7.11
+        val (account, holdingId) = twoLots()
+        val sale = repository.sellShares(holdingId, 5.0, 1_000_00L, day(2023, 3, 1)).first()
+        repository.importInvestmentTransactions(account, listOf(
+            ImportedInvestmentTransaction("SP", LocalDate(2023, 6, 1), InvestmentAction.SPLIT, "VTI", null, 0.0, 0L, splitRatio = 2.0)
+        ))
+        repository.updateHolding(repository.getHoldingById(holdingId)!!.copy(symbol = "VTINEW"))
+
+        assertFailsWith<IllegalArgumentException> { repository.undoSale(sale.id) }
+        assertEquals(30.0, repository.getHoldingById(holdingId)!!.shares, 1e-9)
+    }
+
+    @Test
     fun `proceeds spread over many lots never go negative and add up`() = runTest {
         val account = database.insertAccountRow()
         val holdingId = repository.addHoldingPurchase(account, "VTI", null, 1.0, 1_00L, day(2020, 1, 1), null, null)

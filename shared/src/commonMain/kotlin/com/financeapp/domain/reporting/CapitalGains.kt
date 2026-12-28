@@ -6,8 +6,11 @@ import com.financeapp.domain.model.Form8949Box
 import com.financeapp.domain.model.HeldLot
 import com.financeapp.domain.model.GainTerm
 import com.financeapp.domain.model.LotSale
+import com.financeapp.domain.model.OtherGain
+import com.financeapp.domain.model.OtherGainKind
 import com.financeapp.domain.model.RealizedGain
 import com.financeapp.domain.model.ReportDateRange
+import com.financeapp.domain.model.ShortSale
 import com.financeapp.domain.time.toCalendarDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -30,24 +33,34 @@ fun gainTerm(acquired: LocalDate, sold: LocalDate): GainTerm =
  * ones in [range], since a loss in one year can adjust a sale in the next (TODO 3.6); see
  * [realizedGainsWithWashSales]. Sales in tax-advantaged accounts (IRA/401k) aren't taxable, so they
  * aren't listed; [CapitalGainsReport.taxAdvantagedSalesLeftOut] counts those in [range].
+ *
+ * [otherGains] are listed with the sales by the day of the gain, and rows [shortSales] may change the
+ * tax on say so (TODO 3.7); see [otherRealizedGains].
  */
 fun buildCapitalGainsReport(
     range: ReportDateRange,
     sales: List<LotSale>,
     accountNames: Map<Long, String>,
-    heldLots: List<HeldLot> = emptyList()
+    heldLots: List<HeldLot> = emptyList(),
+    otherGains: List<OtherGain> = emptyList(),
+    shortSales: List<ShortSale> = emptyList()
 ): CapitalGainsReport {
     val gains = realizedGainsWithWashSales(sales, heldLots, accountNames)
+        .map { row -> shortSaleNotes(row, shortSales, otherGains).let { if (it.isEmpty()) row else row.copy(notes = it) } }
+        .plus(otherRealizedGains(otherGains, shortSales, sales, heldLots, accountNames))
         .filter { it.sold >= range.start && it.sold <= range.end }
     val years = gains
         .groupBy { it.sold.year }
         .map { (year, yearSales) ->
-            CapitalGainsYear(year, yearSales.sortedWith(compareBy({ it.sold }, { it.sale.id }, { it.piece })))
+            CapitalGainsYear(year, yearSales.sortedWith(compareBy({ it.sold }, { kotlin.math.abs(it.sale.id) }, { it.piece })))
         }
         .sortedByDescending { it.year }
     val leftOut = sales
         .filter { it.taxAdvantaged && it.saleDate.toCalendarDate().let { d -> d >= range.start && d <= range.end } }
         .distinctBy { it.saleGroupId ?: -it.id }
+        .size + otherGains
+        .filter { it.taxAdvantaged && it.gainDate.toCalendarDate().let { d -> d >= range.start && d <= range.end } }
+        .distinctBy { it.groupId ?: -it.id }
         .size
     return CapitalGainsReport(range = range, years = years, taxAdvantagedSalesLeftOut = leftOut)
 }
@@ -67,7 +80,8 @@ private fun csvShares(shares: Double): String {
  * totals. Cost basis includes any wash-sale adjustment carried in, and "Acquired" is where the
  * holding period starts (TODO 3.6). The last column, "Permanently disallowed", is the part of the
  * adjustment lost for good because the shares were bought back in a tax-advantaged account; it is
- * not on Form 8949, where the whole adjustment is reported with code W.
+ * not on Form 8949, where the whole adjustment is reported with code W. A "Note" column is added when
+ * a row has notes ([RealizedGain.notes]) or isn't a lot sale (TODO 3.7).
  */
 fun capitalGainsCsv(report: CapitalGainsReport): String = buildString {
     fun amounts(sales: List<RealizedGain>) = listOf(
@@ -78,7 +92,14 @@ fun capitalGainsCsv(report: CapitalGainsReport): String = buildString {
     fun adjustment(sales: List<RealizedGain>) =
         csvAmount(sales.sumOf { it.washSaleDisallowed }) + "," + csvAmount(sales.sumOf { it.permanentlyDisallowed })
 
-    appendLine("Tax year,Term,Symbol,Account,Shares,Acquired,Sold,Proceeds,Cost basis,Gain or loss,Form 8949 box,Code,Adjustment,Permanently disallowed")
+    fun note(gain: RealizedGain) =
+        (listOfNotNull(gain.shortSold?.let { "Sold short $it and covered ${gain.sold}." }) + gain.notes).joinToString(" ")
+    val hasNotes = report.years.any { year -> year.sales.any { note(it).isNotEmpty() } }
+
+    appendLine(
+        "Tax year,Term,Symbol,Account,Shares,Acquired,Sold,Proceeds,Cost basis,Gain or loss,Form 8949 box,Code,Adjustment,Permanently disallowed" +
+            if (hasNotes) ",Note" else ""
+    )
     report.years.sortedBy { it.year }.forEach { year ->
         year.sales.forEach { gain ->
             appendLine(
@@ -88,7 +109,7 @@ fun capitalGainsCsv(report: CapitalGainsReport): String = buildString {
                     gain.box.name, gain.code,
                     if (gain.washSaleDisallowed > 0) csvAmount(gain.washSaleDisallowed) else "",
                     if (gain.permanentlyDisallowed > 0) csvAmount(gain.permanentlyDisallowed) else ""
-                ).joinToString(",")
+                ).plus(if (hasNotes) listOf(csvField(note(gain))) else emptyList()).joinToString(",")
             )
         }
         GainTerm.entries.forEach { term ->
@@ -135,6 +156,12 @@ private fun txfText(raw: String): String = raw.map { c ->
     }
 }.joinToString("")
 
+private fun txfKind(gain: RealizedGain): String = when (gain.kind) {
+    null -> ""
+    OtherGainKind.COVER -> " (short sale)"
+    OtherGainKind.RETOFCAP -> " (return of capital)"
+}
+
 /**
  * The capital-gains report as a TXF v042 file for tax software (TODO 3.6): a header, then one
  * record-format-5 detail record per row, oldest first. Each record is the reference number of its
@@ -152,7 +179,7 @@ fun capitalGainsTxf(report: CapitalGainsReport, exportDate: LocalDate): String {
                 "N${txfReferenceNumber(gain.box)}",
                 "C1",
                 "L1",
-                "P${txfText("${csvShares(gain.shares)} ${gain.sale.symbol}")}",
+                "P${txfText("${csvShares(gain.shares)} ${gain.sale.symbol}${txfKind(gain)}")}",
                 "D${txfDate(gain.acquired)}",
                 "D${txfDate(gain.sold)}",
                 "\$${csvAmount(gain.costBasis)}",

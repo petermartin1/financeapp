@@ -16,9 +16,11 @@ import com.financeapp.db.schema.LotSales
 import com.financeapp.db.schema.HoldingSnapshots
 import com.financeapp.db.schema.LoanRateChanges
 import com.financeapp.db.schema.LoanTermsTable
+import com.financeapp.db.schema.OtherGains
 import com.financeapp.db.schema.ReconciliationSessions
 import com.financeapp.db.schema.SavingsGoals
 import com.financeapp.db.schema.ScheduledTransactions
+import com.financeapp.db.schema.ShortSales
 import com.financeapp.db.schema.SplitItems
 import com.financeapp.db.schema.TransactionTags
 import com.financeapp.db.schema.TransactionTemplates
@@ -264,6 +266,7 @@ class AccountRepositoryImpl(
             // Delete holdings and their recorded sales for this account
             Holdings.deleteWhere { Holdings.accountId eq id.toInt() }
             LotSales.deleteWhere { LotSales.accountId eq id.toInt() }
+            deleteShortTradesOf(id.toInt())
             ImportSources.deleteWhere { ImportSources.accountId eq id.toInt() }
             // Symbols now held nowhere lose their manual-price flag (TODO 0.44a).
             pruneOrphanManualPrices()
@@ -331,6 +334,9 @@ class AccountRepositoryImpl(
                 // One sale is a row per lot it drew on, sharing a group id (none on old sales).
                 recordedSales = LotSales.select(LotSales.id, LotSales.saleGroupId).where { LotSales.accountId eq account }
                     .map { it[LotSales.saleGroupId] ?: it[LotSales.id].value }.distinct().size,
+                shortTrades = ShortSales.selectAll().where { ShortSales.accountId eq account }.count().toInt() +
+                    OtherGains.select(OtherGains.groupId)
+                        .where { (OtherGains.accountId eq account) and (OtherGains.kind eq "COVER") }.map { it[OtherGains.groupId] }.distinct().size,
                 scheduledTransactions = ScheduledTransactions.selectAll()
                     .where { (ScheduledTransactions.accountId eq account) or (ScheduledTransactions.loanAccountId eq account) }
                     .count().toInt()

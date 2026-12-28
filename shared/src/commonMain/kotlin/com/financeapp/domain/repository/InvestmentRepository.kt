@@ -7,8 +7,14 @@ import com.financeapp.domain.model.HoldingWithPrice
 import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.model.InvestmentImportResult
 import com.financeapp.domain.model.LotSale
+import com.financeapp.domain.model.OtherGain
+import com.financeapp.domain.model.Positions
 import com.financeapp.domain.model.SecurityPrice
+import com.financeapp.domain.model.ShortPosition
+import com.financeapp.domain.model.ShortTrades
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 interface InvestmentRepository {
@@ -92,6 +98,27 @@ interface InvestmentRepository {
     suspend fun getAllSales(): List<LotSale>
     /** Every lot still held, with its holding's account and symbol (for wash-sale matching, TODO 3.6). */
     suspend fun getAllHeldLots(): List<HeldLot> = emptyList()
+    /** Open short sales by account and symbol, with current prices (TODO 3.7). */
+    fun getShortPositions(): Flow<List<ShortPosition>> = flowOf(emptyList())
+    /** The holdings and what is owed on short sales: everything net worth and totals must count. */
+    fun getPositions(): Flow<Positions> = combine(getPortfolio(), getShortPositions(), ::Positions)
+    /** Every recorded short sale and cover, newest first (TODO 3.7). */
+    suspend fun getShortTrades(): ShortTrades = ShortTrades()
+    /** Realized gains that aren't lot sales, oldest first: covers and returns of capital above cost (TODO 3.7). */
+    suspend fun getOtherGains(): List<OtherGain> = emptyList()
+    /**
+     * Undoes a short sale and its cash row. Throws [IllegalArgumentException], having changed nothing,
+     * when some of it has been covered or its cash row is reconciled, moved or a transfer.
+     */
+    suspend fun undoShortSale(shortSaleId: Long): Unit =
+        throw UnsupportedOperationException("Undoing a short sale is not supported here")
+    /**
+     * Undoes the cover [gainId] belongs to: the shares are owed again, in today's shares, and its cash
+     * row goes. Refused like [undoShortSale], and while a later cover of the symbol is recorded,
+     * since covers go to the oldest short sale first.
+     */
+    suspend fun undoShortCover(gainId: Long): Unit =
+        throw UnsupportedOperationException("Undoing a cover is not supported here")
     /** Each holding's wash-sale basis adjustment in cents, by holding id; holdings with none are left out (TODO 3.6). */
     suspend fun getHoldingWashAdjustments(): Map<Long, Long> =
         com.financeapp.domain.reporting.holdingWashAdjustments(getAllSales(), getAllHeldLots())
@@ -104,6 +131,7 @@ interface InvestmentRepository {
     /**
      * Marks the sale row [saleId] as having its basis reported to the IRS (Form 8949 box A/D) or not
      * (TODO 3.6). Marking it clears [setSaleNoForm1099B], since the form is where basis is reported.
+     * An [OtherGain] is given as its id negated, as in the capital-gains report.
      */
     suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit =
         throw UnsupportedOperationException("Changing a sale's Form 8949 box is not supported here")

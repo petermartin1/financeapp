@@ -335,7 +335,7 @@ class QifParser {
             }
         }
 
-        private val quantity: Double? get() = quantityText?.toDoubleOrNull()?.let { kotlin.math.abs(it) }?.takeIf { it > 0.0 && it.isFinite() }
+        private val quantity: Double? get() = quantityText?.let(AmountParser::parseShares)?.let { kotlin.math.abs(it) }?.takeIf { it > 0.0 }
 
         /**
          * The rows this record makes: the activity itself, then, for an "X" action (paid from or
@@ -374,6 +374,8 @@ class QifParser {
             val main: ImportedInvestmentTransaction = when (base) {
                 "buy" -> traded(InvestmentAction.BUY)
                 "sell" -> traded(InvestmentAction.SELL)
+                "shtsell" -> traded(InvestmentAction.SELL_SHORT)
+                "cvrshrt" -> traded(InvestmentAction.BUY_TO_COVER)
                 "div" -> if (symbol == null) null else income("DIV")
                 "intinc" -> income("INTEREST")
                 // Mid-term gains (a 1997-98 US holding period) were long-term gains.
@@ -416,9 +418,9 @@ class QifParser {
             if (!isTransfer) return listOf(main)
             // The cash came from (or went to) another account, so it moves in (or out) here too.
             val cashIn = when (main.action) {
-                InvestmentAction.BUY -> true
+                InvestmentAction.BUY, InvestmentAction.BUY_TO_COVER -> true
                 InvestmentAction.CASH -> main.amount < 0L // an expense paid from elsewhere
-                InvestmentAction.SELL, InvestmentAction.INCOME, InvestmentAction.RETURN_OF_CAPITAL -> false
+                InvestmentAction.SELL, InvestmentAction.SELL_SHORT, InvestmentAction.INCOME, InvestmentAction.RETURN_OF_CAPITAL -> false
                 else -> return null // e.g. a reinvestment or split has no cash to move
             }
             val moved = if (main.action == InvestmentAction.CASH) kotlin.math.abs(main.amount) else main.amount
