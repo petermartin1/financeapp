@@ -201,6 +201,13 @@ object AppliedShareEvents : IntIdTable("AppliedShareEvent") {
     }
 }
 
+// Symbols the user treats as substantially identical for wash sales (TODO 3.6): those with the same
+// [groupId]. A symbol is in one group at most. Plain symbols, like [LotSales], as sales outlive holdings.
+object IdenticalSymbols : IntIdTable("IdenticalSymbol") {
+    val groupId = integer("group_id")
+    val symbol = varchar("symbol", 20).uniqueIndex()
+}
+
 // Realized sales (TODO 3.1): the shares one sale took from one lot, with that lot's cost and its
 // share of the proceeds. Keyed by account and symbol rather than holding/lot, so the record (tax
 // history for the realized-gains report) outlives deleting the holding or the used-up lot.

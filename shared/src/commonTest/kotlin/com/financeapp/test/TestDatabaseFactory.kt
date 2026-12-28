@@ -61,6 +61,7 @@ fun createTestDatabase(): Database {
             CsvLayouts,
             DeletedTradeRows,
             AppliedShareEvents,
+            IdenticalSymbols,
             WatchedFolders, ImportedFiles, ImportSources,
             SchemaMigrations   // as in production (DatabaseDriverFactory)
         )
@@ -81,6 +82,7 @@ fun Database.clearAllTables() {
         SchemaUtils.drop(
             WatchedFolders, ImportedFiles, ImportSources,
             AppliedShareEvents,
+            IdenticalSymbols,
             DeletedTradeRows,
             CsvLayouts,
             AlertOptions,
@@ -158,6 +160,7 @@ fun Database.clearAllTables() {
             CsvLayouts,
             DeletedTradeRows,
             AppliedShareEvents,
+            IdenticalSymbols,
             WatchedFolders, ImportedFiles, ImportSources
         )
     }

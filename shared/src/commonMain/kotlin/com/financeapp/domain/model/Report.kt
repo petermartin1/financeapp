@@ -170,7 +170,9 @@ data class WashSaleReplacement(
      * The shares were bought in a tax-advantaged account (IRA/401k, TODO 3.6): [disallowed] is lost
      * for good, not added to their basis (Rev. Rul. 2008-5).
      */
-    val permanent: Boolean = false
+    val permanent: Boolean = false,
+    /** The shares' symbol when it isn't the one sold but one the user treats as substantially identical (TODO 3.6); else null. */
+    val symbol: String? = null
 )
 
 /**

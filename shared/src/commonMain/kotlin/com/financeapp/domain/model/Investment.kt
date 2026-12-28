@@ -70,7 +70,13 @@ data class LotSale(
      * Today's shares per share sold: 2.0 when the stock has split 2-for-1 since the sale. Read from
      * the recorded splits when loaded, not stored on the sale.
      */
-    val splitFactor: Double = 1.0
+    val splitFactor: Double = 1.0,
+    /**
+     * The symbols the user treats as substantially identical to [symbol] for wash sales, itself
+     * included, each with that symbol's own [splitFactor] since the sale (TODO 3.6). Empty when none
+     * are declared. Read when loaded, not stored on the sale.
+     */
+    val identicalSymbols: Map<String, Double> = emptyMap()
 ) {
     /** Realized gain (negative for a loss), in cents. */
     val gainLoss: Long get() = proceeds - costBasis

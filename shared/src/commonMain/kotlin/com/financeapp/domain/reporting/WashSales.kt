@@ -19,7 +19,10 @@ const val WASH_SALE_WINDOW_DAYS = 30
 /** Share counts are doubles; differences smaller than this are rounding noise. */
 private const val SHARE_EPSILON = 1e-9
 
-/** "Substantially identical" is taken to mean the same symbol, ignoring case and spaces. */
+/**
+ * "Substantially identical" is taken to mean the same symbol, ignoring case and spaces, or one the
+ * user declared identical to it ([LotSale.identicalSymbols]).
+ */
 private fun symbolKey(symbol: String): String = symbol.trim().uppercase()
 
 /** The shares sold, in today's shares: a sale from before a split counts as that many more (or fewer). */
@@ -106,6 +109,9 @@ private fun splitCents(total: Long, weights: List<Double>): List<Long> {
  * were bought. Rows whose holding period starts at an unknown date are marked [RealizedGain.dateUnknown]. When replacement
  * shares are sold their adjustment comes with them; a sale that draws on both adjusted and plain
  * shares of a lot becomes one row for each.
+ *
+ * Symbols the user declared substantially identical ([LotSale.identicalSymbols]) count as the same
+ * symbol, matched share for share as the shares stood on the sale date.
  *
  * Matching is done in today's shares, since a split changes the held lots but not the recorded sales
  * ([LotSale.splitFactor]). Rows and their replacements are given in the shares of the sale.
@@ -205,7 +211,7 @@ private fun replayWashSales(
             val basis = costs[i] + part.adjustment
             val loss = basis - proceeds[i]
             val replacements = if (loss > 0) {
-                washReplacements(sale, purchase, part.shares, loss, sold, part.holdingStart, part.startUnknown, bySymbol[purchase.symbol].orEmpty())
+                washReplacements(sale, purchase, part.shares, loss, sold, part.holdingStart, part.startUnknown, purchasesOfSameSecurity(sale, purchase, bySymbol))
             } else {
                 emptyList()
             }
@@ -230,9 +236,13 @@ private fun replayWashSales(
     return rows to purchases
 }
 
+/** The purchases of the symbol [sale] drew on ([own]) and of those the user declared substantially identical to it (TODO 3.6). */
+private fun purchasesOfSameSecurity(sale: LotSale, own: Purchase, bySymbol: Map<String, List<Purchase>>): List<Purchase> =
+    (listOf(own.symbol) + sale.identicalSymbols.keys.map(::symbolKey)).distinct().flatMap { bySymbol[it].orEmpty() }
+
 /**
  * Matches a loss of [loss] cents on [shares] shares sold on [sold] against purchases of the same
- * symbol within the window, earliest bought first, and puts each one's part of the disallowed loss
+ * security within the window, earliest bought first, and puts each one's part of the disallowed loss
  * on its shares.
  */
 private fun washReplacements(
@@ -243,18 +253,22 @@ private fun washReplacements(
     sold: LocalDate,
     holdingStart: LocalDate,
     startUnknown: Boolean,
-    sameSymbol: List<Purchase>
+    sameSecurity: List<Purchase>
 ): List<WashSaleReplacement> {
     if (shares <= SHARE_EPSILON) return emptyList()
     val from = sold.minus(WASH_SALE_WINDOW_DAYS, DateTimeUnit.DAY)
     val to = sold.plus(WASH_SALE_WINDOW_DAYS, DateTimeUnit.DAY)
-    val candidates = sameSymbol
+    // Today's shares of a declared-identical symbol per today's share of the sold one: both may have split since.
+    val identicalFactors = sale.identicalSymbols.mapKeys { symbolKey(it.key) }
+    fun perSoldShare(candidate: Purchase): Double =
+        if (candidate.symbol == own.symbol) 1.0 else identicalFactors.getValue(candidate.symbol) / sale.splitFactor
+    val candidates = sameSecurity
         .filter { it !== own && it.acquired in from..to }
         // A placeholder date says nothing about when the shares were bought (TODO 0.44b).
         .filterNot { it.dateUnknown }
         // A sale with no lot link can't tell its lot's unsold rest from another purchase: a lot in
         // the same account bought the same day is taken to be that rest.
-        .filterNot { own.legacy && it.accountId == sale.accountId && it.acquired == own.acquired }
+        .filterNot { own.legacy && it.symbol == own.symbol && it.accountId == sale.accountId && it.acquired == own.acquired }
         .sortedWith(compareBy({ it.acquired }, { it.key }))
     // Never negative: an unknown purchase date can be a placeholder later than the sale.
     val heldDays = holdingStart.daysUntil(sold).coerceAtLeast(0)
@@ -262,7 +276,8 @@ private fun washReplacements(
     var matched = 0.0
     var disallowedSoFar = 0L
     for (candidate in candidates) {
-        val free = candidate.freeOn(sold)
+        val ratio = perSoldShare(candidate)
+        val free = candidate.freeOn(sold) / ratio
         if (free <= SHARE_EPSILON) continue
         val take = min(free, shares - matched)
         matched += take
@@ -272,11 +287,14 @@ private fun washReplacements(
         disallowedSoFar = disallowed
         if (candidate.taxAdvantaged) {
             // Lost for good: the shares are only marked as used up as a replacement (TODO 3.6).
-            candidate.tranches.addLast(Tranche(take, 0, candidate.acquired, startUnknown = false, permanent = true))
+            candidate.tranches.addLast(Tranche(take * ratio, 0, candidate.acquired, startUnknown = false, permanent = true))
         } else {
-            candidate.tranches.addLast(Tranche(take, part, candidate.acquired.minus(heldDays, DateTimeUnit.DAY), startUnknown))
+            candidate.tranches.addLast(Tranche(take * ratio, part, candidate.acquired.minus(heldDays, DateTimeUnit.DAY), startUnknown))
         }
-        replacements += WashSaleReplacement(candidate.accountId, candidate.acquired, take / sale.splitFactor, part, permanent = candidate.taxAdvantaged)
+        replacements += WashSaleReplacement(
+            candidate.accountId, candidate.acquired, take / sale.splitFactor, part, permanent = candidate.taxAdvantaged,
+            symbol = candidate.symbol.takeIf { it != own.symbol }
+        )
         if (complete) break
     }
     return replacements

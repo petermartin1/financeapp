@@ -467,19 +467,40 @@ class InvestmentRepositoryImpl(
         transaction(database) {
             val sheltered = taxAdvantagedAccountIds()
             val splits = recordedSplits()
+            fun splitFactor(symbol: String, sale: LotSale) = splits[normalizeSymbol(symbol)].orEmpty()
+                .filter { split -> split.dateFor(sale.accountId) > sale.saleDate }
+                .fold(1.0) { factor, split -> factor * split.ratio }
+            val identical = readIdenticalSymbolGroups().flatMap { group -> group.map { it to group } }.toMap()
             LotSales.selectAll()
                 .orderBy(LotSales.saleDate to SortOrder.ASC, LotSales.id to SortOrder.ASC)
                 .map {
                     it.toSaleDomain().let { sale ->
                         sale.copy(
                             taxAdvantaged = sale.accountId in sheltered,
-                            splitFactor = splits[normalizeSymbol(sale.symbol)].orEmpty()
-                                .filter { split -> split.dateFor(sale.accountId) > sale.saleDate }
-                                .fold(1.0) { factor, split -> factor * split.ratio }
+                            splitFactor = splitFactor(sale.symbol, sale),
+                            identicalSymbols = identical[normalizeSymbol(sale.symbol)].orEmpty().associateWith { splitFactor(it, sale) }
                         )
                     }
                 }
         }
+    }
+
+    override suspend fun getIdenticalSymbolGroups(): List<List<String>> = withContext(ioDispatcher) {
+        transaction(database) { readIdenticalSymbolGroups() }
+    }
+
+    override suspend fun addIdenticalSymbolGroup(symbols: Collection<String>): Unit =
+        changeIdenticalSymbols { writeIdenticalSymbolGroup(symbols) }
+
+    override suspend fun removeIdenticalSymbolGroup(symbol: String): Unit =
+        changeIdenticalSymbols { deleteIdenticalSymbolGroup(symbol) }
+
+    /** Wash sales change with the groups, so every figure built on lots and sales is worked out again. */
+    private suspend fun changeIdenticalSymbols(change: () -> Unit): Unit = withContext(ioDispatcher) {
+        transaction(database) { change() }
+        notifyLotsChanged()
+        notifySalesChanged()
+        notifyHoldingsChanged()
     }
 
     /** One stock split, with the date each account that imported it gave (brokers can differ by a few days). */

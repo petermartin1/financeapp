@@ -110,6 +110,18 @@ interface InvestmentRepository {
     /** Marks the sale row [saleId] as having no Form 1099-B (Form 8949 box C/F) or not; marking it clears [setSaleCovered] (TODO 3.6). */
     suspend fun setSaleNoForm1099B(saleId: Long, none: Boolean): Unit =
         throw UnsupportedOperationException("Changing a sale's Form 8949 box is not supported here")
+    /** The groups of symbols the user treats as substantially identical for wash sales, in the order declared (TODO 3.6). */
+    suspend fun getIdenticalSymbolGroups(): List<List<String>> = emptyList()
+    /**
+     * Declares [symbols] substantially identical to each other for wash sales, in every account and
+     * year (TODO 3.6). Throws [IllegalArgumentException], having changed nothing, for fewer than two
+     * symbols or one that is already in a group.
+     */
+    suspend fun addIdenticalSymbolGroup(symbols: Collection<String>): Unit =
+        throw UnsupportedOperationException("Substantially identical symbols are not supported here")
+    /** Removes the whole group [symbol] is in, if any (TODO 3.6). */
+    suspend fun removeIdenticalSymbolGroup(symbol: String): Unit =
+        throw UnsupportedOperationException("Substantially identical symbols are not supported here")
     suspend fun getLatestPrice(symbol: String): SecurityPrice?
     /**
      * Stores [price] as the symbol's price for [date]'s local day. [previousClose] is the prior
