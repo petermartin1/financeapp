@@ -39,7 +39,7 @@ data class IdenticalSymbolsUiState(
 
 internal suspend fun loadIdenticalSymbols(investments: InvestmentRepository): IdenticalSymbolsUiState {
     val groups = investments.getIdenticalSymbolGroups()
-    val used = (investments.getAllHoldings().map { it.symbol } + investments.getAllSales().map { it.symbol })
+    val used = (investments.getAllHeldLots().map { it.symbol } + investments.getAllSales().map { it.symbol })
         .map { it.trim().uppercase() }.toSet()
     val grouped = groups.flatten().toSet()
     return IdenticalSymbolsUiState(groups, (used - grouped).sorted(), grouped - used)
