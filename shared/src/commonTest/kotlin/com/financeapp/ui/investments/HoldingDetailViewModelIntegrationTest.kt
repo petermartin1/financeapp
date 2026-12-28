@@ -221,6 +221,20 @@ class HoldingDetailViewModelIntegrationTest {
     }
 
     @Test
+    fun `declaring another fund identical updates the open holding's lots, TODO 3-6`() = runTest {
+        val account = database.insertAccountRow()
+        fun date(m: Int, d: Int) = LocalDate(2025, m, d).toStoredMillis()
+        val voo = investments.addHoldingPurchase(account, "VOO", null, 10.0, 1_000_00, date(1, 2), null, null)
+        val ivv = investments.addHoldingPurchase(account, "IVV", null, 10.0, 900_00, date(3, 10), null, null)
+        investments.sellShares(voo, 10.0, 800_00, date(3, 3))
+        val vm = viewModel(ivv)
+        assertEquals(0L, awaitValue(vm.lotAnalytics) { it.size == 1 }.single().washSaleAdjustment)
+
+        investments.addIdenticalSymbolGroup(listOf("VOO", "IVV"))
+        assertEquals(200_00L, awaitValue(vm.lotAnalytics) { it.single().washSaleAdjustment != 0L }.single().washSaleAdjustment)
+    }
+
+    @Test
     fun `lot edits through the detail view update the stored holding`() = runTest {
         val id = purchase("VTI", shares = 1.0, cost = 100_00L, price = 100_00L)
         val vm = viewModel(id)

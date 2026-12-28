@@ -434,10 +434,12 @@ class DatabaseDriverFactoryTest {
                 it[LotSales.shares] = 1.0; it[LotSales.costBasis] = 100L; it[LotSales.proceeds] = 150L; it[LotSales.covered] = reported
             }
             columns.forEach { (table, column) -> exec("ALTER TABLE $table DROP COLUMN $column") }
+            exec("DROP TABLE ${com.financeapp.db.schema.IdenticalSymbols.tableName}")
         }
         assertTrue(columns.none { (table, column) -> column in db.columnNames(table) })
 
         transaction(open()) {
+            assertEquals(0L, com.financeapp.db.schema.IdenticalSymbols.selectAll().count())
             assertEquals(listOf(false), HoldingLots.selectAll().map { it[HoldingLots.covered] })
             assertEquals(
                 listOf(listOf(true, false, false), listOf(false, false, false)),

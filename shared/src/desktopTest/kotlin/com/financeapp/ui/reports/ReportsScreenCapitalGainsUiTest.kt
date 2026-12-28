@@ -1,6 +1,7 @@
 package com.financeapp.ui.reports
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -165,6 +166,41 @@ class ReportsScreenCapitalGainsUiTest {
     }
 
     // TODO 3.6
+
+    @Test
+    fun `two funds can be declared identical, which makes a loss a wash sale, and the group removed again`() {
+        runBlocking {
+            val brokerage = accounts.insertAccount(TestDataFactory.createTestAccount(name = "Brokerage"))
+            val voo = investments.addHoldingPurchase(
+                brokerage, "VOO", null, 10.0, 1_000_00, LocalDate(2026, 1, 2).toStoredMillis(), null, null
+            )
+            investments.sellShares(voo, 10.0, 800_00, LocalDate(2026, 5, 15).toStoredMillis())
+            investments.addHoldingPurchase(brokerage, "IVV", null, 10.0, 700_00, LocalDate(2026, 5, 20).toStoredMillis(), null, null)
+        }
+        val vm = ReportsViewModel(transactions, accounts, categories, tags, investments, today = { today }).also { viewModel = it }
+        compose.setContent { MaterialTheme { ReportsScreen(viewModel = vm, onBack = {}) } }
+
+        compose.onNodeWithText("Capital Gains").performClick()
+        waitForText("Net realized gain or loss")
+        assertEquals(0, compose.onAllNodesWithText("Wash sale", substring = true).fetchSemanticsNodes().size)
+
+        compose.onNodeWithText("Identical Symbols").performClick()
+        compose.onNodeWithText("Treat as Identical").assertIsNotEnabled()
+        compose.onNodeWithText("IVV").performClick()
+        compose.onNodeWithText("Treat as Identical").assertIsNotEnabled()
+        compose.onNodeWithText("VOO").performClick()
+        compose.onNodeWithText("Treat as Identical").performClick()
+        waitForText("IVV, VOO")
+        compose.onNodeWithText("Done").performClick()
+        waitForText("Treated as identical for wash sales: IVV, VOO")
+        waitForText("Wash sale (W): $200.00 loss disallowed, added to the basis of 10.0000 IVV shares bought 2026-05-20")
+
+        compose.onNodeWithText("Identical Symbols").performClick()
+        compose.onNodeWithText("Remove").performClick()
+        waitForText("Treat as Identical")
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithText("Wash sale (W)", substring = true).fetchSemanticsNodes().isEmpty() }
+        assertEquals(emptyList(), runBlocking { investments.getIdenticalSymbolGroups() })
+    }
 
     @Test
     fun `a wash sale shows its disallowed loss, a sale can be marked covered, and TXF is exported`() {

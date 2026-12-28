@@ -45,6 +45,17 @@ fun ReportsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     LaunchedEffect(viewModel) { viewModel.refresh() }
+    // Kept here, not in the report's view: a reload replaces that view with a spinner, which would close the dialog.
+    val identicalSymbols by viewModel.identicalSymbols.collectAsState()
+    var showIdentical by remember { mutableStateOf(false) }
+    if (showIdentical) {
+        IdenticalSymbolsDialog(
+            identicalSymbols,
+            onAdd = viewModel::addIdenticalSymbols,
+            onRemove = viewModel::removeIdenticalSymbols,
+            onDismiss = { showIdentical = false }
+        )
+    }
     // CSV export of the report on screen (TODO 2.5); the tax summary and capital gains have their own buttons.
     val canExport = !uiState.isLoading && when (uiState.selectedType) {
         ReportType.SPENDING_BY_CATEGORY -> uiState.spendingReport.categorySpending.isNotEmpty()
@@ -175,7 +186,9 @@ fun ReportsScreen(
                         onExport = { viewModel.exportCapitalGains(onSaveFile) },
                         onExportTxf = { viewModel.exportCapitalGainsTxf(onSaveFile) },
                         onSetCovered = viewModel::setSaleCovered,
-                        onSetNoForm1099B = viewModel::setSaleNoForm1099B
+                        onSetNoForm1099B = viewModel::setSaleNoForm1099B,
+                        identicalSymbols = identicalSymbols,
+                        onEditIdentical = { showIdentical = true }
                     )
                     ReportType.YEAR_OVER_YEAR -> YearOverYearReportView(uiState.yearOverYearReport)
                     ReportType.CATEGORY_COMPARISON -> CategoryComparisonReportView(
@@ -915,7 +928,7 @@ internal fun taxAdvantagedSalesNote(report: CapitalGainsReport): String? = when 
  */
 internal fun washSaleNote(gain: com.financeapp.domain.model.RealizedGain): String {
     fun shares(list: List<com.financeapp.domain.model.WashSaleReplacement>) = list.joinToString(", ") {
-        "${com.financeapp.ui.investments.formatHoldingShares(it.shares)} shares bought ${it.acquired}"
+        "${com.financeapp.ui.investments.formatHoldingShares(it.shares)} ${it.symbol?.let { s -> "$s " }.orEmpty()}shares bought ${it.acquired}"
     }
     val (permanent, taxable) = gain.washReplacements.partition { it.permanent }
     val disallowed = formatCurrency(gain.washSaleDisallowed)
@@ -942,7 +955,9 @@ private fun CapitalGainsReportView(
     onExport: () -> Unit,
     onExportTxf: () -> Unit = {},
     onSetCovered: (saleId: Long, covered: Boolean) -> Unit = { _, _ -> },
-    onSetNoForm1099B: (saleId: Long, none: Boolean) -> Unit = { _, _ -> }
+    onSetNoForm1099B: (saleId: Long, none: Boolean) -> Unit = { _, _ -> },
+    identicalSymbols: IdenticalSymbolsUiState = IdenticalSymbolsUiState(),
+    onEditIdentical: () -> Unit = {}
 ) {
     if (report.years.isEmpty()) {
         EmptyReportMessage(
@@ -996,6 +1011,10 @@ private fun CapitalGainsReportView(
                         OutlinedButton(onClick = onExportTxf) { Text("Export TXF") }
                         exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
+                    identicalSymbolsNote(identicalSymbols.groups)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(onClick = onEditIdentical) { Text("Identical Symbols") }
                 }
             }
         }

@@ -47,6 +47,14 @@ class WashSaleNoteTest {
     }
 
     @Test
+    fun `shares of another symbol treated as identical are named`() {
+        assertEquals(
+            "Wash sale (W): $200.00 loss disallowed, added to the basis of 10.0000 ITOT shares bought 2025-03-05",
+            washSaleNote(gain(WashSaleReplacement(1, LocalDate(2025, 3, 5), 10.0, 200_00, symbol = "ITOT")))
+        )
+    }
+
+    @Test
     fun `the left-out note counts tax-advantaged sales`() {
         assertNull(taxAdvantagedSalesNote(CapitalGainsReport()))
         assertEquals(

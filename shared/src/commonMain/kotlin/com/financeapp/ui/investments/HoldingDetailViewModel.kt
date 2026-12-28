@@ -68,10 +68,11 @@ class HoldingDetailViewModel(
     /**
      * Wash-sale adjustments on held lots, by lot id (TODO 3.6), worked out again whenever this
      * holding's lots or sales change. A loss sale in another holding of the same symbol (another
-     * account) also counts; that holding's change reloads the lots here via the change feed.
+     * account), or symbols being declared identical, also count; the change feed covers those, as
+     * this holding's own lots and sales stay the same.
      */
     private val washAdjustments: StateFlow<Map<Long, com.financeapp.domain.reporting.HeldLotWashAdjustment>> =
-        combine(_lots, sales) { _, _ -> Unit }
+        combine(_lots, sales, investmentRepository.observeChanges()) { _, _, _ -> Unit }
             .mapLatest {
                 com.financeapp.domain.reporting.heldLotWashAdjustments(
                     investmentRepository.getAllSales(),

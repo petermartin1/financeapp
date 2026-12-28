@@ -461,8 +461,25 @@ class ReportsViewModel(
         )
     }
 
+    private val _identicalSymbols = MutableStateFlow(IdenticalSymbolsUiState())
+    /** The symbols treated as substantially identical for wash sales, loaded with the capital-gains report (TODO 3.6). */
+    val identicalSymbols: StateFlow<IdenticalSymbolsUiState> = _identicalSymbols.asStateFlow()
+
+    /** Treats [symbols] as substantially identical; the repository's change feed reloads the report (TODO 3.6). */
+    fun addIdenticalSymbols(symbols: Set<String>) {
+        val investments = investmentRepository ?: return
+        scope.launchReporting("treat the symbols as identical") { investments.addIdenticalSymbolGroup(symbols) }
+    }
+
+    /** Stops treating the symbols of [group] as identical (TODO 3.6). */
+    fun removeIdenticalSymbols(group: List<String>) {
+        val investments = investmentRepository ?: return
+        scope.launchReporting("remove the group") { group.firstOrNull()?.let { investments.removeIdenticalSymbolGroup(it) } }
+    }
+
     private suspend fun loadCapitalGains(range: ReportDateRange): CapitalGainsReport {
         val investments = investmentRepository ?: return CapitalGainsReport(range = range)
+        _identicalSymbols.value = loadIdenticalSymbols(investments)
         val sales = investments.getAllSales()
         if (sales.isEmpty()) return CapitalGainsReport(range = range)
         // By id rather than getAllAccounts(), whose cached list can still be empty right after start-up.
