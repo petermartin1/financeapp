@@ -147,10 +147,12 @@ class AttachmentsViewModel(
         } catch (e: IllegalArgumentException) {
             ErrorMessages.describe(e, couldNotAttach)
         } catch (e: Exception) {
-            // Also reported like any other failure, so it reaches the crash log.
-            val message = "Couldn't attach $name. ${ErrorMessages.describe(e, "Please try again.")}"
-            AppErrorBus.report(message, e)
-            message
+            // Also reported like any other failure, so it reaches the crash log. That log is plain text:
+            // it gets the failure's type and stack only, never a message, which may hold the file's
+            // name or path.
+            val reason = ErrorMessages.describe(e, "Please try again.")
+            AppErrorBus.report("Couldn't attach a file. Please try again.", Exception(e.javaClass.name).also { it.stackTrace = e.stackTrace })
+            "Couldn't attach $name. $reason"
         }
     }
 

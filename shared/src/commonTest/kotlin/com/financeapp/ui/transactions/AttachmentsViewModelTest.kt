@@ -12,6 +12,7 @@ import com.financeapp.test.clearAllTables
 import com.financeapp.test.createTestDatabase
 import com.financeapp.test.resetTestMain
 import com.financeapp.test.setTestMain
+import com.financeapp.ui.error.CrashLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -273,6 +274,57 @@ class AttachmentsViewModelTest {
         assertEquals(listOf("good.pdf"), other.uiState.value.attachments.map { it.fileName })
         assertTrue(other.uiState.value.error!!.startsWith("Couldn't attach bad.pdf."), other.uiState.value.error)
         other.cleanup()
+    }
+
+    @Test
+    fun `an attachment's name and path never reach the error log`() {
+        val logged = mutableListOf<String>()
+        val sink = CrashLog.sink
+        CrashLog.sink = { logged += it }
+        try {
+            val secret = file("divorce-lawyer-invoice.pdf", byteArrayOf(1))
+            val failing = object : AttachmentRepository by repo {
+                // Like an IO failure: the exception's own message carries the whole path.
+                override suspend fun addAttachment(transactionId: Long, fileName: String, data: ByteArray): Long =
+                    throw java.io.IOException("${secret.absolutePath} (Operation not permitted)", RuntimeException(fileName))
+            }
+            val other = AttachmentsViewModel(failing, chooseFile = { null }, ioDispatcher = Dispatchers.Unconfined)
+            other.load(txnId)
+
+            other.attachFiles(listOf(secret.absolutePath))
+            // Refusals are only shown on screen.
+            val folder = File(dir, "divorce-lawyer-folder").apply { mkdir() }
+            other.attachFiles(listOf(folder.absolutePath, File(dir, "divorce-lawyer-gone.pdf").absolutePath))
+
+            assertEquals(1, logged.size, logged.toString())
+            val entry = logged.single()
+            assertFalse(entry.contains("divorce"), entry)
+            assertFalse(entry.contains(dir.absolutePath), entry)
+            assertTrue(entry.contains("java.io.IOException"), entry)
+            assertTrue(other.uiState.value.error!!.contains("divorce-lawyer-gone.pdf"))
+            other.cleanup()
+        } finally {
+            CrashLog.sink = sink
+        }
+    }
+
+    @Test
+    fun `a failed unexpected add still names the file on screen`() {
+        val sink = CrashLog.sink
+        CrashLog.sink = { }
+        try {
+            val failing = object : AttachmentRepository by repo {
+                override suspend fun addAttachment(transactionId: Long, fileName: String, data: ByteArray): Long =
+                    throw IllegalStateException("boom")
+            }
+            val other = AttachmentsViewModel(failing, chooseFile = { null }, ioDispatcher = Dispatchers.Unconfined)
+            other.load(txnId)
+            other.attachFiles(listOf(file("seen.pdf", byteArrayOf(1)).absolutePath))
+            assertTrue(other.uiState.value.error!!.startsWith("Couldn't attach seen.pdf."), other.uiState.value.error)
+            other.cleanup()
+        } finally {
+            CrashLog.sink = sink
+        }
     }
 
     /** A view model whose first add waits for [gate], with a count of auto-lock holds. */
