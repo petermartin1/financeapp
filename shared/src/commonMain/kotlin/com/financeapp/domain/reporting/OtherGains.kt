@@ -19,7 +19,16 @@ import kotlin.math.abs
 
 private const val WASH_WINDOW_DAYS = 30
 
-private fun sameSymbol(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
+/** Whether two symbols are the same security: the same symbol, or declared identical in [groups] (TODO 3.6). */
+internal class SameSecurity(private val groups: List<List<String>>) {
+    private fun key(symbol: String) = symbol.trim().uppercase()
+    private fun groupOf(symbol: String) = groups.firstOrNull { group -> group.any { key(it) == key(symbol) } }
+
+    fun matches(a: String, b: String) = key(a) == key(b) || groupOf(a)?.any { key(it) == key(b) } == true
+
+    /** [symbol] for a note, saying when others count as the same. */
+    fun named(symbol: String) = if (groupOf(symbol) == null) symbol else "$symbol or a symbol declared identical to it"
+}
 
 /** When a short sale was open: from its sale until the last of it was covered, or still ([end] null). */
 private class ShortPeriod(val id: Long, val symbol: String, val start: LocalDate, val end: LocalDate?)
@@ -43,7 +52,8 @@ internal fun otherRealizedGains(
     shortSales: List<ShortSale>,
     sales: List<LotSale>,
     heldLots: List<HeldLot>,
-    accountNames: Map<Long, String>
+    accountNames: Map<Long, String>,
+    same: SameSecurity
 ): List<RealizedGain> = gains.filterNot { it.taxAdvantaged }.map { gain ->
     val isCover = gain.kind == OtherGainKind.COVER
     val start = gain.startDate.toCalendarDate()
@@ -55,7 +65,7 @@ internal fun otherRealizedGains(
             id = -gain.id, accountId = gain.accountId, symbol = gain.symbol,
             acquiredDate = if (isCover) gain.gainDate else gain.startDate, saleDate = gain.gainDate,
             shares = gain.shares, costBasis = gain.costBasis, proceeds = gain.proceeds,
-            covered = gain.covered, dateUnknown = gain.dateUnknown
+            covered = gain.covered, noForm1099B = gain.noForm1099B, dateUnknown = gain.dateUnknown
         ),
         accountName = accountNames[gain.accountId].orEmpty(),
         acquired = acquired,
@@ -63,24 +73,26 @@ internal fun otherRealizedGains(
         term = if (isCover) GainTerm.SHORT else gainTerm(start, end),
         kind = gain.kind,
         shortSold = start.takeIf { isCover },
-        notes = if (isCover) coverNotes(gain, start, end, shortSales, sales, heldLots) else listOf(RETURN_OF_CAPITAL_NOTE)
+        notes = if (isCover) coverNotes(gain, start, end, shortSales, sales, heldLots, same) else listOf(RETURN_OF_CAPITAL_NOTE)
     )
 }
 
 internal const val RETURN_OF_CAPITAL_NOTE =
-    "Return of capital above what the shares cost: no shares were sold. It usually isn't on a Form 1099-B, which makes it box C or F, not the box shown."
+    "Return of capital above what the shares cost: no shares were sold. It usually isn't on a Form 1099-B; if it is on yours, untick No Form 1099-B."
 
 private fun coverNotes(
-    gain: OtherGain, opened: LocalDate, covered: LocalDate, shortSales: List<ShortSale>, sales: List<LotSale>, heldLots: List<HeldLot>
+    gain: OtherGain, opened: LocalDate, covered: LocalDate, shortSales: List<ShortSale>, sales: List<LotSale>, heldLots: List<HeldLot>,
+    same: SameSecurity
 ): List<String> = buildList {
     val symbol = gain.symbol
+    val name = same.named(symbol)
     val isLoss = gain.gainLoss < 0
-    val sold = sales.filter { sameSymbol(it.symbol, symbol) }
-    val held = heldLots.any { sameSymbol(it.symbol, symbol) && (it.dateUnknown || it.acquiredDate.toCalendarDate() <= covered) } ||
+    val sold = sales.filter { same.matches(it.symbol, symbol) }
+    val held = heldLots.any { same.matches(it.symbol, symbol) && (it.dateUnknown || it.acquiredDate.toCalendarDate() <= covered) } ||
         sold.any { (it.dateUnknown || it.acquiredDate.toCalendarDate() <= covered) && it.saleDate.toCalendarDate() >= opened }
     if (held) {
         add(
-            "$symbol was also held while this short sale was open, and the tax rules for that aren't applied: " +
+            "$name was also held while this short sale was open, and the tax rules for that aren't applied: " +
                 (if (isLoss) "this loss may be long-term, " else "the gain may have to be reported for the day of the short sale, ") +
                 "and the holding period of the shares held may start again. See Short Sales in IRS Publication 550."
         )
@@ -88,9 +100,9 @@ private fun coverNotes(
     if (isLoss) {
         fun near(date: Long) = abs(date.toCalendarDate().daysUntil(covered)) <= WASH_WINDOW_DAYS
         if (sold.any { near(it.saleDate) } ||
-            shortSales.any { it.id != gain.sourceId && sameSymbol(it.symbol, symbol) && near(it.openedDate) }
+            shortSales.any { it.id != gain.sourceId && same.matches(it.symbol, symbol) && near(it.openedDate) }
         ) {
-            add("Possible wash sale: $symbol was sold or sold short again within 30 days of this cover. The loss is shown in full.")
+            add("Possible wash sale: $name was sold or sold short again within 30 days of this cover. The loss is shown in full.")
         }
         if (covered.monthNumber == 12 && covered.day >= 28) {
             add("A loss on a short sale covered in the last days of the year may belong to the next year, when the trade settled.")
@@ -99,28 +111,29 @@ private fun coverNotes(
 }
 
 /** Notes for the row of a lot sale that a short sale of the same symbol may change; empty for most. */
-internal fun shortSaleNotes(row: RealizedGain, shortSales: List<ShortSale>, gains: List<OtherGain>): List<String> {
+internal fun shortSaleNotes(row: RealizedGain, shortSales: List<ShortSale>, gains: List<OtherGain>, same: SameSecurity): List<String> {
     val symbol = row.sale.symbol
-    if (shortSales.none { sameSymbol(it.symbol, symbol) }) return emptyList()
+    val name = same.named(symbol)
+    if (shortSales.none { same.matches(it.symbol, symbol) }) return emptyList()
     return buildList {
         if (row.term == GainTerm.LONG) {
             val restarted = shortPeriods(shortSales, gains).any {
-                sameSymbol(it.symbol, symbol) && it.start <= row.sold && (it.end == null || it.end >= row.purchased) &&
+                same.matches(it.symbol, symbol) && it.start <= row.sold && (it.end == null || it.end >= row.purchased) &&
                     gainTerm(row.acquired, it.start) == GainTerm.SHORT
             }
             if (restarted) {
                 add(
-                    "$symbol was sold short before these shares had been held for more than a year, so their holding period may have " +
+                    "$name was sold short before these shares had been held for more than a year, so their holding period may have " +
                         "started again and this may be short-term. See Short Sales in IRS Publication 550."
                 )
             }
         }
         val bought = gains.any {
-            it.kind == OtherGainKind.COVER && sameSymbol(it.symbol, symbol) &&
+            it.kind == OtherGainKind.COVER && same.matches(it.symbol, symbol) &&
                 abs(it.gainDate.toCalendarDate().daysUntil(row.sold)) <= WASH_WINDOW_DAYS
         }
         if (row.proceeds < row.costBasis && bought) {
-            add("Possible wash sale: $symbol was bought to cover a short sale within 30 days of this loss. Nothing is disallowed for it here.")
+            add("Possible wash sale: $name was bought to cover a short sale within 30 days of this loss. Nothing is disallowed for it here.")
         }
     }
 }

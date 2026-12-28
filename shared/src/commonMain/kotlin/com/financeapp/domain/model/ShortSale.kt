@@ -78,6 +78,8 @@ data class OtherGain(
     /** Shared by the rows of one cover or payment. */
     val groupId: Long? = null,
     val covered: Boolean = false,
+    /** As [LotSale.noForm1099B]; a return of capital starts with it set, as it usually isn't on the form. */
+    val noForm1099B: Boolean = false,
     /** The lot's purchase date is a placeholder (TODO 0.44b). */
     val dateUnknown: Boolean = false,
     val taxAdvantaged: Boolean = false

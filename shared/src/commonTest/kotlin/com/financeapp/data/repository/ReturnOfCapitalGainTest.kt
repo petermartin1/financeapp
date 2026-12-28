@@ -3,6 +3,7 @@ package com.financeapp.data.repository
 import com.financeapp.db.schema.HoldingLots
 import com.financeapp.db.schema.OtherGains
 import com.financeapp.db.schema.Transactions
+import com.financeapp.domain.model.Form8949Box
 import com.financeapp.domain.model.GainTerm
 import com.financeapp.domain.model.ImportedInvestmentTransaction
 import com.financeapp.domain.model.InvestmentAction
@@ -64,6 +65,23 @@ class ReturnOfCapitalGainTest {
     private suspend fun import(vararg rows: ImportedInvestmentTransaction) = repository.importInvestmentTransactions(account, rows.toList())
     private suspend fun gains() = repository.getOtherGains().map { listOf(it.shares, it.proceeds, it.costBasis) }
     private fun costs() = transaction(database) { HoldingLots.selectAll().orderBy(HoldingLots.id).map { it[HoldingLots.costBasis] } }
+
+    @Test
+    fun `it starts in the box for no Form 1099-B, and ticking either choice clears the other`() = runTest {
+        import(old, recent, payment)
+        val id = -repository.getOtherGains().single().id
+        suspend fun box() = buildCapitalGainsReport(
+            ReportDateRange(LocalDate(2024, 1, 1), LocalDate(2024, 12, 31)), emptyList(), emptyMap(), otherGains = repository.getOtherGains()
+        ).years.single().sales.single().box
+
+        assertEquals(Form8949Box.C, box())
+        repository.setSaleCovered(id, true)
+        assertEquals(Form8949Box.A, box())
+        repository.setSaleNoForm1099B(id, true)
+        assertEquals(Form8949Box.C, box())
+        repository.setSaleNoForm1099B(id, false)
+        assertEquals(Form8949Box.B, box())
+    }
 
     @Test
     fun `only the part above a lot's own cost is a gain, with that lot's term`() = runTest {

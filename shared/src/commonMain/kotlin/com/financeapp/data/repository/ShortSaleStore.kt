@@ -276,6 +276,7 @@ internal fun recordReturnOfCapitalGains(
             it[costBasis] = 0L
             it[sourceId] = lot[HoldingLots.id].value
             it[dateUnknown] = lot[HoldingLots.dateUnknown]
+            it[noForm1099B] = true // a broker reports a sale there, and nothing was sold
             it[OtherGains.importId] = importId
             it[cashTransactionId] = cashId
             it[recordedAt] = now
@@ -326,6 +327,7 @@ internal fun ResultRow.toOtherGain(taxAdvantagedAccounts: Set<Long> = emptySet()
     sourceId = this[OtherGains.sourceId].toLong(),
     groupId = this[OtherGains.groupId]?.toLong(),
     covered = this[OtherGains.covered],
+    noForm1099B = this[OtherGains.noForm1099B],
     dateUnknown = this[OtherGains.dateUnknown],
     taxAdvantaged = this[OtherGains.accountId].value.toLong() in taxAdvantagedAccounts
 )

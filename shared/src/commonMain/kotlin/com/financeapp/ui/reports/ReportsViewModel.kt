@@ -480,7 +480,8 @@ class ReportsViewModel(
 
     private suspend fun loadCapitalGains(range: ReportDateRange): CapitalGainsReport {
         val investments = investmentRepository ?: return CapitalGainsReport(range = range)
-        _identicalSymbols.value = loadIdenticalSymbols(investments)
+        val identical = loadIdenticalSymbols(investments)
+        _identicalSymbols.value = identical
         val sales = investments.getAllSales()
         val otherGains = investments.getOtherGains()
         if (sales.isEmpty() && otherGains.isEmpty()) return CapitalGainsReport(range = range)
@@ -489,7 +490,7 @@ class ReportsViewModel(
             .associateWith { accountRepository.getAccountById(it)?.name.orEmpty() }
         // Lots still held can be wash-sale replacements (TODO 3.6).
         return buildCapitalGainsReport(
-            range, sales, accountNames, investments.getAllHeldLots(), otherGains, investments.getShortTrades().sales
+            range, sales, accountNames, investments.getAllHeldLots(), otherGains, investments.getShortTrades().sales, identical.groups
         )
     }
 

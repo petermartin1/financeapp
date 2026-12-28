@@ -282,6 +282,7 @@ object OtherGains : IntIdTable("OtherGain") {
     val sourceId = integer("source_id")        // the ShortSale or HoldingLot row; the lot may be gone
     val groupId = integer("group_id").nullable() // its cover's or payment's first row
     val covered = bool("covered").default(false) // as LotSales.covered
+    val noForm1099B = bool("no_form_1099b").default(false) // as LotSales.noForm1099B
     val dateUnknown = bool("purchase_date_unknown").default(false)
     val importId = varchar("import_id", 255).nullable()
     val cashTransactionId = integer("cash_transaction_id").nullable()

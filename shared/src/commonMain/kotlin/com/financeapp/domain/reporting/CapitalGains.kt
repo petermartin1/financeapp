@@ -35,7 +35,8 @@ fun gainTerm(acquired: LocalDate, sold: LocalDate): GainTerm =
  * aren't listed; [CapitalGainsReport.taxAdvantagedSalesLeftOut] counts those in [range].
  *
  * [otherGains] are listed with the sales by the day of the gain, and rows [shortSales] may change the
- * tax on say so (TODO 3.7); see [otherRealizedGains].
+ * tax on say so (TODO 3.7); see [otherRealizedGains]. [identicalSymbols] are the groups the user
+ * declared substantially identical, for those notes; the sales already carry their own.
  */
 fun buildCapitalGainsReport(
     range: ReportDateRange,
@@ -43,11 +44,13 @@ fun buildCapitalGainsReport(
     accountNames: Map<Long, String>,
     heldLots: List<HeldLot> = emptyList(),
     otherGains: List<OtherGain> = emptyList(),
-    shortSales: List<ShortSale> = emptyList()
+    shortSales: List<ShortSale> = emptyList(),
+    identicalSymbols: List<List<String>> = emptyList()
 ): CapitalGainsReport {
+    val same = SameSecurity(identicalSymbols)
     val gains = realizedGainsWithWashSales(sales, heldLots, accountNames)
-        .map { row -> shortSaleNotes(row, shortSales, otherGains).let { if (it.isEmpty()) row else row.copy(notes = it) } }
-        .plus(otherRealizedGains(otherGains, shortSales, sales, heldLots, accountNames))
+        .map { row -> shortSaleNotes(row, shortSales, otherGains, same).let { if (it.isEmpty()) row else row.copy(notes = it) } }
+        .plus(otherRealizedGains(otherGains, shortSales, sales, heldLots, accountNames, same))
         .filter { it.sold >= range.start && it.sold <= range.end }
     val years = gains
         .groupBy { it.sold.year }

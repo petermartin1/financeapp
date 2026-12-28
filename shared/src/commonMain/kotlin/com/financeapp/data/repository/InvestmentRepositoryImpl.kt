@@ -644,8 +644,10 @@ class InvestmentRepositoryImpl(
 
     override suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit = withContext(ioDispatcher) {
         transaction(database) {
-            if (saleId < 0) OtherGains.update({ OtherGains.id eq -saleId.toInt() }) { it[OtherGains.covered] = covered }
-            else LotSales.update({ LotSales.id eq saleId.toInt() }) {
+            if (saleId < 0) OtherGains.update({ OtherGains.id eq -saleId.toInt() }) {
+                it[OtherGains.covered] = covered
+                if (covered) it[OtherGains.noForm1099B] = false
+            } else LotSales.update({ LotSales.id eq saleId.toInt() }) {
                 it[LotSales.covered] = covered
                 if (covered) it[LotSales.noForm1099B] = false
             }
@@ -655,7 +657,10 @@ class InvestmentRepositoryImpl(
 
     override suspend fun setSaleNoForm1099B(saleId: Long, none: Boolean): Unit = withContext(ioDispatcher) {
         transaction(database) {
-            LotSales.update({ LotSales.id eq saleId.toInt() }) {
+            if (saleId < 0) OtherGains.update({ OtherGains.id eq -saleId.toInt() }) {
+                it[OtherGains.noForm1099B] = none
+                if (none) it[OtherGains.covered] = false
+            } else LotSales.update({ LotSales.id eq saleId.toInt() }) {
                 it[LotSales.noForm1099B] = none
                 if (none) it[LotSales.covered] = false
             }

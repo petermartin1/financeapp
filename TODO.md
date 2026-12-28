@@ -23,9 +23,8 @@ Workflow: fix bugs TDD-style. Write the failing regression test first, then the 
 ## Suggested next five
 
 1. 5.7 check the category guesses against real data
-2. 3.6 remaining: covered flag per lot or from a 1099-B, boxes C/F, "substantially identical"
-3. 3.7 remaining: options, short sales, chosen-lot sales (see the item)
-4. 5.1 drag and drop onto the attachment dialog (no new dependency)
+2. Try the 2026-12-27/28 work in the real app: watched folder, a real drag onto the attachments area, Identical Symbols
+3. 3.6 remaining: covered flag from an imported 1099-B (needs a sample file)
 
 ---
 
@@ -49,19 +48,12 @@ Nothing open.
 
 ## 3. Investments
 
-- [ ] **3.6 Low — Capital-gains report follow-ups (after 3.2).** Reports > Capital Gains
-      lists each lot sale by tax year with wash-sale adjustments (code W, same symbol bought within
-      30 days in any account), its Form 8949 box (A/B/D/E from a per-sale "basis reported" flag,
-      off by default), and CSV and TXF v042 exports. A held replacement lot shows its adjusted
-      basis, the adjustment and the carried-over holding period in Manage Lots, and holding cost and
-      gain everywhere (Lots totals, the Investments list, portfolio totals, Performance and new
-      snapshots; older snapshots keep the cost they recorded) use that adjusted basis. Investment
-      accounts can be marked "Tax-advantaged (IRA/401k)" (add or Edit dialog): a taxable loss bought
-      back in one within 30 days is code W but disallowed for good (no basis or holding period
-      carried over; shown on the row, in the summary and a CSV "Permanently disallowed" column), and
-      sales inside one are left out of the report (counted in a note) and never make a wash sale.
-      Not done: the covered flag is per sale, not set on the lot or read from an imported 1099-B;
-      boxes C/F (no 1099-B); "substantially identical" beyond the same symbol.
+- [ ] **3.6 Low — Import Form 1099-B (rest of the capital-gains follow-ups).** Done: covered flag per
+      lot (Manage Lots; sales start with it, per-sale override), Form 8949 boxes C/F ("No Form 1099-B"
+      per sale; TXF 712/714), and symbols the user declares substantially identical for wash sales
+      (Identical Symbols on the report; all accounts and years, matched share for share). Not done:
+      reading covered/not covered from an imported 1099-B (no sample file to build against). The TXF
+      export hasn't been tried in real tax software.
 - [ ] **3.7 Low — Brokerage import follow-ups (after 3.3).** Done: OFX `SPLIT`
       (lot shares scaled, cost kept, cash in lieu sold as the fraction), `RETOFCAP` (lot cost lowered by
       shares, cash credited as a transfer), `TRANSFER` in/out (lot added at AVGCOSTBASIS x units and
@@ -74,11 +66,14 @@ Nothing open.
       identifiers (`SELLTYPE` is only SELL/SELLSHORT), so there is nothing to select lots from. Fixed:
       `BUYOPT`/`SELLOPT` were read as share buys/sells; they are now skipped. Not done (counted as
       skipped and listed): options (`BUYOPT`/`SELLOPT`/`CLOSUREOPT`, QIF Grant/Vest/Exercise/Expire,
-      which are employee stock options), and short sales (OFX `SELLTYPE` SELLSHORT / `BUYTYPE`
-      BUYTOCOVER, QIF ShtSell/CvrShrt), since a holding can't go below zero shares. Still refused
-      (listed) rather than booked: a return of capital above a lot's cost (the excess is a capital gain
-      with no shares sold, which the sales model can't hold) and cash in lieu that doesn't match the
-      file's post-split share count.
+      which are employee stock options; Peter chose on 2026-12-14 to leave them skipped), and short
+      positions transferred between brokers (the file lacks the sale proceeds). Done 2026-12-28: short
+      sales and covers (`ShortSale`/`OtherGain` tables, oldest first, undo, what is owed off net worth,
+      Capital Gains rows with notes for the tax rules not applied: also held, wash sales, late
+      December) and returns of capital above a lot's cost, booked as a gain. Not handled: payments in
+      lieu of dividends on shorts open 45 days or less. Still refused (listed): cash in lieu that
+      doesn't match the file's post-split share count, and a return of capital above a cost of $0 or
+      one raised by a wash sale.
 
 ## 4. Budgets, goals and subscriptions
 
@@ -87,9 +82,10 @@ Nothing open.
 ## 5. Transactions, import and search
 
 - [ ] **5.1 Low — Attachment follow-ups** (after 5.5). The register now shows a paperclip on rows
-      with attachments, and images (png/jpg/gif/bmp/webp) preview in the app. Not done: in-app PDF
-      preview (needs a PDF renderer dependency; a PDF is still saved out as a copy to view) and drag
-      and drop onto the dialog. Deferred by Peter on 2026-12-14 (no PDF library for now).
+      with attachments, images (png/jpg/gif/bmp/webp) preview in the app, and files can be dragged onto
+      the Edit Transaction dialog's Attachments area (a real drag from Finder hasn't been tried yet).
+      Not done: in-app PDF preview (needs a PDF renderer dependency; a PDF is still saved out as a copy
+      to view). Deferred by Peter on 2026-12-14 (no PDF library for now).
 - [ ] **5.7 Low — Category guess follow-ups.** `NewPayeeAccuracyTest` measures guesses for new payees (precision
       1.00 with and without an MCC, on 94 sample merchants). Local merchants with no telling word ("UWAJIMAYA")
       get no guess, by design. Not yet checked against real data: `CategoryGuessCheckTest` does it from a
@@ -102,8 +98,7 @@ Nothing open (6.1 Touch ID moved to "Decided against" on 2026-12-14).
 
 ## 7. Quality, polish and docs
 
-- [ ] **7.11 Low — Undoing a sale after the holding's symbol changed** puts the shares in a new holding under the
-      old symbol. No screen changes a symbol today, so this can't be reached yet.
+Nothing open.
 
 ---
 

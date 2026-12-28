@@ -99,6 +99,12 @@ class ShortSaleImportTest {
     }
 
     @Test
+    fun `a symbol only sold short can be declared identical to another`() = runTest {
+        applied(row("S1", SELL_SHORT, day(1, 5), 10.0, 1_000_00))
+        assertEquals(listOf("AAPL"), com.financeapp.ui.reports.loadIdenticalSymbols(repository).available)
+    }
+
+    @Test
     fun `a short sale adds to the cash and is owed, without a holding`() = runTest {
         applied(row("S1", SELL_SHORT, day(1, 5), 10.0, 1_000_00))
 

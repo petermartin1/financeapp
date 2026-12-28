@@ -110,6 +110,31 @@ class OtherGainsTest {
     }
 
     @Test
+    fun `symbols declared identical count as the same one in the short sale notes`() {
+        val covered = LocalDate(2023, 6, 2)
+        val shorts = listOf(short(1, opened))
+        val other = sale(LocalDate(2022, 12, 1), LocalDate(2024, 6, 3), 1_00, 2_00).copy(symbol = "AAPB")
+        fun notes(gain: OtherGain, sales: List<LotSale>, lots: List<HeldLot>, groups: List<List<String>>) =
+            buildCapitalGainsReport(allTime, sales, names, lots, listOf(gain), shorts, groups)
+                .years.flatMap { it.sales }.associate { (it.kind != null) to it.notes }
+
+        val lot = listOf(held(LocalDate(2022, 1, 3)).copy(symbol = "aapb"))
+        val group = listOf(listOf("AAPB", "AAPL"))
+        assertEquals(emptyList(), notes(cover(opened, covered, 700_00), emptyList(), lot, emptyList()).getValue(true))
+        assertEquals(emptyList(), notes(cover(opened, covered, 700_00), emptyList(), lot, listOf(listOf("AAPB", "VTI"))).getValue(true))
+        val held = notes(cover(opened, covered, 700_00), emptyList(), lot, group).getValue(true).single()
+        assertTrue("AAPL or a symbol declared identical to it was also held" in held, held)
+
+        assertEquals(emptyList(), notes(cover(opened, covered, 700_00), listOf(other), emptyList(), emptyList()).getValue(false))
+        assertTrue("short-term" in notes(cover(opened, covered, 700_00), listOf(other), emptyList(), group).getValue(false).single())
+
+        val nearLoss = sale(LocalDate(2023, 6, 5), LocalDate(2023, 6, 20), 500_00, 400_00).copy(symbol = "AAPB")
+        val both = notes(cover(opened, covered, 1_200_00), listOf(nearLoss), emptyList(), group)
+        assertTrue("bought to cover" in both.getValue(false).single())
+        assertTrue(both.getValue(true).any { "Possible wash sale" in it })
+    }
+
+    @Test
     fun `without short sales the CSV has no note column`() {
         val report = buildCapitalGainsReport(allTime, listOf(sale(opened, LocalDate(2023, 6, 2), 1_00, 2_00)), names)
         assertTrue(capitalGainsCsv(report).lines().first().endsWith("Permanently disallowed"))
