@@ -29,15 +29,6 @@ import kotlin.math.floor
 import kotlin.random.Random
 import kotlin.time.Instant
 
-/**
- * Problems these sequences have found that are still open (TODO.md, 7.11). Steps steer around them, or every
- * run would stop there and hide anything new. Delete an entry when its problem is fixed.
- */
-internal enum class KnownIssue {
-    /** Undoing a sale after renaming the holding puts the shares in a new holding under the old symbol (7.11). */
-    UNDO_AFTER_RENAME
-}
-
 /** A rule was broken. [message] starts with the rule's name and a colon. */
 internal class BrokenRule(message: String) : Exception(message)
 
@@ -50,7 +41,7 @@ internal class BrokenRule(message: String) : Exception(message)
  *
  * Step [i] draws only on (seed, i), so steps can be left out to find the few that cause a failure.
  */
-internal class RandomLedger(private val seed: Long, private val avoid: Set<KnownIssue> = KnownIssue.entries.toSet()) {
+internal class RandomLedger(private val seed: Long) {
     private val db = createTestDatabase()
     private val stack = ImportTestStack(db, Dispatchers.Unconfined)
     private val loans = LoanRepositoryImpl(db, Dispatchers.Unconfined)
@@ -617,13 +608,14 @@ internal class RandomLedger(private val seed: Long, private val avoid: Set<Known
     private suspend fun renameHolding(): Boolean? {
         val before = db.ledgerSnapshot()
         val h = before.holdings.values.pick() ?: return null
-        if (KnownIssue.UNDO_AFTER_RENAME in avoid && before.sales.values.any { it.accountId == h.accountId && it.symbol == h.symbol }) return null
         val to = "NEW${++counter}"
         say("${h.symbol} to $to")
         investments.updateHolding(investments.getHoldingById(h.id)!!.copy(symbol = to))
         val after = db.ledgerSnapshot()
         expectRows(before, after)
         if (after.holdings - h.id != before.holdings - h.id || after.holdings[h.id] != h.copy(symbol = to)) fail("RENAME", "changed more than the symbol")
+        // Its splits are the renamed holding's now, so older shares of the old symbol imported later aren't converted by them.
+        splitsIn.replaceAll { (account, split) -> account to if (account == h.accountId && split.symbol == h.symbol) split.copy(symbol = to) else split }
         return true
     }
 

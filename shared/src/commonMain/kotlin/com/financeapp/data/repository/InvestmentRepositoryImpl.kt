@@ -192,7 +192,10 @@ class InvestmentRepositoryImpl(
     }
 
     override suspend fun updateHolding(holding: Holding): Unit = withContext(ioDispatcher) {
-        transaction(database) {
+        val renamed = transaction(database) {
+            val old = Holdings.selectAll().where { Holdings.id eq holding.id.toInt() }.singleOrNull()
+            val renamed = old != null && old[Holdings.symbol] != holding.symbol
+            if (renamed) renameTrades(old[Holdings.accountId].value, old[Holdings.symbol], holding.symbol)
             Holdings.update({ Holdings.id eq holding.id.toInt() }) {
                 it[symbol] = holding.symbol
                 it[name] = holding.name
@@ -201,8 +204,20 @@ class InvestmentRepositoryImpl(
             }
             // Renaming the symbol away may leave the old one held nowhere (TODO 0.44a).
             pruneOrphanManualPrices()
+            renamed
         }
+        if (renamed) notifySalesChanged()
         notifyHoldingsChanged()
+    }
+
+    /**
+     * Sales and share events are kept by symbol, so they follow a holding whose symbol changes:
+     * undoing a sale then puts the shares back in it (TODO 7.11). Call inside a DB transaction.
+     */
+    private fun renameTrades(accountId: Int, from: String, to: String) {
+        LotSales.update({ (LotSales.accountId eq accountId) and (LotSales.symbol eq from) }) { it[symbol] = to }
+        AppliedShareEvents.update({ (AppliedShareEvents.accountId eq accountId) and (AppliedShareEvents.symbol eq from) }) { it[symbol] = to }
+        DeletedTradeRows.update({ (DeletedTradeRows.accountId eq accountId) and (DeletedTradeRows.symbol eq from) }) { it[symbol] = to }
     }
 
     override suspend fun deleteHolding(id: Long): Unit = withContext(ioDispatcher) {
