@@ -209,7 +209,10 @@ val sharedModule = module {
     single { AccountsViewModel(get(), get<InvestmentRepository>()) }
     single { com.financeapp.ui.onboarding.OnboardingViewModel(get(), get()) }
     factory { com.financeapp.ui.accounts.LoanViewModel(get(), get()) }
-    factory { com.financeapp.ui.transactions.AttachmentsViewModel(get()) }
+    factory {
+        val vault = get<VaultViewModel>()
+        com.financeapp.ui.transactions.AttachmentsViewModel(get(), beginBusy = vault::beginBusy, endBusy = vault::endBusy)
+    }
     single { TransactionsViewModel(get(), get(), get(), get(), get(), get()) }
     single { CategoriesViewModel(get()) }
     single { com.financeapp.ui.categories.AutoCategorizeViewModel(get(), get(), get(), get()) }

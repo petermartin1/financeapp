@@ -1,5 +1,7 @@
 package com.financeapp.ui.transactions
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.financeapp.domain.model.MAX_ATTACHMENT_BYTES
@@ -39,7 +42,22 @@ fun AttachmentsSection(viewModel: AttachmentsViewModel, modifier: Modifier = Mod
     val state by viewModel.uiState.collectAsState()
     var toRemove by remember { mutableStateOf<TransactionAttachment?>(null) }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Files dragged in from Finder or Explorer are attached here (TODO 5.1).
+    val dropShape = MaterialTheme.shapes.small
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .fileDropTarget(
+                onHoverChange = viewModel::setDropHover,
+                onFiles = { files -> viewModel.attachFiles(files.map { it.absolutePath }) }
+            )
+            .background(
+                if (state.isDropHover) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                dropShape
+            )
+            .border(2.dp, if (state.isDropHover) MaterialTheme.colorScheme.primary else Color.Transparent, dropShape),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         Text("Attachments", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.attachments.forEach { attachment ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -70,6 +88,15 @@ fun AttachmentsSection(viewModel: AttachmentsViewModel, modifier: Modifier = Mod
                 Spacer(Modifier.width(4.dp))
                 Text("Attach file")
             }
+            Text(
+                when {
+                    state.isDropHover -> "Drop to attach"
+                    state.isAdding -> "Attaching..."
+                    else -> "or drop files here"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         Text(
             "Up to ${formatFileSize(MAX_ATTACHMENT_BYTES)} per file. Stored encrypted in your database and included in backups.",
