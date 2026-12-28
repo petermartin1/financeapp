@@ -515,6 +515,7 @@ fun EditTransactionDialog(
     val attachmentsViewModel: AttachmentsViewModel = koinInject()
     LaunchedEffect(txn.id) { attachmentsViewModel.load(txn.id) }
     DisposableEffect(attachmentsViewModel) { onDispose { attachmentsViewModel.cleanup() } }
+    val attachmentsState by attachmentsViewModel.uiState.collectAsState()
 
     // Keep the selected category in sync with the live list (R21): resolve it once categories
     // load, and drop it if it was deleted elsewhere while this dialog was open so we never save
@@ -736,6 +737,8 @@ fun EditTransactionDialog(
                 ) {
                     TextButton(
                         onClick = { showDeleteConfirmation = true },
+                        // Not while files are still being attached to it.
+                        enabled = !attachmentsState.isAdding,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         )

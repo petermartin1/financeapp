@@ -1,6 +1,8 @@
 package com.financeapp.ui.transactions
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -106,6 +108,34 @@ class AttachmentsUiTest {
         val out = java.io.ByteArrayOutputStream()
         javax.imageio.ImageIO.write(image, "png", out)
         return out.toByteArray()
+    }
+
+    // TODO 5.1: deleting the transaction while files are still going into it would lose them with an error.
+    @Test
+    fun `the transaction can't be deleted while files are still being attached`() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : com.financeapp.domain.repository.AttachmentRepository by env.attachments {
+            override suspend fun addAttachment(transactionId: Long, fileName: String, data: ByteArray): Long {
+                gate.await()
+                return env.attachments.addAttachment(transactionId, fileName, data)
+            }
+        }
+        org.koin.core.context.loadKoinModules(org.koin.dsl.module {
+            factory {
+                AttachmentsViewModel(slow, chooseFile = { env.pickAttachment() }, ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
+            }
+        })
+        val receipt = File(dir, "receipt.jpg").apply { writeBytes(ByteArray(8) { 1 }) }
+        env.pickAttachment = { receipt.absolutePath }
+        show()
+
+        compose.onNodeWithText("Attach file").performScrollTo().performClick()
+        waitForText("Attaching...")
+        compose.onNodeWithText("Delete Transaction").assertIsNotEnabled()
+
+        gate.complete(Unit)
+        waitForText("Attached receipt.jpg")
+        compose.onNodeWithText("Delete Transaction").assertIsEnabled()
     }
 
     // TODO 5.1
