@@ -162,6 +162,8 @@ object HoldingLots : IntIdTable("HoldingLot") {
     // True when the real purchase date isn't known (TODO 0.44b): the lot was made from a holding
     // recorded before lots existed, and [acquiredDate] is only a placeholder until the user enters it.
     val dateUnknown = bool("purchase_date_unknown").default(false)
+    // Basis reported to the IRS (TODO 3.6): what [LotSales.covered] starts as on a sale from this lot.
+    val covered = bool("covered").default(false)
 
     init {
         index(false, holdingId, acquiredDate)
@@ -227,6 +229,9 @@ object LotSales : IntIdTable("LotSale") {
     // When the sale was entered (epoch millis), so performance can tell which snapshots it falls
     // between: a sale is often entered or imported days after [saleDate]. Null on older sales.
     val recordedAt = long("recorded_at").nullable()
+    // The lot's own covered flag when sold (TODO 3.6), so undo can put a used-up lot back as it was
+    // even when [covered] was changed on the sale.
+    val lotCovered = bool("lot_covered").default(false)
 
     init {
         index(false, accountId, symbol, saleDate)

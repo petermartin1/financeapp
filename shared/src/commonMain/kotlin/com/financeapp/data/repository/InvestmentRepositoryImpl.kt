@@ -231,6 +231,7 @@ class InvestmentRepositoryImpl(
                 it[costBasis] = lot.costBasis
                 it[notes] = lot.notes
                 it[dateUnknown] = lot.dateUnknown
+                it[covered] = lot.covered
             }[HoldingLots.id].value.toLong()
 
             recalculateHoldingTotals(lot.holdingId.toInt())
@@ -435,6 +436,11 @@ class InvestmentRepositoryImpl(
             it[HoldingLots.costBasis] = soldCost
             it[HoldingLots.notes] = sale[LotSales.lotNotes]
             it[HoldingLots.dateUnknown] = sale[LotSales.dateUnknown]
+            // As the lot last stood: its newest sale, which may not be the one being undone (TODO 3.6).
+            it[HoldingLots.covered] = oldLotId?.let { id ->
+                LotSales.select(LotSales.lotCovered).where { LotSales.lotId eq id }
+                    .orderBy(LotSales.id to SortOrder.DESC).limit(1).single()[LotSales.lotCovered]
+            } ?: sale[LotSales.lotCovered]
         }.value
         if (oldLotId != null) {
             LotSales.update({ (LotSales.lotId eq oldLotId) and (LotSales.id notInList saleRowIds) }) {
@@ -526,6 +532,13 @@ class InvestmentRepositoryImpl(
                     lots.map { it.copy(taxAdvantaged = it.accountId in sheltered) }
                 }
         }
+    }
+
+    override suspend fun setLotCovered(lotId: Long, covered: Boolean): Unit = withContext(ioDispatcher) {
+        transaction(database) {
+            HoldingLots.update({ HoldingLots.id eq lotId.toInt() }) { it[HoldingLots.covered] = covered }
+        }
+        notifyLotsChanged()
     }
 
     override suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit = withContext(ioDispatcher) {
@@ -1118,7 +1131,8 @@ class InvestmentRepositoryImpl(
                 proceeds = lotProceeds,
                 lotPurpose = lot[HoldingLots.purpose],
                 lotId = lot[HoldingLots.id].value.toLong(),
-                dateUnknown = lot[HoldingLots.dateUnknown]
+                dateUnknown = lot[HoldingLots.dateUnknown],
+                covered = lot[HoldingLots.covered]
             )
             val saleId = LotSales.insert {
                 it[LotSales.accountId] = accountId
@@ -1133,6 +1147,8 @@ class InvestmentRepositoryImpl(
                 it[LotSales.lotNotes] = lot[HoldingLots.notes]
                 it[LotSales.dateUnknown] = sale.dateUnknown
                 it[LotSales.recordedAt] = now
+                it[LotSales.covered] = sale.covered
+                it[LotSales.lotCovered] = sale.covered
             }[LotSales.id].value.toLong()
             recorded += sale.copy(id = saleId)
 
@@ -1183,7 +1199,8 @@ class InvestmentRepositoryImpl(
             shares = this[HoldingLots.shares],
             costBasis = this[HoldingLots.costBasis],
             notes = this[HoldingLots.notes],
-            dateUnknown = this[HoldingLots.dateUnknown]
+            dateUnknown = this[HoldingLots.dateUnknown],
+            covered = this[HoldingLots.covered]
         )
     }
 

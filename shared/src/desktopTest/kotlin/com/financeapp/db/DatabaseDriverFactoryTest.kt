@@ -415,6 +415,38 @@ class DatabaseDriverFactoryTest {
     }
 
     @Test
+    fun `an older database gets the covered flag on lots, unset, and keeps each sale's own flag`() {
+        val db = open()
+        val columns = listOf(HoldingLots.tableName to "covered", LotSales.tableName to "lot_covered")
+        transaction(db) {
+            val accountId = Accounts.insert {
+                it[Accounts.name] = "Brokerage"; it[Accounts.type] = "INVESTMENT"; it[Accounts.createdAt] = 0L; it[Accounts.updatedAt] = 0L
+            }[Accounts.id]
+            val holdingId = Holdings.insert {
+                it[Holdings.accountId] = accountId; it[Holdings.symbol] = "VTI"; it[Holdings.shares] = 1.0; it[Holdings.costBasis] = 100L
+            }[Holdings.id]
+            HoldingLots.insert {
+                it[HoldingLots.holdingId] = holdingId; it[HoldingLots.acquiredDate] = 0L
+                it[HoldingLots.shares] = 1.0; it[HoldingLots.costBasis] = 100L
+            }
+            for (reported in listOf(true, false)) LotSales.insert {
+                it[LotSales.accountId] = accountId; it[LotSales.symbol] = "VTI"; it[LotSales.acquiredDate] = 0L; it[LotSales.saleDate] = 1L
+                it[LotSales.shares] = 1.0; it[LotSales.costBasis] = 100L; it[LotSales.proceeds] = 150L; it[LotSales.covered] = reported
+            }
+            columns.forEach { (table, column) -> exec("ALTER TABLE $table DROP COLUMN $column") }
+        }
+        assertTrue(columns.none { (table, column) -> column in db.columnNames(table) })
+
+        transaction(open()) {
+            assertEquals(listOf(false), HoldingLots.selectAll().map { it[HoldingLots.covered] })
+            assertEquals(
+                listOf(true to false, false to false),
+                LotSales.selectAll().orderBy(LotSales.id).map { it[LotSales.covered] to it[LotSales.lotCovered] }
+            )
+        }
+    }
+
+    @Test
     fun `an older database gets the rebalancing target mode, by symbol, keeping its minimum trade`() {
         val db = open()
         transaction(db) {

@@ -63,7 +63,9 @@ fun ManageLotsDialog(
     onSell: ((SaleInput) -> Unit)? = null,
     // Undoes the sale a row belongs to, given any of its row ids (TODO 3.5). Each sale row gets an
     // Undo button, which asks first, only when this is given.
-    onUndoSale: ((Long) -> Unit)? = null
+    onUndoSale: ((Long) -> Unit)? = null,
+    // Marks a lot, by id, as having its basis reported to the IRS or not (TODO 3.6).
+    onSetLotCovered: ((Long, Boolean) -> Unit)? = null
 ) {
     val lots = analytics.map { it.lot }
     var showEditor by remember { mutableStateOf(false) }
@@ -101,7 +103,8 @@ fun ManageLotsDialog(
                                     editingLot = analytic.lot
                                     showEditor = true
                                 },
-                                onDelete = { deletingLot = analytic.lot }
+                                onDelete = { deletingLot = analytic.lot },
+                                onSetCovered = onSetLotCovered?.let { set -> { covered -> set(analytic.lot.id, covered) } }
                             )
                         }
                         if (sales.isNotEmpty()) {
@@ -224,7 +227,9 @@ fun ManageLotsDialog(
 fun LotRow(
     analytics: LotAnalytics,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    // Shows a "Basis reported to the IRS" checkbox when given (TODO 3.6).
+    onSetCovered: ((Boolean) -> Unit)? = null
 ) {
     val lot = analytics.lot
     Card(
@@ -326,6 +331,19 @@ fun LotRow(
                             color = color
                         )
                     }
+                }
+            }
+            if (onSetCovered != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .toggleable(value = lot.covered, role = Role.Checkbox, onValueChange = onSetCovered)
+                ) {
+                    Checkbox(checked = lot.covered, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Basis reported to the IRS", style = MaterialTheme.typography.bodySmall)
                 }
             }
             lot.notes?.takeIf { it.isNotBlank() }?.let { note ->

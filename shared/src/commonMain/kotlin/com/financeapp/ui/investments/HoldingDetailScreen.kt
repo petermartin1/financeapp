@@ -288,7 +288,8 @@ fun HoldingDetailScreen(
             onSell = { sale ->
                 viewModel.sellShares(sale.date, sale.shares, sale.proceeds, sale.lotId, sale.depositToCash)
             },
-            onUndoSale = { saleId -> viewModel.undoSale(saleId) }
+            onUndoSale = { saleId -> viewModel.undoSale(saleId) },
+            onSetLotCovered = { lotId, covered -> viewModel.setLotCovered(lotId, covered) }
         )
     }
 }

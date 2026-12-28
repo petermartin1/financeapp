@@ -295,6 +295,13 @@ class InvestmentViewModel(
         }
     }
 
+    /** Marks a lot as having its basis reported to the IRS or not; later sales from it start with this (TODO 3.6). */
+    fun setLotCovered(lotId: Long, covered: Boolean) {
+        scope.launchReporting("change the lot") {
+            investmentRepository.setLotCovered(lotId, covered)
+        }
+    }
+
     fun deleteLot(lotId: Long) {
         scope.launch {
             investmentRepository.deleteHoldingLot(lotId)

@@ -379,6 +379,27 @@ class InvestmentScreenUiTest {
         assertEquals(100_00L, runBlocking { env.investments.getAllSales().single().gainLoss })
     }
 
+    /** TODO 3.6: the lot's flag is what a sale from it starts with. */
+    @Test
+    fun aLotCanBeMarkedAsReportedToTheIrsAndSalesStartWithThat() {
+        val id = env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)
+        show()
+        waitForText("VTI")
+
+        openMenuItem("Edit")
+        compose.onNodeWithText("Manage Lots").performClick()
+        waitForText("+$200.00 +20.00%")
+        compose.onNodeWithText("Basis reported to the IRS").performClick()
+        waitFor { env.investments.getLots(id).first().single().covered }
+
+        compose.onNodeWithText("Sell Shares").performClick()
+        compose.onNodeWithText("Shares Sold *").performTextInput("4")
+        compose.onNodeWithText("Proceeds after fees *").performTextInput("500")
+        compose.onNodeWithText("Record Sale").performClick()
+        waitFor { env.investments.getAllSales().size == 1 }
+        assertEquals(true, runBlocking { env.investments.getAllSales().single().covered })
+    }
+
     @Test
     fun lotsCanBeDeletedFromTheLotsDialog() {
         val id = env.purchase(env.account(), "VTI", shares = 10.0, cost = 1_000_00L, price = 120_00L)

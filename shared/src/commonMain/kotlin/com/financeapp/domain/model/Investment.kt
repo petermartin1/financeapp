@@ -23,7 +23,9 @@ data class HoldingLot(
      * The real purchase date isn't known (TODO 0.44b): the lot was made from a holding recorded
      * before lots existed, and [acquiredDate] is a placeholder until the user enters the date.
      */
-    val dateUnknown: Boolean = false
+    val dateUnknown: Boolean = false,
+    /** The broker reports these shares' basis to the IRS (TODO 3.6): a sale from the lot starts with [LotSale.covered] set to this. */
+    val covered: Boolean = false
 )
 
 /**

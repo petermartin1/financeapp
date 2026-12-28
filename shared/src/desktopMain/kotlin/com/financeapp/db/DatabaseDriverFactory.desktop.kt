@@ -247,6 +247,17 @@ actual class DatabaseDriverFactory internal constructor(
 
         transaction(db) {
             try {
+                // Migration: covered flag on lots (TODO 3.6). Existing lots start unset, so sales from
+                // them start in box B/E as before.
+                exec("ALTER TABLE ${HoldingLots.tableName} ADD COLUMN IF NOT EXISTS covered BOOLEAN DEFAULT FALSE NOT NULL")
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_covered BOOLEAN DEFAULT FALSE NOT NULL")
+            } catch (e: Exception) {
+                println("Warning: Migration may have already been applied: ${e.message}")
+            }
+        }
+
+        transaction(db) {
+            try {
                 // Migration: which security a deleted trade row was for (TODO 7.8).
                 exec("ALTER TABLE ${DeletedTradeRows.tableName} ADD COLUMN IF NOT EXISTS symbol VARCHAR(255)")
             } catch (e: Exception) {

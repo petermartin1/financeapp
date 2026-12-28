@@ -43,6 +43,7 @@ interface InvestmentRepository {
     fun getLots(holdingId: Long): Flow<List<HoldingLot>>
     /** Adds a lot; when [paidFromCash], also debits the holding's account cash by its cost (see [addHoldingPurchase]). */
     suspend fun insertHoldingLot(lot: HoldingLot, paidFromCash: Boolean = false): Long
+    /** Saves the lot's date, shares, cost, purpose and notes; [HoldingLot.covered] is changed only by [setLotCovered]. */
     suspend fun updateHoldingLot(lot: HoldingLot)
     suspend fun deleteHoldingLot(id: Long)
 
@@ -94,6 +95,12 @@ interface InvestmentRepository {
     /** Each holding's wash-sale basis adjustment in cents, by holding id; holdings with none are left out (TODO 3.6). */
     suspend fun getHoldingWashAdjustments(): Map<Long, Long> =
         com.financeapp.domain.reporting.holdingWashAdjustments(getAllSales(), getAllHeldLots())
+    /**
+     * Marks the lot [lotId] as having its basis reported to the IRS or not (TODO 3.6). Sales recorded
+     * from it afterwards start with the lot's value; sales already recorded keep theirs.
+     */
+    suspend fun setLotCovered(lotId: Long, covered: Boolean): Unit =
+        throw UnsupportedOperationException("Marking a lot's basis as reported is not supported here")
     /** Marks the sale row [saleId] as having its basis reported to the IRS (Form 8949 box A/D) or not (TODO 3.6). */
     suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit =
         throw UnsupportedOperationException("Changing a sale's Form 8949 box is not supported here")
