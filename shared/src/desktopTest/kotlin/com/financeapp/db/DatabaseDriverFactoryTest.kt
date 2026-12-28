@@ -417,7 +417,7 @@ class DatabaseDriverFactoryTest {
     @Test
     fun `an older database gets the covered flag on lots, unset, and keeps each sale's own flag`() {
         val db = open()
-        val columns = listOf(HoldingLots.tableName to "covered", LotSales.tableName to "lot_covered")
+        val columns = listOf(HoldingLots.tableName to "covered", LotSales.tableName to "lot_covered", LotSales.tableName to "no_form_1099b")
         transaction(db) {
             val accountId = Accounts.insert {
                 it[Accounts.name] = "Brokerage"; it[Accounts.type] = "INVESTMENT"; it[Accounts.createdAt] = 0L; it[Accounts.updatedAt] = 0L
@@ -440,8 +440,8 @@ class DatabaseDriverFactoryTest {
         transaction(open()) {
             assertEquals(listOf(false), HoldingLots.selectAll().map { it[HoldingLots.covered] })
             assertEquals(
-                listOf(true to false, false to false),
-                LotSales.selectAll().orderBy(LotSales.id).map { it[LotSales.covered] to it[LotSales.lotCovered] }
+                listOf(listOf(true, false, false), listOf(false, false, false)),
+                LotSales.selectAll().orderBy(LotSales.id).map { listOf(it[LotSales.covered], it[LotSales.lotCovered], it[LotSales.noForm1099B]) }
             )
         }
     }

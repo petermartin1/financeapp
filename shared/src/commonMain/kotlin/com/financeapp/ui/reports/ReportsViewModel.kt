@@ -491,6 +491,15 @@ class ReportsViewModel(
         }
     }
 
+    /** Marks the sale row [saleId] as having no Form 1099-B (Form 8949 box C/F) or not, then reloads the report (TODO 3.6). */
+    fun setSaleNoForm1099B(saleId: Long, none: Boolean) {
+        val investments = investmentRepository ?: return
+        scope.launchReporting("change the sale's Form 8949 box") {
+            investments.setSaleNoForm1099B(saleId, none)
+            loadReport()
+        }
+    }
+
     /**
      * Saves the shown capital-gains report as a TXF file for tax software through [save] (TODO
      * 3.6). A TXF file is imported into one tax year's return, so a report with sales from more

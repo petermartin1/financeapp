@@ -251,6 +251,8 @@ actual class DatabaseDriverFactory internal constructor(
                 // them start in box B/E as before.
                 exec("ALTER TABLE ${HoldingLots.tableName} ADD COLUMN IF NOT EXISTS covered BOOLEAN DEFAULT FALSE NOT NULL")
                 exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS lot_covered BOOLEAN DEFAULT FALSE NOT NULL")
+                // Migration: sales with no Form 1099-B (TODO 3.6). Existing sales keep their A/B/D/E box.
+                exec("ALTER TABLE ${LotSales.tableName} ADD COLUMN IF NOT EXISTS no_form_1099b BOOLEAN DEFAULT FALSE NOT NULL")
             } catch (e: Exception) {
                 println("Warning: Migration may have already been applied: ${e.message}")
             }

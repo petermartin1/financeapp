@@ -199,6 +199,13 @@ class ReportsScreenCapitalGainsUiTest {
         waitForText("Form 8949 box A")
         assertEquals(listOf(true), runBlocking { investments.getAllSales().map { it.covered } })
 
+        // No Form 1099-B: box C, and the basis can't have been reported on it.
+        compose.onNodeWithText("No Form 1099-B").performClick()
+        waitForText("Form 8949 box C")
+        assertEquals(listOf(false to true), runBlocking { investments.getAllSales().map { it.covered to it.noForm1099B } })
+        compose.onNodeWithText("Basis reported to the IRS").performClick()
+        waitForText("Form 8949 box A")
+
         compose.onNodeWithText("Export TXF").performClick()
         waitForText("Saved capital-gains-", substring = true)
         assertEquals("capital-gains-2026-05-10-to-2026-06-10.txf", saved?.second)

@@ -57,6 +57,8 @@ data class LotSale(
      * Form 1099-B and says otherwise (TODO 3.6).
      */
     val covered: Boolean = false,
+    /** No Form 1099-B was issued for the sale (Form 8949 box C or F, TODO 3.6). Never true together with [covered]. */
+    val noForm1099B: Boolean = false,
     /** The lot's purchase date was unknown when sold (TODO 0.44b), so [acquiredDate] and the term may be wrong. */
     val dateUnknown: Boolean = false,
     /**

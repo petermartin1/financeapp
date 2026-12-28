@@ -232,6 +232,8 @@ object LotSales : IntIdTable("LotSale") {
     // The lot's own covered flag when sold (TODO 3.6), so undo can put a used-up lot back as it was
     // even when [covered] was changed on the sale.
     val lotCovered = bool("lot_covered").default(false)
+    // No Form 1099-B was issued (Form 8949 box C/F) (TODO 3.6). Never set together with [covered].
+    val noForm1099B = bool("no_form_1099b").default(false)
 
     init {
         index(false, accountId, symbol, saleDate)

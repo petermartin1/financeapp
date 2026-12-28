@@ -111,13 +111,16 @@ fun capitalGainsCsv(report: CapitalGainsReport): String = buildString {
 
 /**
  * The TXF reference number (Tax Exchange Format v042) of a Form 8949 detail record: 321/323 for
- * Copy A (box A/D, basis reported to the IRS), 711/713 for Copy B (box B/E, not reported).
+ * Copy A (box A/D, basis reported to the IRS), 711/713 for Copy B (box B/E, not reported), 712/714
+ * for Copy C (box C/F, no Form 1099-B).
  */
 fun txfReferenceNumber(box: Form8949Box): Int = when (box) {
     Form8949Box.A -> 321
     Form8949Box.B -> 711
+    Form8949Box.C -> 712
     Form8949Box.D -> 323
     Form8949Box.E -> 713
+    Form8949Box.F -> 714
 }
 
 private fun txfDate(date: LocalDate): String =

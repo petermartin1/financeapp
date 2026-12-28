@@ -174,7 +174,8 @@ fun ReportsScreen(
                         exportMessage = uiState.exportMessage,
                         onExport = { viewModel.exportCapitalGains(onSaveFile) },
                         onExportTxf = { viewModel.exportCapitalGainsTxf(onSaveFile) },
-                        onSetCovered = viewModel::setSaleCovered
+                        onSetCovered = viewModel::setSaleCovered,
+                        onSetNoForm1099B = viewModel::setSaleNoForm1099B
                     )
                     ReportType.YEAR_OVER_YEAR -> YearOverYearReportView(uiState.yearOverYearReport)
                     ReportType.CATEGORY_COMPARISON -> CategoryComparisonReportView(
@@ -940,7 +941,8 @@ private fun CapitalGainsReportView(
     exportMessage: String?,
     onExport: () -> Unit,
     onExportTxf: () -> Unit = {},
-    onSetCovered: (saleId: Long, covered: Boolean) -> Unit = { _, _ -> }
+    onSetCovered: (saleId: Long, covered: Boolean) -> Unit = { _, _ -> },
+    onSetNoForm1099B: (saleId: Long, none: Boolean) -> Unit = { _, _ -> }
 ) {
     if (report.years.isEmpty()) {
         EmptyReportMessage(
@@ -1055,22 +1057,35 @@ private fun CapitalGainsReportView(
                                     color = MaterialTheme.colorScheme.error
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
                                     "Form 8949 box ${gain.box.name}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
                                 )
-                                Spacer(Modifier.width(12.dp))
-                                Checkbox(
-                                    checked = gain.sale.covered,
-                                    onCheckedChange = { onSetCovered(gain.sale.id, it) }
-                                )
-                                Text(
-                                    "Basis reported to the IRS",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.clickable { onSetCovered(gain.sale.id, !gain.sale.covered) }
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = gain.sale.covered,
+                                        onCheckedChange = { onSetCovered(gain.sale.id, it) }
+                                    )
+                                    Text(
+                                        "Basis reported to the IRS",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.clickable { onSetCovered(gain.sale.id, !gain.sale.covered) }
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = gain.sale.noForm1099B,
+                                        onCheckedChange = { onSetNoForm1099B(gain.sale.id, it) }
+                                    )
+                                    Text(
+                                        "No Form 1099-B",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.clickable { onSetNoForm1099B(gain.sale.id, !gain.sale.noForm1099B) }
+                                    )
+                                }
                             }
                         }
                         Text(formatCurrency(gain.gainLoss, showSign = true), fontWeight = FontWeight.Bold)

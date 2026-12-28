@@ -141,18 +141,20 @@ enum class GainTerm(val label: String) {
 
 /**
  * The Form 8949 box a sale is reported in (TODO 3.6): A/D when the broker reported the basis to the
- * IRS (covered), B/E when it didn't. Boxes C and F (no Form 1099-B at all) aren't offered.
+ * IRS (covered), B/E when it didn't, C/F when no Form 1099-B was issued at all.
  */
 enum class Form8949Box(val label: String) {
     A("Box A: short-term, basis reported to the IRS"),
     B("Box B: short-term, basis not reported to the IRS"),
+    C("Box C: short-term, no Form 1099-B"),
     D("Box D: long-term, basis reported to the IRS"),
-    E("Box E: long-term, basis not reported to the IRS");
+    E("Box E: long-term, basis not reported to the IRS"),
+    F("Box F: long-term, no Form 1099-B");
 
     companion object {
-        fun of(term: GainTerm, covered: Boolean): Form8949Box = when (term) {
-            GainTerm.SHORT -> if (covered) A else B
-            GainTerm.LONG -> if (covered) D else E
+        fun of(term: GainTerm, covered: Boolean, noForm1099B: Boolean = false): Form8949Box = when (term) {
+            GainTerm.SHORT -> if (noForm1099B) C else if (covered) A else B
+            GainTerm.LONG -> if (noForm1099B) F else if (covered) D else E
         }
     }
 }
@@ -207,7 +209,7 @@ data class RealizedGain(
     /** Proceeds minus cost basis plus any disallowed loss, in cents (negative for a loss): Form 8949 column h. */
     val gainLoss: Long get() = proceeds - costBasis + washSaleDisallowed
 
-    val box: Form8949Box get() = Form8949Box.of(term, sale.covered)
+    val box: Form8949Box get() = Form8949Box.of(term, sale.covered, sale.noForm1099B)
 
     /** The Form 8949 column f adjustment code: "W" for a wash sale. */
     val code: String get() = if (washSaleDisallowed > 0) "W" else ""

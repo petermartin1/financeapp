@@ -150,6 +150,27 @@ class LotCoveredFlagTest {
     }
 
     @Test
+    fun `a sale is either reported or has no 1099-B, never both, and changing one row leaves the others alone`() = runBlocking {
+        repository.setLotCovered(lots()[0].id, true)
+        val (first, second) = sell(15.0)
+        suspend fun flags() = repository.getAllSales().map { it.covered to it.noForm1099B }
+        assertEquals(listOf(true to false, false to false), flags())
+
+        repository.setSaleNoForm1099B(first.id, true)
+        assertEquals(listOf(false to true, false to false), flags())
+        repository.setSaleCovered(first.id, false)
+        assertEquals(listOf(false to true, false to false), flags(), "unticking what wasn't ticked keeps the other mark")
+        repository.setSaleCovered(first.id, true)
+        assertEquals(listOf(true to false, false to false), flags())
+        repository.setSaleNoForm1099B(first.id, false)
+        assertEquals(listOf(true to false, false to false), flags())
+
+        repository.setSaleNoForm1099B(second.id, true)
+        repository.setSaleNoForm1099B(second.id, false)
+        assertEquals(listOf(true to false, false to false), flags())
+    }
+
+    @Test
     fun `a lot can be added with the flag set`() = runBlocking {
         repository.insertHoldingLot(
             HoldingLot(holdingId = holding, acquiredDate = day(2023, 1, 15), purpose = null, shares = 1.0, costBasis = 100_00, covered = true)

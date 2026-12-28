@@ -101,8 +101,14 @@ interface InvestmentRepository {
      */
     suspend fun setLotCovered(lotId: Long, covered: Boolean): Unit =
         throw UnsupportedOperationException("Marking a lot's basis as reported is not supported here")
-    /** Marks the sale row [saleId] as having its basis reported to the IRS (Form 8949 box A/D) or not (TODO 3.6). */
+    /**
+     * Marks the sale row [saleId] as having its basis reported to the IRS (Form 8949 box A/D) or not
+     * (TODO 3.6). Marking it clears [setSaleNoForm1099B], since the form is where basis is reported.
+     */
     suspend fun setSaleCovered(saleId: Long, covered: Boolean): Unit =
+        throw UnsupportedOperationException("Changing a sale's Form 8949 box is not supported here")
+    /** Marks the sale row [saleId] as having no Form 1099-B (Form 8949 box C/F) or not; marking it clears [setSaleCovered] (TODO 3.6). */
+    suspend fun setSaleNoForm1099B(saleId: Long, none: Boolean): Unit =
         throw UnsupportedOperationException("Changing a sale's Form 8949 box is not supported here")
     suspend fun getLatestPrice(symbol: String): SecurityPrice?
     /**
