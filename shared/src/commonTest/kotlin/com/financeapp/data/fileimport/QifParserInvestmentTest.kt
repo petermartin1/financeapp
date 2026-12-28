@@ -218,19 +218,37 @@ class QifParserInvestmentTest {
     }
 
     @Test
-    fun `employee stock options and short sales stay skipped`() {
+    fun `employee stock options stay skipped`() {
         val section = parseOne(brokerage(
             record("D04/08'24", "NGrant", "YApple Inc", "Q100"),
             record("D04/08'24", "NVest", "YApple Inc", "Q100"),
             record("D04/08'24", "NExercise", "YApple Inc", "Q100", "T1,000.00"),
             record("D04/08'24", "NExpire", "YApple Inc", "Q100"),
-            record("D04/08'24", "NShtSell", "YApple Inc", "Q5", "T500.00"),
-            record("D04/09'24", "NCvrShrt", "YApple Inc", "Q5", "T450.00"),
             record("D04/09'24", "NContrib", "T50.00")
         ))
 
         assertEquals(emptyList(), section.investmentTransactions)
-        assertEquals(7, section.skippedRows)
+        assertEquals(5, section.skippedRows)
+    }
+
+    @Test
+    fun `short sales and covers are read, with the offsetting cash of the X variants`() { // TODO 3.7
+        val rows = parseOne(brokerage(
+            record("D04/08'24", "NShtSell", "YApple Inc", "Q5", "T500.00"),
+            record("D04/09'24", "NCvrShrt", "YApple Inc", "Q5", "T450.00"),
+            record("D04/10'24", "NShtSellX", "YApple Inc", "Q1", "T100.00", "L[Checking]"),
+            record("D04/11'24", "NCvrShrtX", "YApple Inc", "Q1", "T90.00", "L[Checking]")
+        )).investmentTransactions
+
+        assertEquals(
+            listOf(
+                Triple(InvestmentAction.SELL_SHORT, 5.0, 500_00L), Triple(InvestmentAction.BUY_TO_COVER, 5.0, 450_00L),
+                Triple(InvestmentAction.SELL_SHORT, 1.0, 100_00L), Triple(InvestmentAction.CASH, 0.0, -100_00L),
+                Triple(InvestmentAction.BUY_TO_COVER, 1.0, 90_00L), Triple(InvestmentAction.CASH, 0.0, 90_00L)
+            ),
+            rows.map { Triple(it.action, it.shares, it.amount) }
+        )
+        assertEquals(6, rows.map { it.fitId }.distinct().size)
     }
 
     @Test

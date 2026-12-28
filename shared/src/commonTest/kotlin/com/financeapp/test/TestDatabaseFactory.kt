@@ -61,6 +61,7 @@ fun createTestDatabase(): Database {
             CsvLayouts,
             DeletedTradeRows,
             AppliedShareEvents,
+            ShortSales, OtherGains,
             WatchedFolders, ImportedFiles, ImportSources,
             SchemaMigrations   // as in production (DatabaseDriverFactory)
         )
@@ -80,6 +81,7 @@ fun Database.clearAllTables() {
         // Drop tables in reverse order to handle foreign key constraints
         SchemaUtils.drop(
             WatchedFolders, ImportedFiles, ImportSources,
+            ShortSales, OtherGains,
             AppliedShareEvents,
             DeletedTradeRows,
             CsvLayouts,
@@ -158,6 +160,7 @@ fun Database.clearAllTables() {
             CsvLayouts,
             DeletedTradeRows,
             AppliedShareEvents,
+            ShortSales, OtherGains,
             WatchedFolders, ImportedFiles, ImportSources
         )
     }

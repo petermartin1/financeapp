@@ -3,6 +3,7 @@ package com.financeapp.ui.reports
 import com.financeapp.ui.supervisedViewModelScope
 
 import com.financeapp.domain.model.*
+import com.financeapp.domain.model.Positions
 import com.financeapp.domain.reporting.expandSpendingDetailLines
 import com.financeapp.domain.reporting.rootCategoryId
 import com.financeapp.domain.reporting.buildTaxSummary
@@ -464,12 +465,15 @@ class ReportsViewModel(
     private suspend fun loadCapitalGains(range: ReportDateRange): CapitalGainsReport {
         val investments = investmentRepository ?: return CapitalGainsReport(range = range)
         val sales = investments.getAllSales()
-        if (sales.isEmpty()) return CapitalGainsReport(range = range)
+        val otherGains = investments.getOtherGains()
+        if (sales.isEmpty() && otherGains.isEmpty()) return CapitalGainsReport(range = range)
         // By id rather than getAllAccounts(), whose cached list can still be empty right after start-up.
-        val accountNames = sales.map { it.accountId }.distinct()
+        val accountNames = (sales.map { it.accountId } + otherGains.map { it.accountId }).distinct()
             .associateWith { accountRepository.getAccountById(it)?.name.orEmpty() }
         // Lots still held can be wash-sale replacements (TODO 3.6).
-        return buildCapitalGainsReport(range, sales, accountNames, investments.getAllHeldLots())
+        return buildCapitalGainsReport(
+            range, sales, accountNames, investments.getAllHeldLots(), otherGains, investments.getShortTrades().sales
+        )
     }
 
     /**
@@ -611,16 +615,16 @@ class ReportsViewModel(
      */
     private suspend fun loadNetWorthReport(periodStart: LocalDate, periodEnd: LocalDate): NetWorthReport {
         val accounts = accountRepository.getAccountsWithBalances().first()
-        val holdings = investmentRepository?.getPortfolio()?.first().orEmpty()
+        val (holdings, shorts) = investmentRepository?.getPositions()?.first() ?: Positions(emptyList())
         val now = today()
         val transactions = transactionRepository
             .getTransactionsByDateRange(LocalDate(1970, 1, 1), now.plus(100, DateTimeUnit.YEAR)).first()
         val snapshots = performanceRepository?.getPortfolioSnapshots(0L, Long.MAX_VALUE)?.first().orEmpty()
 
         return NetWorthReport(
-            history = monthEndNetWorthHistory(accounts, holdings, transactions, snapshots, periodStart, periodEnd, now),
+            history = monthEndNetWorthHistory(accounts, holdings, transactions, snapshots, periodStart, periodEnd, now, shorts = shorts),
             // Includes investment holdings, not just transaction balances (H8).
-            currentNetWorth = computeNetWorth(accounts, holdings)
+            currentNetWorth = computeNetWorth(accounts, holdings, shorts)
         )
     }
 }

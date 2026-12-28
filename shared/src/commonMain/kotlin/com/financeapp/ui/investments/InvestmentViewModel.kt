@@ -11,6 +11,7 @@ import com.financeapp.domain.model.HoldingLot
 import com.financeapp.domain.model.HoldingWithPrice
 import com.financeapp.domain.model.LotSale
 import com.financeapp.domain.model.PortfolioSummary
+import com.financeapp.domain.model.ShortTrades
 import com.financeapp.domain.repository.AccountRepository
 import com.financeapp.domain.repository.InvestmentRepository
 import com.financeapp.domain.repository.TargetAllocationRepository
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Clock
@@ -45,7 +47,9 @@ data class InvestmentUiState(
     val isLoading: Boolean = true,
     val selectedTab: Int = 0,  // 0 = Holdings, 1 = Allocation
     /** Targets and suggested trades for the Allocation tab (TODO 3.4). */
-    val rebalance: RebalancePlan = RebalancePlan()
+    val rebalance: RebalancePlan = RebalancePlan(),
+    /** Every short sale and cover, for undoing them (TODO 3.7). */
+    val shortTrades: ShortTrades = ShortTrades()
 )
 
 class InvestmentViewModel(
@@ -86,30 +90,39 @@ class InvestmentViewModel(
         scope.launch {
             combine(
                 accountRepository.getAccountsWithBalances(),
-                investmentRepository.getPortfolio(),
+                // The short trades change with the positions, whose flow re-reads both.
+                investmentRepository.getPositions().map { it to investmentRepository.getShortTrades() },
                 rebalanceInputs
-            ) { accounts, holdings, inputs ->
+            ) { accounts, (positions, shortTrades), inputs ->
+                val (holdings, shorts) = positions
                 val investment = accounts.filter { it.account.type == AccountType.INVESTMENT }
                 val investmentAccounts = investment.map { it.account.id to it.account.name }
                 // An investment account's register balance is its uninvested cash (TODO 3.8).
-                val cashCents = investment.sumOf { it.balance }
+                // Part of it is needed to buy back shares sold short (TODO 3.7).
+                val cashCents = investment.sumOf { it.balance } - shorts.sumOf { it.liability }
 
                 // Totals cover only holdings we can currently value; an unpriced
                 // holding shows "—" in its row rather than contributing a fake $0.
                 val pricedHoldings = holdings.filter { it.marketValue != null }
                 val totalCostBasis = pricedHoldings.sumOf { it.adjustedCostBasis }
                 val totalMarketValue = pricedHoldings.sumOf { it.marketValue ?: 0L }
-                val totalGainLoss = totalMarketValue - totalCostBasis
-                val totalGainLossPercent = if (totalCostBasis > 0) {
-                    (totalGainLoss.toDouble() / totalCostBasis) * 100
+                // The cash short sales brought in is in the register, so what is owed on them must come
+                // off here; one with no price counts at what it was sold for, never as nothing (TODO 3.7).
+                val owedOnShorts = shorts.sumOf { it.liability }
+                val pricedShorts = shorts.filter { it.marketValue != null }
+                val totalGainLoss = totalMarketValue - totalCostBasis + pricedShorts.sumOf { it.gainLoss ?: 0L }
+                val gainBase = totalCostBasis + pricedShorts.sumOf { it.proceeds }
+                val totalGainLossPercent = if (gainBase > 0) {
+                    (totalGainLoss.toDouble() / gainBase) * 100
                 } else 0.0
 
                 val portfolio = PortfolioSummary(
                     holdings = holdings,
                     totalCostBasis = totalCostBasis,
-                    totalMarketValue = totalMarketValue,
+                    totalMarketValue = totalMarketValue - owedOnShorts,
                     totalGainLoss = totalGainLoss,
-                    totalGainLossPercent = totalGainLossPercent
+                    totalGainLossPercent = totalGainLossPercent,
+                    shorts = shorts
                 )
 
                 val allocation = if (totalMarketValue > 0) {
@@ -134,6 +147,7 @@ class InvestmentViewModel(
                         )
                     },
                     investmentAccounts = investmentAccounts,
+                    shortTrades = shortTrades,
                     isLoading = false
                 )
             }.collect { state ->
@@ -293,6 +307,16 @@ class InvestmentViewModel(
         scope.launchReporting("undo the sale") {
             investmentRepository.undoSale(saleId)
         }
+    }
+
+    /** Undoes a short sale and its cash row (TODO 3.7). */
+    fun undoShortSale(shortSaleId: Long) {
+        scope.launchReporting("undo the short sale") { investmentRepository.undoShortSale(shortSaleId) }
+    }
+
+    /** Undoes the whole cover the row [gainId] belongs to: its shares are owed again (TODO 3.7). */
+    fun undoShortCover(gainId: Long) {
+        scope.launchReporting("undo the cover") { investmentRepository.undoShortCover(gainId) }
     }
 
     fun deleteLot(lotId: Long) {

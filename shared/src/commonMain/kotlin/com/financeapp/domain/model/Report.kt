@@ -202,7 +202,13 @@ data class RealizedGain(
      * purchase date is unknown, or carry a holding period over from such shares by a wash sale. The
      * term may be wrong.
      */
-    val dateUnknown: Boolean = sale.dateUnknown
+    val dateUnknown: Boolean = sale.dateUnknown,
+    /** What this is when it isn't a lot sale (TODO 3.7); [sale] then only carries its figures, under the [OtherGain]'s id negated. */
+    val kind: OtherGainKind? = null,
+    /** The day the shares were sold short, for a cover. */
+    val shortSold: LocalDate? = null,
+    /** Tax rules that may apply but aren't applied, to show with the row (TODO 3.7). */
+    val notes: List<String> = emptyList()
 ) {
     /** Proceeds minus cost basis plus any disallowed loss, in cents (negative for a loss): Form 8949 column h. */
     val gainLoss: Long get() = proceeds - costBasis + washSaleDisallowed

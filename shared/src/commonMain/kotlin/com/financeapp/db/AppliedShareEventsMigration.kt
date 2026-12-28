@@ -53,6 +53,7 @@ private val SHARE_EVENT_TYPES = listOf("SPLIT", "RETOFCAP", "SHRSOUT")
 /** The memos an imported or recorded trade's row is given, before the symbol. */
 private val TRADE_MEMOS = mapOf(
     "BUY" to listOf("Buy "), "SELL" to listOf("Sell ", "Cash in lieu "), "SPLIT" to listOf("Split "),
+    "SHORT" to listOf("Sell short "), "COVER" to listOf("Buy to cover "),
     "RETOFCAP" to listOf("Return of capital "), "SHRSIN" to listOf("Shares in "), "SHRSOUT" to listOf("Shares out ")
 )
 

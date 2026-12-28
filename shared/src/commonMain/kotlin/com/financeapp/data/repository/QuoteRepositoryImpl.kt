@@ -8,6 +8,7 @@ import com.financeapp.domain.repository.ManualPriceException
 import com.financeapp.domain.repository.QuoteRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
@@ -25,10 +26,11 @@ class QuoteRepositoryImpl(
     }
 
     override suspend fun refreshAllPrices(): Map<String, Result<StockQuote>> = withContext(Dispatchers.IO) {
-        // Get all unique symbols from holdings, leaving out those priced by hand (TODO 0.44a)
+        // Get all unique symbols from holdings and open short sales, leaving out those priced by hand (TODO 0.44a)
         val holdings = investmentRepository.getAllHoldings()
+        val shorts = investmentRepository.getShortPositions().first()
         val manual = investmentRepository.getManuallyPricedSymbols()
-        val symbols = holdings.map { it.symbol }.distinct().filterNot { it in manual }
+        val symbols = (holdings.map { it.symbol } + shorts.map { it.symbol }).distinct().filterNot { it in manual }
 
         if (symbols.isEmpty()) {
             return@withContext emptyMap()

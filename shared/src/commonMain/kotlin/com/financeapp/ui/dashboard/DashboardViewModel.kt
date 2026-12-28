@@ -27,6 +27,7 @@ import com.financeapp.domain.repository.SubscriptionRepository
 import com.financeapp.domain.repository.TransactionRepository
 import com.financeapp.domain.repository.PreferencesRepository
 import com.financeapp.domain.model.AccountWithBalance
+import com.financeapp.domain.model.Positions
 import com.financeapp.domain.model.TransactionWithDetails
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -172,11 +173,11 @@ class DashboardViewModel(
                 accountRepository.getAccountsWithBalances(),
                 transactionRepository.getAllTransactionsWithDetails(),
                 currentMonth.flatMapLatest { (year, month) -> budgetRepository.getBudgetsWithSpendingByMonth(year, month) },
-                investmentRepository?.getPortfolio() ?: flowOf(emptyList()),
+                investmentRepository?.getPositions() ?: flowOf(Positions(emptyList())),
                 performanceRepository?.getPortfolioSnapshots(0L, Long.MAX_VALUE) ?: flowOf(emptyList())
-            ) { accounts, allTransactions, budgetsWithSpending, holdings, snapshots ->
+            ) { accounts, allTransactions, budgetsWithSpending, (holdings, shorts), snapshots ->
                 // Net worth includes investment holdings, not just transaction balances (H8).
-                val totalBalance = computeNetWorth(accounts, holdings)
+                val totalBalance = computeNetWorth(accounts, holdings, shorts)
                 val recentTransactions = allTransactions
                     .sortedByDescending { it.transaction.date }
                     .take(5)
@@ -187,7 +188,7 @@ class DashboardViewModel(
                 val monthlyBudgetSpent = budgetTotals.spent
                 // Same month-end rebuild as the Reports Net Worth Trend (TODO 0.26).
                 val netWorthHistory: List<NetWorthPoint> =
-                    recentNetWorthHistory(accounts, holdings, allTransactions.map { it.transaction }, snapshots, today());
+                    recentNetWorthHistory(accounts, holdings, allTransactions.map { it.transaction }, snapshots, today(), shorts = shorts);
 
                 { state: DashboardUiState ->
                     state.copy(

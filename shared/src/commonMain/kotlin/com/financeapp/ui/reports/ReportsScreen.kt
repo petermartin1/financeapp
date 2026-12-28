@@ -907,6 +907,13 @@ internal fun taxAdvantagedSalesNote(report: CapitalGainsReport): String? = when 
     else -> "$count sales in tax-advantaged accounts (IRA/401k) aren't listed: they aren't taxable."
 }
 
+/** A gain's dates on its row: bought and sold, or what happened instead (TODO 3.7). */
+internal fun gainDatesText(gain: com.financeapp.domain.model.RealizedGain): String = when (gain.kind) {
+    null -> "Bought ${gain.purchased} · Sold ${gain.sold}"
+    com.financeapp.domain.model.OtherGainKind.COVER -> "Sold short ${gain.shortSold} · Covered ${gain.sold}"
+    com.financeapp.domain.model.OtherGainKind.RETOFCAP -> "Bought ${gain.purchased} · Return of capital ${gain.sold}"
+}
+
 /**
  * A wash sale's line on its row (TODO 3.6): the disallowed loss, the shares bought back in taxable
  * accounts whose basis it was added to, and the part lost for good because the shares were bought
@@ -1023,7 +1030,7 @@ private fun CapitalGainsReportView(
                                 style = MaterialTheme.typography.bodyLarge
                             )
                             Text(
-                                "Bought ${gain.purchased} · Sold ${gain.sold} · ${gain.term.label}" +
+                                gainDatesText(gain) + " · ${gain.term.label}" +
                                     gain.accountName.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1047,6 +1054,9 @@ private fun CapitalGainsReportView(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
+                            }
+                            gain.notes.forEach {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                             if (gain.washSaleDisallowed > 0) {
                                 Text(

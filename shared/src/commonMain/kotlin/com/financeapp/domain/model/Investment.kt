@@ -147,7 +147,9 @@ data class PortfolioSummary(
     val totalCostBasis: Long,
     val totalMarketValue: Long,
     val totalGainLoss: Long,
-    val totalGainLossPercent: Double
+    val totalGainLossPercent: Double,
+    /** Open short sales; what is owed on them is off [totalMarketValue], but not in [totalCostBasis] (TODO 3.7). */
+    val shorts: List<ShortPosition> = emptyList()
 )
 
 data class AssetAllocation(
@@ -163,6 +165,10 @@ enum class InvestmentAction {
     BUY,
     /** Shares sold into the account's cash. */
     SELL,
+    /** Borrowed shares sold short into the account's cash (TODO 3.7); the shares are owed until covered. */
+    SELL_SHORT,
+    /** Shares bought with the account's cash to cover the oldest open short sales (TODO 3.7). */
+    BUY_TO_COVER,
     /** Dividend, interest or capital-gain distribution paid into the cash. */
     INCOME,
     /** Income used straight away to buy more of the security. */
@@ -189,7 +195,7 @@ enum class InvestmentAction {
 /**
  * One row of an imported brokerage statement (OFX INVSTMTRS or QIF !Type:Invst). [amount] is in
  * cents: for BUY the total cost paid (positive, fees included), for SELL the net proceeds
- * (positive), for INCOME and REINVEST the income, for CASH the signed change to the cash, for
+ * (positive), for SELL_SHORT and BUY_TO_COVER the same as SELL and BUY, for INCOME and REINVEST the income, for CASH the signed change to the cash, for
  * RETURN_OF_CAPITAL the cash paid, for SPLIT any cash paid in lieu of a fractional share (else 0),
  * for SHARES_IN the total cost basis of the shares and for SHARES_OUT 0. [symbol] is the ticker,
  * or the CUSIP when the file gives no ticker (the security's name in a QIF file without a

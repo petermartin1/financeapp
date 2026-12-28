@@ -1,6 +1,8 @@
 package com.financeapp.data.repository
 
 import com.financeapp.domain.model.Holding
+import com.financeapp.domain.model.ImportedInvestmentTransaction
+import com.financeapp.domain.model.InvestmentAction
 import com.financeapp.test.InMemoryPreferencesStore
 import com.financeapp.test.clearAllTables
 import com.financeapp.test.createTestDatabase
@@ -13,6 +15,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -71,6 +74,19 @@ class QuoteRepositoryImplTest {
         assertEquals(setOf("VTI"), results.keys)
         assertEquals(1, engine.requestHistory.size)
         assertEquals(25_010L, investments.getLatestPrice("VTI")!!.price)
+    }
+
+    @Test
+    fun `refreshAllPrices also fetches a symbol only sold short, until it is covered`() = runTest { // TODO 3.7
+        val account = database.insertAccountRow()
+        fun trade(id: String, action: InvestmentAction, day: Int) =
+            ImportedInvestmentTransaction(id, LocalDate(2024, 1, day), action, "GME", null, 1.0, 20_00)
+        investments.importInvestmentTransactions(account, listOf(trade("S", InvestmentAction.SELL_SHORT, 5)))
+        prices["GME"] = "25.00"
+
+        assertEquals(setOf("GME"), repository.refreshAllPrices().keys)
+        investments.importInvestmentTransactions(account, listOf(trade("C", InvestmentAction.BUY_TO_COVER, 6)))
+        assertEquals(emptySet(), repository.refreshAllPrices().keys)
     }
 
     @Test

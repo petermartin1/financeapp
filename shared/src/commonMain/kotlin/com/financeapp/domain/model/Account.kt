@@ -44,5 +44,7 @@ data class AccountDeletionSummary(
     val holdings: Int = 0,
     val purchaseLots: Int = 0,
     val recordedSales: Int = 0,
+    /** Short sales and covers (TODO 3.7). */
+    val shortTrades: Int = 0,
     val scheduledTransactions: Int = 0
 )
